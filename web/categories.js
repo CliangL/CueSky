@@ -63,13 +63,18 @@ export function categoryChange(d, previous, input) {
     : previous;
   const groupIcons = { ...d.groupIcons, [name]: source };
   delete groupIcons[previous];
+  const groupStyles={...d.groupStyles};
+  if(Object.hasOwn(groupStyles,previous)){
+    groupStyles[name]=groupStyles[previous];
+    delete groupStyles[previous];
+  }
   const changed = (item) =>
     item.group === previous ? { ...item, group: name } : item;
   return {
     name,
     changes: {
       ...layout,
-      groupIcons,
+      groupIcons, groupStyles,
       groups: d.groups.map((key) => (key === previous ? name : key)),
       items: d.items.map(changed),
       widgets: d.widgets.map(changed),
@@ -88,9 +93,88 @@ export function removeEmptyCategory(d, key) {
     return null;
   const groupIcons = { ...d.groupIcons };
   delete groupIcons[key];
+  const groupStyles={...d.groupStyles};
+  delete groupStyles[key];
   return {
     groups: d.groups.filter((g) => g !== key),
-    groupIcons,
+    groupIcons, groupStyles,
     ...gridsAfter(d.grids, key),
+  };
+}
+
+// Keep imported markup inert. Read text and HTTP(S) destinations only.
+// CueSky uses flat categories, so display the full ancestor path as a category.
+export function importPlan(html, d, uid) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const seen = new Set(d.items.map((i) => i.url)),
+    names = new Set(d.groups),
+    counts = new Map(),
+    items = [];
+  let duplicates = 0,
+    skipped = 0;
+  for (const a of template.content.querySelectorAll("a[href]")) {
+    let target;
+    try {
+      target = new URL(a.getAttribute("href"));
+    } catch {
+      skipped++;
+      continue;
+    }
+    if (
+      !["http:", "https:"].includes(target.protocol) ||
+      target.username ||
+      target.password ||
+      target.href.length > 2048
+    ) {
+      skipped++;
+      continue;
+    }
+    const url = target.href;
+    if (seen.has(url) || seen.has(a.getAttribute("href"))) {
+      duplicates++;
+      continue;
+    }
+    const path = [];
+    for (
+      let level = a.closest("dl");
+      level;
+      level = level.parentElement?.closest("dl")
+    ) {
+      const heading = level.previousElementSibling?.matches("h3")
+        ? level.previousElementSibling
+        : level.parentElement?.matches("dt")
+          ? level.parentElement.querySelector(":scope > h3")
+          : null;
+      const name = heading?.textContent.trim();
+      if (name) path.unshift(name.replaceAll(" / ", " ／ "));
+    }
+    let group = path.join(" / ") || d.groups[0];
+    if (
+      groups.includes(group) ||
+      group in Object.prototype ||
+      group === "prototype"
+    )
+      group = "书签 / " + group;
+    if (group.length > 200 || /^(blob|cuesky-local):/i.test(group))
+      throw Error("目录名无效或过长，请调整目录名称");
+    names.add(group);
+    if (names.size > 100 || items.length + d.items.length >= 1500)
+      throw Error("请分批整理，最多 100 个分类、1500 个收藏");
+    seen.add(url);
+    counts.set(group, (counts.get(group) || 0) + 1);
+    items.push({
+      url,
+      group,
+      id: uid(),
+      name: (a.textContent.trim() || target.hostname).slice(0, 200),
+    });
+  }
+  return {
+    items,
+    groups: [...names],
+    counts: [...counts],
+    duplicates,
+    skipped,
   };
 }

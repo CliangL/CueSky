@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  kinds,
+  canAddWidget,
+  defaultSize,
+  cardSpan,
+  widgetRegistry,
+} from "../web/layout.js";
+test("card catalogue retains valid sizes, repeat policy and labels", () => {
+  assert.equal(kinds.length, 15);
+  for (const kind of kinds) {
+    const meta = widgetRegistry[kind];
+    assert(meta.description && meta.icon && meta.tint);
+    assert.equal(canAddWidget(kind, [{ kind }]), kind !== "音乐");
+    assert(cardSpan(kind, defaultSize(kind)).w > 0);
+  }
+  assert.equal(canAddWidget("unknown", []), false);
+});
+import { layoutSnapshot, applyLayout } from "../web/layout.js";
+test("layout undo never rolls back card contents", () => {
+  const snap = layoutSnapshot({
+    items: [{ id: 1 }],
+    grids: { a: 1 },
+    widgets: [{ text: "old" }],
+  });
+  const live = {
+    items: [{ id: 1, name: "new", folder: "f" }],
+    widgets: [{ text: "new" }],
+    grids: {},
+  };
+  const after = applyLayout(live, snap);
+  assert.equal(after.items[0].folder, undefined);
+  assert.equal(after.widgets[0].text, "new");
+  assert.equal(after.items[0].name, "new");
+  assert.equal(after.grids.a, 1);
+});
+import { customSearch, searchProviders } from "../web/desktopBackup.js";
+test("custom engines require one placeholder outside the origin", () => {
+  const rows = [{ name: "Docs", template: "https://example.com/find?q={q}" }];
+  assert.equal(
+    customSearch(rows, "Docs", "a & b"),
+    "https://example.com/find?q=a%20%26%20b",
+  );
+  for (const template of [
+    "javascript:void(0)",
+    "https:" + "//{q}.example.com/",
+    "https://example.com/{q}/{q}",
+  ])
+    assert.throws(() => searchProviders([{ name: "Docs", template }]));
+  assert.throws(() => searchProviders([...rows, ...rows]));
+});
+import { dimensions } from "../web/layout.js";
+test("category aesthetics scoped to the active desktop grid", () => {
+  const original = dimensions(1440, true);
+  const custom = dimensions(1440, true, { columns: 2, icon: 50, gap: 8 });
+  assert.equal(custom.gap, 8);
+  assert.equal(custom.cols, original.cols - 2);
+  assert.deepEqual(dimensions(1440, true), original);
+});
+
+import {
+  portable,
+  mergeProfile,
+  validateProfile,
+} from "../web/desktopBackup.js";
+test("account documents retain layout but omit local routes and reject concurrent overwrites", () => {
+  const state = {
+    engine: "Google",
+    groups: ["A"],
+    feeds: [],
+    items: [
+      {
+        id: "a",
+        name: "Test",
+        group: "A",
+        url: "https://example.com/",
+        lan: "http://localhost/",
+      },
+    ],
+    config: {
+      city: "上海",
+      opacity: 80,
+      wall: "/api/files/" + "a".repeat(64) + ".png",
+    },
+    widgets: [
+      { id: "n", kind: "备忘录", text: "1" },
+      { id: "p", kind: "照片", images: ["local"] },
+    ],
+    grids: { "desk-A": { cols: 6, cells: { n: { x: 0, y: 1, w: 2, h: 2 } } } },
+  };
+  const base = portable(state),
+    left = structuredClone(base),
+    right = structuredClone(base);
+  assert.equal(base.scene, state.config.wall);
+  assert.equal(base.desktop.items[0].lan, undefined);
+  assert.equal(base.desktop.widgets[1].images, undefined);
+  left.desktop.grids["desk-A"].cells.n.x = 2;
+  right.desktop.widgets[0].text = "2";
+  const merged = mergeProfile(base, left, right);
+  assert.equal(merged.desktop.grids["desk-A"].cells.n.x, 2);
+  assert.equal(merged.desktop.widgets[0].text, "2");
+  right.desktop.grids["desk-A"].cells.n.x = 1;
+  assert.throws(() => mergeProfile(base, left, right));
+  right.desktop.items[0].lan = "http://localhost/";
+  assert.throws(() => validateProfile(right));
+});
+import { useLocalRoute } from "../web/lanTarget.js";
+test("per-service network choice defaults to WAN on unknown reachability", () => {
+  const item = { lan: new URL("http:" + "//service.local/").href };
+  assert.equal(useLocalRoute(item, "wan", true, true), false);
+  assert.equal(useLocalRoute(item, "auto", true, false), false);
+  assert.equal(useLocalRoute(item, "auto", false, true), true);
+  assert.equal(useLocalRoute(item, "lan", false, false), true);
+  assert.equal(useLocalRoute({}, "lan", true, true), false);
+});
+import { activeScene } from "../web/layout.js";
+test("scene schedule skips missing artwork, crosses midnight and respects manual choice", () => {
+  const w = { wall: "W", wallSky: { path: "W" } },
+    c = {
+      city: "杭州",
+      autoScenes: true,
+      sceneRules: [{ mode: "下雨", start: 21, end: 5, wall: w.wall }],
+    };
+  assert.equal(activeScene(c, [], { mode: "下雨" }, 23), c);
+  for (const h of [23, 0, 4])
+    assert.equal(activeScene(c, [w], { mode: "下雨" }, h).wall, w.wall);
+  assert.equal(activeScene(c, [w], { mode: "下雨" }, 5), c);
+  assert.equal(activeScene(c, [w], { mode: "下雨", stale: true }, 22), c);
+  assert.equal(
+    activeScene({ ...c, autoScenes: false }, [w], { mode: "下雨" }, 22).wall,
+    undefined,
+  );
+});

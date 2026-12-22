@@ -29,3 +29,12 @@ export function lanWorker(origin) {
     ".then(()=>postMessage(true),()=>postMessage(false))"
   );
 }
+
+// Never connect to every configured endpoint. In automatic mode one
+// explicitly selected local service is the signal for this browser.
+export function useLocalRoute(item, preference, global, confirmed) {
+  if (!lanOrigin(item.lan)) return false;
+  if (preference === "auto") return !!confirmed;
+  if (preference === "lan" || preference === "wan") return preference==="lan";
+  return !!global;
+}

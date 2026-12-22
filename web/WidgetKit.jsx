@@ -25,23 +25,10 @@ import {
   MoonStar,
 } from "lucide-react";
 
-export const catalog = {
-  资讯聚合: [Newspaper, "#ff9878", "微博热榜、新闻头条与 RSS"],
-  音乐: [Music2, "#ffb8cc", "本地音乐与歌单"],
-  照片: [Images, "#96dcff", "相册和自动轮播"],
-  日历: [CalendarDays, "#ffab91", "月历与农历"],
-  待办: [ListChecks, "#79e1c0", "清单与完成进度"],
-  备忘录: [NotebookPen, "#ffd985", "随手记录"],
-  计算器: [Calculator, "#ffc389", "日常运算"],
-  倒计时: [Hourglass, "#ffb39a", "距离目标的天数"],
-  正计时: [Sunrise, "#98ebcf", "纪念日与里程碑"],
-  内嵌网页: [PanelTop, "#a9cfff", "网页实时预览"],
-  "自定义 HTML": [CodeXml, "#cfb7ff", "自定义静态内容"],
-  时钟: [Clock3, "#bacbff", "世界时钟"],
-  天气: [CloudSun, "#ffdb8c", "实况和三日预报"],
-  书签夹: [Bookmark, "#97c9ff", "分组快捷入口"],
-  "IP 信息": [Globe2, "#8ae5ed", "查看与复制 IP"],
-};
+import { widgetRegistry } from "./layout.js";
+const glyphs = {Newspaper, Music2, Images, CalendarDays, ListChecks, NotebookPen, Calculator, Hourglass, Sunrise, PanelTop, CodeXml, Clock3, CloudSun, Bookmark, Globe2};
+export const catalog = Object.fromEntries(Object.entries(widgetRegistry).map(([name,meta])=>
+  [name,[glyphs[meta.icon],meta.tint,meta.description]]));
 export function Badge({ kind }) {
   const [Glyph, tint] = catalog[kind] || catalog["自定义 HTML"];
   return (

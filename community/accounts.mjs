@@ -130,7 +130,7 @@ function originFor(req, secure) {
     return null;
   }
 }
-async function jsonBody(req) {
+async function jsonBody(req, limit = maxBody) {
   requireThat(
     /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(
       req.headers["content-type"],
@@ -142,7 +142,7 @@ async function jsonBody(req) {
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > maxBody) {
+    if (size > limit) {
       req.resume();
       throw new RequestError(413, "请求内容过长");
     }
@@ -380,3 +380,5 @@ export async function createAccounts({
     },
   };
 }
+
+export { credentials, verifier, jsonBody, validName, validPassword, originFor, requireThat, RequestError };

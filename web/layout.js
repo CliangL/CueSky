@@ -4,23 +4,27 @@ export const initialWidgets = [
   { id: "month", kind: "日历" },
   { id: "notes", kind: "待办" },
 ];
-export const kinds = [
-  "资讯聚合",
-  "音乐",
-  "照片",
-  "日历",
-  "待办",
-  "备忘录",
-  "计算器",
-  "倒计时",
-  "正计时",
-  "内嵌网页",
-  "自定义 HTML",
-  "时钟",
-  "天气",
-  "书签夹",
-  "IP 信息",
-];
+export const widgetRegistry = Object.freeze({
+  "资讯聚合": { icon: "Newspaper", tint: "#ff9878", description: "微博热榜、新闻头条与 RSS", size: "l", multiple: true },
+  "音乐": { icon: "Music2", tint: "#ffb8cc", description: "本地音乐与歌单", size: "m", multiple: false },
+  "照片": { icon: "Images", tint: "#96dcff", description: "相册和自动轮播", size: "m", multiple: true },
+  "日历": { icon: "CalendarDays", tint: "#ffab91", description: "月历与农历", size: "m", multiple: true },
+  "待办": { icon: "ListChecks", tint: "#79e1c0", description: "清单与完成进度", size: "m", multiple: true },
+  "备忘录": { icon: "NotebookPen", tint: "#ffd985", description: "随手记录", size: "m", multiple: true },
+  "计算器": { icon: "Calculator", tint: "#ffc389", description: "日常运算", size: "m", multiple: true },
+  "倒计时": { icon: "Hourglass", tint: "#ffb39a", description: "距离目标的天数", size: "m", multiple: true },
+  "正计时": { icon: "Sunrise", tint: "#98ebcf", description: "纪念日与里程碑", size: "m", multiple: true },
+  "内嵌网页": { icon: "PanelTop", tint: "#a9cfff", description: "网页实时预览", size: "l", multiple: true },
+  "自定义 HTML": { icon: "CodeXml", tint: "#cfb7ff", description: "自定义静态内容", size: "l", multiple: true },
+  "时钟": { icon: "Clock3", tint: "#bacbff", description: "世界时钟", size: "m", multiple: true },
+  "天气": { icon: "CloudSun", tint: "#ffdb8c", description: "实况和三日预报", size: "m", multiple: true },
+  "书签夹": { icon: "Bookmark", tint: "#97c9ff", description: "分组快捷入口", size: "m", multiple: true },
+  "IP 信息": { icon: "Globe2", tint: "#8ae5ed", description: "查看与复制 IP", size: "m", multiple: true },
+});
+export const kinds = Object.freeze(Object.keys(widgetRegistry));
+export const canAddWidget = (kind, widgets) =>
+  Object.hasOwn(widgetRegistry,kind) &&
+  (widgetRegistry[kind].multiple || !widgets.some(w=>w.kind===kind));
 // Old backups can contain several quote cards. Retire only those IDs and
 // keep the saved coordinates of all other items, including locked ones.
 export function desktopState(initial) {
@@ -76,7 +80,7 @@ export function phoneGrid(saved, widgets, locks = {}) {
 export const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
 
 // Integer cells are the source of truth. Pixel rectangles only exist for rendering.
-export function dimensions(width, centered = width >= 768) {
+export function dimensions(width, centered = width >= 768, style={}) {
   const phone = width < 650,
     compact = width < 900;
   const rail = phone
@@ -93,12 +97,13 @@ export function dimensions(width, centered = width >= 768) {
   const available = width - reserved;
   const baseGap = phone ? 9 : width < 1180 ? 13 : 17;
   const pitchSpace = available + baseGap;
-  const cols = phone
+  const baseCols = phone
     ? clamp(Math.floor(pitchSpace / 71), 3, 6)
     : // Keep a row of four medium cards on 1280–1440 px laptops.
       clamp(Math.floor(pitchSpace / (width < 900 ? 97 : 86)), 6, 12);
   // Leave at least an 80px pitch for labels and card controls where space allows.
-  const gap = centered && !phone ? 13 : baseGap;
+  const cols = centered && !phone ? Math.max(6,baseCols-(style.columns||0)) : baseCols;
+  const gap = centered && !phone ? (style.gap ?? 13) : baseGap;
   const gridWidth = centered
     ? Math.min(available, clamp(width * 0.76, cols * 80 - gap, 1160))
     : available;
@@ -111,7 +116,7 @@ export function dimensions(width, centered = width >= 768) {
     pitch,
     cell,
     gap,
-    sz: Math.round(clamp(cell * 0.67, Math.min(35, cell - 19), 76)),
+    sz: Math.round(clamp(cell * (style.icon ?? 67)/100, Math.min(35, cell - 19), 76)),
   };
 }
 export const intersects = (a, b) =>
@@ -151,7 +156,7 @@ function packer(cols) {
 
 export const sizes = { s: "小", m: "中", l: "大" };
 export function defaultSize(kind) {
-  return ["资讯聚合", "内嵌网页", "自定义 HTML"].includes(kind) ? "l" : "m";
+  return widgetRegistry[kind]?.size ?? "m";
 }
 
 export function cardSpan(kind, size, cols = 12) {
@@ -181,9 +186,9 @@ export function makeLayout(
   widgets,
   saved = {},
   locks = {},
-  { centered } = {},
+  { centered, style } = {},
 ) {
-  const metrics = dimensions(width, centered),
+  const metrics = dimensions(width, centered, style),
     { cols } = metrics;
   const { place, cells } = packer(cols);
   const icons = entries.map((x) => x.id),
@@ -360,4 +365,28 @@ export function rearrange(grid, id, request, locks = {}) {
     other.forEach((key, i) => occupy(key, slots[i]));
   }
   return toPixels({ ...grid, cells });
+}
+
+// A gesture changes coordinates, locks or folder membership. Never retain live card contents.
+export function layoutSnapshot(d) {
+  return { grids:d.grids, locks:d.locks,
+    folders:new Map(d.items.map(({id,folder,folderName})=>[id,{folder,folderName}])) };
+}
+export function applyLayout(d,snapshot) {
+  return {...d, grids:snapshot.grids, locks:snapshot.locks,
+    items:d.items.map(item=>({...item,...snapshot.folders.get(item.id)}))};
+}
+
+// Rules are evaluated against installed artwork, never an online listing.
+export function activeScene(config,installed,live,hour) {
+  if (!config.autoScenes) return config;
+  for (const rule of config.sceneRules || []) {
+    if (rule.mode && (!live || live.stale || live.mode!==rule.mode)) continue;
+    if (rule.start!==rule.end && !(rule.start<rule.end ?
+      hour>=rule.start && hour<rule.end : hour>=rule.start || hour<rule.end)) continue;
+    if (!rule.wall) return {...config,wall:"",wallSky:undefined,wallSize:undefined};
+    const entry=installed?.find(w=>w.wall===rule.wall && w.wallSky?.path===rule.wall);
+    if (entry) return {...config,wall:entry.wall,wallSky:entry.wallSky,wallSize:entry.wallSize};
+  }
+  return config;
 }

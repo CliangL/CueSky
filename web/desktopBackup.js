@@ -16,8 +16,10 @@ const string =
   (max = 200) =>
   (value) => {
     check(
-      typeof value === "string" && value.length <= max &&
-        !value.includes("\0") && !/^(?:cuesky-local|blob):/i.test(value),
+      typeof value === "string" &&
+        value.length <= max &&
+        !value.includes("\0") &&
+        !/^(?:cuesky-local|blob):/i.test(value),
     );
     return value;
   };
@@ -182,6 +184,10 @@ function project(data, importing) {
       title: string(),
     };
     switch (value.kind) {
+      case "资讯聚合":
+        rules.feed = (v) =>
+          ["", "news", "weibo"].includes(v) ? v : link(v, true);
+        break;
       case "书签夹":
         rules.group = choice("", ...groups);
         break;
@@ -229,14 +235,30 @@ function project(data, importing) {
       groups: () => groups,
       items: () => items,
       widgets: () => widgets,
-      engine: choice("Google", "Bing", "百度", "站内"),
+      searchProviders,
+      engine: choice(
+        "Google",
+        "Bing",
+        "百度",
+        "站内",
+        ...searchProviders(data.searchProviders).map((x) => x.name),
+      ),
+      groupStyles: dictionary(categories, (value) =>
+        fields(value, {
+          gap: number(8, 18),
+          icon: number(50, 75),
+          columns: number(0, 2),
+          tone: choice("clear", "mist", "night"),
+        }),
+      ),
       groupLabels: dictionary(new Set(fixedGroups), label),
       groupIcons: dictionary(new Set(groups), label),
       feeds: array(20, (feed) =>
-        fields(feed, { title: string(), url: (v) => link(v, true) }, [
-          "url",
-          "title",
-        ]),
+        fields(
+          feed,
+          { topic: string(32), title: string(), url: (v) => link(v, true) },
+          ["url", "title"],
+        ),
       ),
       locks: dictionary(ids, bool),
       grids: dictionary(gridKeys, (g) =>
@@ -257,6 +279,52 @@ function project(data, importing) {
           iconGlass: (v) => fields(v, glass),
           landscape: bool,
           weatherFx: bool,
+          autoScenes: bool,
+          sceneRules: array(8, (r) =>
+            fields(
+              r,
+              {
+                start: number(0, 23),
+                end: number(0, 23),
+                wall: selectedScene,
+                mode: choice(
+                  "",
+                  "晴天",
+                  "多云",
+                  "阴天",
+                  "大雾",
+                  "下雨",
+                  "闪电",
+                  "下雪",
+                ),
+              },
+              ["start", "end", "wall", "mode"],
+            ),
+          ),
+          previewSet: (v) =>
+            fields(
+              v,
+              {
+                wind: number(0, 60),
+                minute: number(0, 1439),
+                highCloud: bool,
+                alpine: bool,
+                season: choice("spring", "summer", "autumn", "winter"),
+                weather: choice(
+                  "clear",
+                  "cloudy",
+                  "overcast",
+                  "fog",
+                  "mistRain",
+                  "drizzle",
+                  "moderate",
+                  "rain",
+                  "storm",
+                  "snow",
+                ),
+              },
+              ["wind", "minute", "season", "weather", "highCloud", "alpine"],
+            ),
           opacity: number(0, 100),
           shade: number(0, 90),
           blur: number(0, 30),
@@ -328,9 +396,114 @@ export function restoreDesktop(desktop, current) {
     return prev ? { ...prev, ...w } : w;
   });
   return {
+    ...(current.groupStyles ? { groupStyles: {} } : {}),
+    ...(current.searchProviders ? { searchProviders: [] } : {}),
     ...desktop,
     items,
     widgets,
     config: { ...current.config, ...desktop.config },
   };
+}
+
+export function searchProviders(entries = []) {
+  check(Array.isArray(entries) && entries.length <= 12);
+  const providers = entries.map((row) => {
+    check(record(row).length === 2);
+    const name = label(row.name);
+    check(name.trim() === name && name.length <= 24);
+    const template = link(row.template);
+    const url = new URL(template);
+    check(
+      url.protocol === "https:" &&
+        !url.hash &&
+        /^https:\/\/[^/{}?#]+\//i.test(template) &&
+        template.split("{q}").length === 2,
+    );
+    return { name, template };
+  });
+  unique(["Google", "百度", "Bing", "站内", ...providers.map((x) => x.name)]);
+  return providers;
+}
+export function customSearch(providers, engine, query) {
+  const row = searchProviders(providers).find((x) => x.name === engine);
+  return row?.template.replace("{q}", encodeURIComponent(query));
+}
+
+// The account document contains portable settings only. Device routes, files,
+// connections and personal media never enter this transport.
+export function publicLink(url) {
+  if (!url) return "";
+  try {
+    return link(url, true);
+  } catch {
+    return "";
+  }
+}
+const selectedScene = (value) => {
+  check(
+    typeof value === "string" &&
+      (!value ||
+        /^\/api\/files\/[a-f0-9]{64}\.(png|webp|jpg|gif)$/.test(value)),
+  );
+  return value;
+};
+export function portable(d) {
+  const items = d.items.map(({ lan, ...item }) => ({
+    ...item,
+    url: publicLink(item.url),
+  }));
+  const desktop = parseDesktop(exportDesktop({ ...d, items }));
+  const scene = d.config.wall?.startsWith("/api/files/")
+    ? selectedScene(d.config.wall)
+    : "";
+  return { desktop, scene };
+}
+export function validateProfile(doc) {
+  check(record(doc).length === 2);
+  const desktop = parseDesktop(
+    JSON.stringify({ format, desktop: doc.desktop }),
+  );
+  for (const i of desktop.items)
+    check(!Object.hasOwn(i, "lan") && i.url === publicLink(i.url));
+  return { desktop, scene: selectedScene(doc.scene) };
+}
+
+export function mergeProfile(base, local, remote) {
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const object = (x) => !!x && Object.getPrototypeOf(x) === Object.prototype;
+  function merge(a, b, c, key) {
+    if (equal(b, c) || equal(a, c)) return b;
+    if (equal(a, b)) return c;
+    if (object(b) && object(c) && (object(a) || a === undefined)) {
+      const keys = new Set([...Object.keys(b), ...Object.keys(c)]);
+      return Object.fromEntries(
+        [...keys]
+          .map((k) => [k, merge(a?.[k], b[k], c[k], k)])
+          .filter(([, v]) => v !== undefined),
+      );
+    }
+    if (["items", "widgets"].includes(key) && [a, b, c].every(Array.isArray)) {
+      const index = (rows) =>
+        Object.fromEntries(rows.map((row) => [row.id, row]));
+      const entries = merge(index(a), index(b), index(c), "records");
+      const ids = (rows) =>
+        rows.map((r) => r.id).filter((id) => Object.hasOwn(entries, id));
+      const common = ids(a).filter(
+        (id) => ids(b).includes(id) && ids(c).includes(id),
+      );
+      const order = (rows) => ids(rows).filter((id) => common.includes(id));
+      const first = equal(common, order(b)) ? c : b;
+      if (
+        !equal(common, order(b)) &&
+        !equal(common, order(c)) &&
+        !equal(order(b), order(c))
+      )
+        throw Error("排序冲突");
+      return [...new Set([...ids(first), ...ids(b), ...ids(c)])].map(
+        (id) => entries[id],
+      );
+    }
+    throw Error("同一设置已在另一台设备修改");
+  }
+  return validateProfile(merge(base, local, remote));
 }

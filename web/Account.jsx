@@ -399,7 +399,9 @@ function AccessControls({
         {isPublic
           ? "任何人打开此地址即可查看主页。"
           : "查看主页前需输入访问密码。"}
-        {!account.initialized && !account.canSetup && "首次设置密码请使用安装主机或已配对的管理设备。"}
+        {!account.initialized &&
+          !account.canSetup &&
+          "首次设置密码请使用安装主机或已配对的管理设备。"}
       </p>
       {actions()}
       {!editing && !settingPassword && message}
@@ -702,5 +704,390 @@ export default function Account() {
         )}
       </div>
     </main>
+  );
+}
+
+export function MemberSettings({ d }) {
+  const [info, setInfo] = useState(null);
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(false);
+  const [group, setGroup] = useState("");
+  const [status, setStatus] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    request("profile")
+      .then(setInfo)
+      .catch(() => setStatus("此服务未提供成员账号"));
+  }, []);
+  async function run(action, body) {
+    if (pending) return;
+    if (
+      action === "logout" &&
+      d._sync?.dirty &&
+      !confirm(
+        "还有更改尚未同步。退出后需在本浏览器重新登录才能继续同步。确认退出？",
+      )
+    )
+      return;
+    setPending(true);
+    setStatus("");
+    try {
+      const result = await request("profile/" + action, body);
+      setInfo(result);
+      if (action === "login" || action === "logout") {
+        sessionChanges?.postMessage("profile");
+        location.reload();
+      }
+      if (action === "create") setStatus("成员已创建，可以登录");
+      setPassword("");
+      setGroup("");
+    } catch (e) {
+      setStatus(e.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  const links = d.items
+    .filter((i) => i.group === group)
+    .flatMap(({ name, url }) => {
+      try {
+        const u = new URL(url);
+        if (
+          u.protocol === "https:" &&
+          !u.username &&
+          !u.password &&
+          !u.hash &&
+          !u.search &&
+          /\.[a-z]{2,}$/i.test(u.hostname) &&
+          !/\.(?:local|lan|internal|home)$/i.test(u.hostname)
+        )
+          return [{ name, url: u.href }];
+      } catch {}
+      return [];
+    });
+  return (
+    <>
+      {status && <p role="status">{status}</p>}
+      {info && (
+        <>
+          <h3>我的桌面</h3>
+          <p>
+            登录后同步收藏、布局、组件、城市和壁纸。媒体、设备地址和内外网偏好留在此浏览器。未登录的桌面单独保留，可通过备份导入。
+          </p>
+          {info.user && (
+            <div className="settingsGroup">
+              <div className="prefRow">
+                <span>
+                  <strong>{info.user.name}</strong>
+                  <small>
+                    {d._sync?.dirty ? "等待同步" : "已连接账号桌面"}
+                  </small>
+                </span>
+                <button className="pill" onClick={() => run("logout", {})}>
+                  退出成员账号
+                </button>
+              </div>
+            </div>
+          )}
+          {(!info.user || info.admin) && (
+            <form
+              className="settingsGroup"
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(info.user ? "create" : "login", {
+                  name,
+                  password,
+                  remember,
+                });
+              }}
+            >
+              <label className="prefRow">
+                成员账号
+                <input
+                  autoComplete="username"
+                  maxLength={32}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <label className="prefRow">
+                成员密码
+                <input
+                  type="password"
+                  autoComplete={info.user ? "new-password" : "current-password"}
+                  placeholder="至少 12 个字符"
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <div className="prefRow">
+                {!info.user && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                    />{" "}
+                    记住登录
+                  </label>
+                )}
+                {info.admin && (
+                  <button
+                    type="button"
+                    className="pill"
+                    disabled={pending}
+                    onClick={() => run("create", { name, password })}
+                  >
+                    创建成员
+                  </button>
+                )}
+                {!info.user && (
+                  <button className="pill" disabled={pending}>
+                    登录成员账号
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+          {!info.admin && !info.user && (
+            <p>请由管理员在「访问与密码」设置管理密码并登录后创建成员。</p>
+          )}
+          {info.admin && info.members.length > 0 && (
+            <>
+              <h3>成员管理</h3>
+              <div className="settingsGroup">
+                {info.members.map((m) => (
+                  <div className="prefRow" key={m.id}>
+                    {m.name}
+                    <button
+                      className="pill"
+                      onClick={() =>
+                        confirm(
+                          "停用后将结束此账号的所有会话，保留桌面数据。",
+                        ) && run("disable", { id: m.id })
+                      }
+                    >
+                      停用
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {info.inbox && info.user && <MemberInbox user={info.user} />}
+          <h3>访客可见的分组</h3>
+          {info.admin && info.user && (
+            <div className="settingsGroup">
+              <label className="prefRow">
+                选择分组
+                <select
+                  value={group}
+                  onChange={(e) => setGroup(e.target.value)}
+                >
+                  <option value="">不分享</option>
+                  {d.groups.map((g) => (
+                    <option key={g}>{g}</option>
+                  ))}
+                </select>
+              </label>
+              {group && (
+                <>
+                  <div className="prefRow">
+                    确认以下名称和网址可公开给所有主页访客。此次分享将替换之前的分组。
+                  </div>
+                  {links.map((l, i) => (
+                    <div className="prefRow" key={i}>
+                      {l.name}
+                      <small>{l.url}</small>
+                    </div>
+                  ))}
+                  <div className="prefRow">
+                    <button
+                      className="pill"
+                      disabled={!links.length || pending}
+                      onClick={() =>
+                        run("share", { group: { name: group, links } })
+                      }
+                    >
+                      发布只读分组
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {!info.shares.length && <p>暂无分享</p>}
+          {info.shares.map((s, i) => (
+            <div className="settingsGroup" key={i}>
+              <div className="prefRow">
+                <b>{s.name}</b>
+                {info.admin && (
+                  <button
+                    className="pill"
+                    onClick={() => run("unshare", { id: s.member })}
+                  >
+                    取消分享
+                  </button>
+                )}
+              </div>
+              {s.links.map((l, j) => (
+                <a
+                  className="prefRow"
+                  key={j}
+                  href={l.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {l.name}
+                </a>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function MemberInbox({ user }) {
+  const [to, address] = useState(user.name);
+  const [text, edit] = useState("");
+  const [items, list] = useState([]);
+  const [preview, show] = useState(null);
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const input = useRef(null);
+  async function action(op, data = {}) {
+    if (busy) return;
+    wait(true);
+    warn("");
+    show(null);
+    try {
+      if (op === "send" && !text && input.current.files.length) {
+        const file = input.current.files[0];
+        if (!file.size || file.size > 4 * 1024 ** 2)
+          throw Error("请选择 4 MiB 以内的非空文件");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 8192)
+          binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        data = { to, name: file.name, kind: "file", value: btoa(binary) };
+      }
+      const result = await request("profile/inbox/" + op, {
+        ...data,
+        user: user.id,
+      });
+      if (op === "send") {
+        edit("");
+        input.current.value = "";
+      }
+      if (result.items) list(result.items);
+      else if (result.kind === "text") show(result.value);
+      else {
+        const bytes = Uint8Array.from(atob(result.value), (v) =>
+          v.charCodeAt(0),
+        );
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([bytes], { type: "application/octet-stream" }),
+        );
+        a.download = result.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+      }
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    action("list");
+  }, [user.id]);
+  return (
+    <>
+      <h3>家庭互传</h3>
+      <div className="settingsGroup">
+        <label className="prefRow">
+          收件成员
+          <input
+            value={to}
+            onChange={(e) => address(e.target.value)}
+            maxLength={32}
+          />
+        </label>
+        <label className="prefRow">
+          发送文本
+          <textarea
+            value={text}
+            onChange={(e) => edit(e.target.value)}
+            maxLength={65536}
+          />
+        </label>
+        <label className="prefRow">
+          或选择文件
+          <input ref={input} type="file" disabled={!!text || busy} />
+        </label>
+        <div className="prefRow">
+          <small>
+            文件最多 4 MiB，文本最多 64 KiB，15 分钟后或服务重启时清除。
+          </small>
+          <button
+            disabled={busy}
+            className="pill"
+            onClick={() => action("send", { to, kind: "text", value: text })}
+          >
+            发送
+          </button>
+          <button
+            disabled={busy}
+            className="pill"
+            onClick={() => action("list")}
+          >
+            刷新收件箱
+          </button>
+        </div>
+        {error && (
+          <div role="alert" className="prefRow">
+            {error}
+          </div>
+        )}
+        {preview !== null && (
+          <textarea
+            className="prefRow"
+            aria-label="收到的文本"
+            value={preview}
+            readOnly
+          />
+        )}
+        {items.map((row) => (
+          <div className="prefRow" key={row.id}>
+            <span>
+              {row.name}
+              <small>
+                {row.sender} → {row.receiver} · {Math.ceil(row.size / 1024)} KiB
+                · {new Date(row.expires).toLocaleTimeString()} 到期
+              </small>
+            </span>
+            <button
+              disabled={busy}
+              className="pill"
+              onClick={() => action("get", { id: row.id })}
+            >
+              {row.kind === "file" ? "下载文件" : "查看文本"}
+            </button>
+            <button
+              disabled={busy}
+              className="pill"
+              onClick={() => action("remove", { id: row.id })}
+            >
+              删除暂存
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

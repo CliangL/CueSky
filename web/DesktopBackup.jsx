@@ -26,6 +26,49 @@ export default function DesktopBackup({ d, patch, busy }) {
   const [reading, wait] = useState(false);
   const disabled = busy || reading;
 
+  const shelf = "cuesky.versions.v1." + (d.profileId || "local");
+  const [name, rename] = useState("");
+  function versions() {
+    const rows = JSON.parse(localStorage.getItem(shelf) || "[]");
+    if (!Array.isArray(rows)) throw Error();
+    return rows;
+  }
+  const [list, show] = useState(() => {
+    try {
+      return versions();
+    } catch {
+      return [];
+    }
+  });
+  function write(rows) {
+    localStorage.setItem(shelf, JSON.stringify(rows));
+    show(rows);
+  }
+  function checkpoint(label) {
+    try {
+      const json = exportDesktop(d);
+      parseDesktop(json);
+      write(
+        [{ name: label, at: Date.now(), json }, ...versions()].slice(0, 10),
+      );
+      rename("");
+      report("已保存版本");
+      return true;
+    } catch {
+      report("保存失败，请检查浏览器存储空间或先导出备份。");
+      return false;
+    }
+  }
+  function erase(row) {
+    if (!confirm("删除版本「" + row.name + "」？")) return;
+    try {
+      write(versions().filter((x) => x.at !== row.at));
+      preview(null);
+      report("已删除版本");
+    } catch {
+      report("删除失败");
+    }
+  }
   function download() {
     try {
       const json = exportDesktop(d);
@@ -78,6 +121,7 @@ export default function DesktopBackup({ d, patch, busy }) {
       preview(null);
       return report("桌面已更改，请重新选择备份。");
     }
+    if (!checkpoint("恢复前自动保存")) return;
     if (await patch(restoreDesktop(candidate.data, d), false)) {
       preview(null);
       report("桌面已恢复。");
@@ -86,6 +130,61 @@ export default function DesktopBackup({ d, patch, busy }) {
 
   return (
     <>
+      <h3>本机版本</h3>
+      <div className="settingsGroup">
+        <form
+          className="prefRow"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) checkpoint(name.trim());
+          }}
+        >
+          <input
+            aria-label="版本名称"
+            placeholder="版本名称"
+            maxLength={48}
+            value={name}
+            onChange={(e) => rename(e.target.value)}
+          />
+          <button className="pill" disabled={disabled || !name.trim()}>
+            保存版本
+          </button>
+        </form>
+        {list.map((row) => (
+          <div className="prefRow" key={row.at}>
+            <div style={{ overflowWrap: "anywhere", flex: 1 }}>
+              {row.name}
+              <small>{new Date(row.at).toLocaleString()}</small>
+            </div>
+            <button
+              className="pill"
+              disabled={disabled}
+              onClick={() => {
+                try {
+                  preview({
+                    data: parseDesktop(row.json),
+                    version: d.version,
+                    name: row.name,
+                  });
+                  report("");
+                } catch {
+                  report("无法读取版本");
+                }
+              }}
+            >
+              预览
+            </button>
+            <button
+              className="pill"
+              disabled={disabled}
+              onClick={() => erase(row)}
+            >
+              删除版本
+            </button>
+          </div>
+        ))}
+      </div>
+      <small>保留最近 10 个版本。恢复前自动保存当前配置。</small>
       <h3>本浏览器的桌面</h3>
       <div className="settingsGroup">
         <div className="prefRow">
@@ -121,7 +220,12 @@ export default function DesktopBackup({ d, patch, busy }) {
         <div className="settingsGroup">
           <div className="prefRow">
             <div>
-              将替换当前收藏、布局、小组件、订阅和外观设置
+              {candidate.name || "导入桌面"} · 将替换当前配置
+              <small>当前 · {summary(d)}</small>
+              <small>
+                将恢复 · {candidate.data.groups.join("、")} ·{" "}
+                {candidate.data.engine}
+              </small>
               <small>{summary(candidate.data)}</small>
               {candidate.data.feeds.length > 0 && (
                 <small style={{ overflowWrap: "anywhere" }}>

@@ -1,4 +1,4 @@
-import { AccessSettings } from "./Account";
+import { AccessSettings, MemberSettings } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
@@ -47,10 +47,10 @@ import {
   Search,
 } from "lucide-react";
 import { api, image, upload, uid, valid, full, groups } from "./lib";
-import { categoryLabel, matchesItem, removeEmptyCategory } from "./categories";
+import { importPlan, categoryLabel, matchesItem, removeEmptyCategory } from "./categories";
 import CategoryEditor from "./CategoryEditor";
 import LinkCard from "./LinkCard";
-import { kinds, defaultSize } from "./layout";
+import { kinds, defaultSize, canAddWidget } from "./layout";
 import { SizeChoices } from "./GridTools";
 import { PhotoEditor } from "./Photos";
 import CityPicker from "./CityPicker";
@@ -99,6 +99,7 @@ export default function Panels(props) {
     feeds: "RSS 订阅",
     devices: "监控与设备",
     password: "访问与密码",
+    profile: "账号与同步",
     backup: "备份与恢复",
     music: "我的音乐",
     library: "导航管理",
@@ -196,6 +197,8 @@ function PanelPage({
   const type = modal.type || modal,
     item = modal.item,
     c = d.config || {};
+  const [topic,setTopic]=useState("");
+  const [plan,reviewImport]=useState(null);
   const [v, set] = useState(
     item || {
       group: d.groups.includes(modal.group) ? modal.group : d.groups[0],
@@ -375,8 +378,8 @@ function PanelPage({
       pick(modal.group === group ? group : row.pin ? "常用" : group);
   };
   const add = (w) => {
-    if (w.kind === "音乐" && d.widgets.some((t) => t.kind === "音乐"))
-      return notify("音乐播放器已在桌面");
+    if (!canAddWidget(w.kind, d.widgets))
+      return notify(w.kind+"已在桌面");
     patch({ widgets: [...d.widgets, { ...w, id: uid() }] });
     setTimeout(
       () =>
@@ -539,6 +542,7 @@ function PanelPage({
               <FolderPlus size={16} /> 新建分类
             </button>
           </div>
+          {desktopSettings&&<GroupAppearance {...{d,patch,busy,tab}}/>}
           {!desktopSettings &&
             input("搜索 " + d.items.length + " 个导航入口", a, put)}
           {query && !filtered.length && (
@@ -649,33 +653,19 @@ function PanelPage({
           {submit(async () => {
             const f = await upload(".html,.htm");
             if (!f) return;
-            const html = await f.text();
-            const doc = new DOMParser().parseFromString(html, "text/html");
-            const known = new Set(d.items.map((i) => i.url)),
-              items = [];
-            for (const el of doc.querySelectorAll("a[href]")) {
-              let url = el.getAttribute("href");
-              if (valid(url) && !known.has(url)) {
-                items.push({
-                  name: el.textContent.trim() || new URL(url).hostname,
-                  url,
-                  group: d.groups[0],
-                  id: uid(),
-                });
-                known.add(url);
-              }
-            }
-            if (
-              confirm(
-                "导入 " +
-                  items.length +
-                  " 个新书签到「" +
-                  d.groups[0] +
-                  "」？重复网址已跳过。",
-              )
-            )
-              await patch({ items: [...d.items, ...items] }, !desktopSettings);
+            if(f.size>8*1024*1024)return notify("请选择 8 MiB 以内的书签文件");
+            try{ reviewImport(importPlan(await f.text(),d,uid)) }catch(e){notify(e.message)}
           }, "导入浏览器书签 HTML")}
+          {plan&&<div className="settingsGroup">
+            <div className="prefRow">新增 {plan.items.length} · 重复 {plan.duplicates} · 跳过 {plan.skipped}</div>
+            {plan.counts.map(([path,count])=><div key={path} className="prefRow"><span style={{overflowWrap:"anywhere"}}>{path}</span><small>{count} 项</small></div>)}
+            <div className="prefRow">
+              <button className="pill" onClick={()=>reviewImport(null)}>取消导入</button>
+              <button className="primary" disabled={busy||!plan.items.length} onClick={async()=>{
+                if(await patch({items:[...d.items,...plan.items],groups:plan.groups},false))reviewImport(null)
+              }}>确认导入</button>
+            </div>
+          </div>}
         </>
       )}
       {type === "folder" && (
@@ -718,13 +708,16 @@ function PanelPage({
         </>
       )}
       {type === "password" && <AccessSettings busy={busy} />}
-      {type === "devices" && <DeviceSettings />}
+      {type === "devices" && <DeviceSettings profileId={d.profileId}/>}
+      {type === "profile" && <MemberSettings d={d} />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
       {type === "feeds" && (
         <>
           {d.feeds.map((f) => (
             <div className="row line spread" key={f.url}>
               <span>{f.title}</span>
+              <input placeholder="分类" aria-label={f.title+"分类"} maxLength={32} defaultValue={f.topic||""}
+                onBlur={e=>{const topic=e.target.value.trim();if(topic!==(f.topic||""))patch({feeds:d.feeds.map(row=>row===f?{...f,topic}:row)},false)}}/>
               {del(() =>
                 patch({ feeds: d.feeds.filter((i) => i.url !== f.url) }, false),
               )}
@@ -732,6 +725,7 @@ function PanelPage({
           ))}
           <SettingsGroup title="添加订阅" enabled={desktopSettings}>
             {input("订阅名称", a, put)}
+            {input("订阅分类（选填）", topic, setTopic)}
             {input("RSS / Atom 地址", b, setB)}
           </SettingsGroup>
           {submit(async () => {
@@ -745,9 +739,9 @@ function PanelPage({
               return notify("已添加该订阅");
             await api("news?source=" + encodeURIComponent(url.href));
             if (await patch({
-              feeds: [...d.feeds, { url: url.href, title: a.trim().slice(0, 100) || url.hostname }],
+              feeds: [...d.feeds, { url: url.href, topic:topic.trim().slice(0,32),title: a.trim().slice(0, 100) || url.hostname }],
             }, false)) {
-              put("");
+              put("");setTopic("");
               setB("");
             }
           }, "验证并添加")}
@@ -759,6 +753,7 @@ function PanelPage({
             <button
               key={k}
               aria-label={k}
+              disabled={!canAddWidget(k,d.widgets)}
               onClick={() =>
                 open({
                   type: "widget",
@@ -789,6 +784,12 @@ function PanelPage({
           )}
           {!["资讯聚合", "日历", "音乐", "计算器"].includes(v.kind) &&
             field("title", "标题", v.kind)}
+          {v.kind==="资讯聚合"&&<Field name="固定来源">
+            <select aria-label="固定来源" value={v.feed||""} onChange={e=>change({feed:e.target.value})}>
+              <option value="">全部页签</option>
+              <option value="weibo">微博热榜</option><option value="news">新闻头条</option>
+              {d.feeds.map(f=><option key={f.url} value={f.url}>{f.title}</option>)}
+            </select></Field>}
           {v.kind === "照片" && (
             <PhotoEditor value={v} change={change} notify={notify} job={job} />
           )}
@@ -1289,7 +1290,11 @@ function Appearance({
       setAnalyzing(false);
     }
   };
-  const update = (x) => set((v) => ({ ...v, ...x }));
+  const update = (x) => set((v) => ({ ...v, ...x, ...(Object.hasOwn(x,"wall") && {autoScenes:false}) }));
+  const rules=style.sceneRules || [];
+  function ruleAt(index,part) {
+    update({sceneRules:rules.map((r,i)=>index===i?{...r,...part}:r)});
+  }
   useEffect(() => {
     previewWeather(style);
   }, [style, previewWeather]);
@@ -1403,6 +1408,26 @@ function Appearance({
         </small>
       )}
       {desktopSettings && locationFields}
+      {desktopSettings && canSwitch && <SettingsGroup enabled title="自动选景">
+        <Toggle name="按时间和天气选景" value={!!style.autoScenes} change={autoScenes=>update({autoScenes})}/>
+        {style.autoScenes && <>
+          <small>按本机时间从上到下匹配，起止相同表示全天。手动换壁纸会关闭自动选景。</small>
+          {rules.map((r,i)=><div className="prefRow sceneRule" key={i}>
+            <select aria-label="目标壁纸" value={r.wall} onChange={e=>ruleAt(i,{wall:e.target.value})}>
+              {!choices.some(x=>x.wall===r.wall)&& <option value={r.wall}>未安装，跳过</option>}
+              {choices.filter(w=>w.id!=="custom").map(w=><option key={w.wall} value={w.wall}>{w.title}</option>)}
+            </select>
+            {["start","end"].map(k=><select key={k} aria-label={k==="start"?"起始时间":"结束时间"} value={r[k]} onChange={e=>ruleAt(i,{[k]:Number(e.target.value)})}>
+              {Array.from({length:24},(_,n)=><option key={n} value={n}>{n} 时</option>)}
+            </select>)}
+            <select aria-label="匹配天气" value={r.mode} onChange={e=>ruleAt(i,{mode:e.target.value})}>
+              {["","晴天","多云","阴天","大雾","下雨","闪电","下雪"].map(m=><option key={m} value={m}>{m||"全天气"}</option>)}
+            </select>
+            <button className="pill" onClick={()=>update({sceneRules:rules.filter((_,j)=>i!==j)})}>移除规则</button>
+          </div>)}
+          <div className="prefRow"><button className="pill" disabled={rules.length>=8} onClick={()=>update({sceneRules:[...rules,{wall:"",start:0,end:0,mode:""}]})}>添加选景规则</button></div>
+        </>}
+      </SettingsGroup>}
       <SettingsGroup enabled={desktopSettings} title="画面与动效">
         {(detected || sky?.type === "interior") && (
           <Toggle
@@ -1501,4 +1526,29 @@ function Appearance({
       }, "应用到桌面")}
     </>
   );
+}
+
+function GroupAppearance({d,patch,busy,tab}){
+ const [group,choose]=useState(tab);
+ const current=[...groups,...d.groups].includes(group)?group:tab;
+ const style=d.groupStyles?.[current]||{};
+ const change=part=>{
+   const groupStyles={...d.groupStyles};
+   if(part)groupStyles[current]={...style,...part};else delete groupStyles[current];
+   patch({groupStyles},false)
+ };
+ return <details className="settingsGroup searchProviders">
+   <summary>分组外观</summary>
+   <label className="prefRow">分类<select aria-label="外观分类" value={current} onChange={e=>choose(e.target.value)}>
+    {[...groups,...d.groups].map(k=><option value={k} key={k}>{categoryLabel(d,k)}</option>)}</select></label>
+   {[
+     ["tone","分组背景",[["clear","透明"],["mist","浅雾"],["night","深色"]]],
+     ["columns","网格布局",[[0,"标准"],[1,"宽松"],[2,"宽大"]]],
+     ["gap","卡片间距",[[13,"标准"],[8,"紧凑"],[18,"疏朗"]]],
+     ["icon","图标比例",[[67,"标准"],[50,"小"],[75,"大"]]],
+   ].map(([field,label,options])=><label className="prefRow" key={field}>{label}
+   <select aria-label={label} disabled={busy} value={style[field]??options[0][0]} onChange={e=>change({[field]:field==="tone"?e.target.value:Number(e.target.value)})}>
+    {options.map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>)}
+   <button className="pill" onClick={()=>change(null)} disabled={busy}>恢复分组默认外观</button>
+ </details>
 }

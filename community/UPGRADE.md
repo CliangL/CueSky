@@ -14,10 +14,10 @@
 从可信的发行说明中取得版本号或镜像摘要。将下面的版本号替换为目标版本。在同一镜像上重复执行不会重建容器。
 
 ```sh
-sh community/upgrade.sh 0.1.0-beta.2
+sh community/upgrade.sh 0.1.0-beta.3
 ```
 
-可直接传入 `ghcr.io/cliangl/cuesky:0.1.0-beta.2`。按摘要安装时，传入 `sha256:` 加 64 位小写十六进制数，或对应的完整 `ghcr.io/cliangl/cuesky@sha256:…` 引用。脚本只从该官方仓库拉取，拒绝其他仓库和 `latest`。
+可直接传入 `ghcr.io/cliangl/cuesky:0.1.0-beta.3`。按摘要安装时，传入 `sha256:` 加 64 位小写十六进制数，或对应的完整 `ghcr.io/cliangl/cuesky@sha256:…` 引用。脚本只从该官方仓库拉取，拒绝其他仓库和 `latest`。
 
 脚本按本地镜像 ID 保留新旧镜像，给它们加上 `cuesky-kept` 本地标签。拉取失败时原容器继续运行。切换后等待健康检查，最长 120 秒，并核对镜像 ID、服务配置和数据卷。新版本未通过检查时自动尝试恢复原镜像。即使恢复成功，未完成的升级仍返回非零状态。
 

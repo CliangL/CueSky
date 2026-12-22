@@ -1,4 +1,4 @@
-import { Server } from "lucide-react";
+import { Server, Users } from "lucide-react";
 import { AccessSettings } from "./Account";
 import { LanSettings } from "./LanSwitch";
 import React, { useLayoutEffect, useRef, useState } from "react";
@@ -23,6 +23,7 @@ import {
   Sunset,
   X,
 } from "lucide-react";
+import { searchProviders } from "./desktopBackup.js";
 import { engines } from "./lib";
 import { idleOptions, idleSeconds } from "./desktopIdle";
 import { iconGlass } from "./iconGlass";
@@ -70,7 +71,14 @@ const sections = [
   ],
   [
     ["devices", "监控与设备", Server, "#208988", "服务 网络 拓扑"],
-    ["password", "访问与密码", KeyRound, "#78818f", "设置密码 更改登录密码 后台"],
+    [
+      "password",
+      "访问与密码",
+      KeyRound,
+      "#78818f",
+      "设置密码 更改登录密码 后台",
+    ],
+    ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面"],
     ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
   ],
 ];
@@ -96,9 +104,8 @@ export default function SettingsWindow({
   const nested = type !== section;
   const needle = query.trim().toLowerCase();
   const results = sections.map((group) =>
-    group.filter(
-      ([id, label, , , terms]) =>
-        (label + " " + terms).toLowerCase().includes(needle),
+    group.filter(([id, label, , , terms]) =>
+      (label + " " + terms).toLowerCase().includes(needle),
     ),
   );
   const name = type === "settings" ? "通用" : title;
@@ -326,6 +333,66 @@ export function IdleSetting({ config, settings, busy, mobile }) {
   );
 }
 
+function SearchProviders({ d, patch, busy }) {
+  const rows = d.searchProviders || [];
+  const [error, report] = useState("");
+  async function save(e) {
+    e.preventDefault();
+    const form = e.currentTarget,
+      fields = new FormData(form);
+    try {
+      const name = fields.get("name").trim();
+      const entries = searchProviders([
+        ...rows,
+        { name, template: fields.get("template").trim() },
+      ]);
+      if (await patch({ searchProviders: entries, engine: name }, false)) {
+        form.reset();
+        report("");
+      }
+    } catch {
+      report("请使用新名称和含一个 {q} 的 HTTPS 搜索网址，最多 12 个。");
+    }
+  }
+  return (
+    <details className="searchProviders">
+      <summary>自定义搜索引擎</summary>
+      {rows.map((x) => (
+        <div className="prefRow" key={x.name}>
+          {x.name}
+          <button
+            className="pill"
+            disabled={busy}
+            onClick={() =>
+              patch(
+                {
+                  engine: d.engine === x.name ? "Google" : d.engine,
+                  searchProviders: rows.filter((r) => r !== x),
+                },
+                false,
+              )
+            }
+          >
+            删除引擎
+          </button>
+        </div>
+      ))}
+      <form onSubmit={save}>
+        <input required maxLength={24} placeholder="引擎名称" name="name" />
+        <input
+          required
+          placeholder="https://example.com/search?q={q}"
+          name="template"
+          aria-label="搜索模板"
+        />
+        <button className="pill" disabled={busy}>
+          添加并使用
+        </button>
+      </form>
+      {error && <small role="alert">{error}</small>}
+    </details>
+  );
+}
 export function GeneralSettings({
   d,
   wallpapers,
@@ -336,7 +403,7 @@ export function GeneralSettings({
 }) {
   const c = d.config || {};
   const title = !c.wall
-    ? (c.title || "内置壁纸")
+    ? c.title || "内置壁纸"
     : wallpapers?.find((item) => item.wall === c.wall)?.title || "自定义壁纸";
   return (
     <>
@@ -362,11 +429,15 @@ export function GeneralSettings({
             value={d.engine || "Google"}
             onChange={(e) => patch({ engine: e.target.value }, false)}
           >
-            {Object.keys(engines).map((key) => (
+            {[
+              ...Object.keys(engines),
+              ...(d.searchProviders || []).map((x) => x.name),
+            ].map((key) => (
               <option key={key}>{key}</option>
             ))}
           </select>
         </label>
+        <SearchProviders d={d} patch={patch} busy={busy} />
         <IdleSetting config={c} settings={settings} busy={busy} />
         <label className="prefRow">
           显示每日一言
@@ -405,11 +476,15 @@ export function GeneralSettings({
             已添加 {d.widgets.length} 个 <ChevronRight size={16} />
           </span>
         </button>
-        <a className="prefRow" href="/credits.txt" target="_blank" rel="noopener noreferrer">
+        <a
+          className="prefRow"
+          href="/credits.txt"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           数据与许可 <ArrowUpRight size={16} />
         </a>
       </div>
-
     </>
   );
 }

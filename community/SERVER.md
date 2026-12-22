@@ -19,7 +19,7 @@ docker compose -f community/compose.release.yaml up -d
 docker compose -f community/compose.release.yaml ps
 ```
 
-首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.0-beta.2`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与回退](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
+首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.0-beta.3`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与回退](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
 
 ### 从源码构建
 
@@ -169,7 +169,7 @@ docker compose -f community/compose.yaml -f community/compose.lan.yaml up -d --b
 
 Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`。程序在指定地址直接监听 HTTPS 端口。两种方式的 `CUESKY_LAN_PORT` 默认均为 18443，独立于本机端口 `CUESKY_PORT`。在另一台设备的浏览器中用 HTTPS 打开「局域网地址:18443」进入桌面，末尾加 `/admin?manage=1` 进入管理页。证书验证失败时请先检查 IP 和客户端信任设置。
 
-后续重建容器时，沿用相同的环境变量和所有启用的 `-f` 参数。也使用目录挂载时再加 `-f community/compose.folders.yaml`。仅允许受信任的局域网访问，勿将这些端口转发至公网。浏览器将不同协议、地址或端口视作不同站点，切换地址后收藏和布局不会自动迁移。使用密码访问时，新地址可能要求重新登录。
+后续重建容器时，沿用相同的环境变量和所有启用的 `-f` 参数。也使用目录挂载时再加 `-f community/compose.folders.yaml`。仅允许受信任的局域网访问，勿将这些端口转发至公网。浏览器将不同协议、地址或端口视作不同站点，未登录成员账号时，切换地址后收藏和布局不会自动迁移。使用密码访问时，新地址可能要求重新登录。
 
 ## 启用壁纸中心
 
@@ -183,4 +183,43 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 - `community/publisher.pub` 是验证文件来源的公钥。请从可信来源获得程序和公钥。单文件携带播放所需信息，方便离线使用。接收方可以读取播放内容，浏览器也能拿到渲染所需的图像与数据。解密响应设置为 `private, no-store`，仍然无法阻止截屏或另存。不要在壁纸内放入秘密或无权分发的内容。
 - 官方预构建包默认开启天气。自建源码版请用 `CUESKY_USER_AGENT` 提供应用名、版本和维护者的有效联系方式，并先阅读 [MET Norway 条款](https://api.met.no/doc/TermsOfService)。服务端按城市坐标向 MET Norway 请求预报、向 NASA POWER 请求历史气温。设置 `CUESKY_WEATHER=off` 可关闭，仍可使用手动预览。修改环境变量后按原来的完整配置重建容器或重启 Node 服务。
 - 官方版使用项目 Issues 作为天气联系地址，所有安装共享上游配额。请勿批量轮询。大规模部署前请联系项目和天气提供方。本地缓存和上游退避无法保证跨安装的总请求量。
-- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
+- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
+
+## 桌面配置目录与账号数据库
+
+Beta 3 沿用原有 `/data` 卷。服务启动时在 `profiles/desktop.sqlite` 自动建库或按版本升级。单个实例独占本地数据卷。原有壁纸、管理密码和浏览器桌面继续保留。无需额外数据库服务。
+
+可选配置放在单独目录的 `desktop.json`，例如 `{"maxProfiles":16,"rememberDays":30}`。人数可设 1 到 100，记住登录可设 1 到 90 天。修改后重启。原生安装将 `CUESKY_CONFIG` 指向此目录。源码 Compose 可在仓库根目录运行
+
+```sh
+export CUESKY_CONFIG_PATH="$HOME/.cuesky-config"
+mkdir -p "$CUESKY_CONFIG_PATH"
+test -e "$CUESKY_CONFIG_PATH/desktop.json" || printf '%s\n' '{}' > "$CUESKY_CONFIG_PATH/desktop.json"
+docker compose -f community/compose.yaml -f community/compose.config.yaml up -d --build
+```
+
+请把配置目录放在构建上下文之外，或使用专用的外部绝对路径。备份前先停止服务，保留完整数据卷及单独的配置目录。恢复时先保存当前卷，再将整份备份还原到空卷，保留文件属主和权限，随后启动同版或兼容的新版。请勿单独拷贝运行中的 SQLite 主文件或删除数据卷。数据库含私人内容，请限制备份访问。
+
+## 同一账号在多台电脑使用
+
+在「访问与密码」设置管理密码，再到「账号与同步」创建家庭成员。每台设备访问**同一个 CueSky 实例**并登录该成员。站点若设有访问密码，先通过站点验证。管理密码和成员密码各自独立。管理员可单独预览和发布一组公开链接给访客。停用账号会撤销会话和分享，并保留数据。
+
+成员首次登录有自己的独立桌面。要沿用原浏览器的布局，可在未登录时用「备份与恢复」导出，登录后导入。随后自动同步分组、可移植的收藏、网格、组件及笔记、搜索、城市、已安装的动态壁纸与外观。同一屏幕规格使用相同网格，其他宽度会自适应。浏览器单独保存设备连接、内外网地址偏好、本机照片、文件与嵌入内容。含凭据的链接、内网地址及不符合传输规则的网址请在各设备单独配置。
+
+页面打开期间，联网后会重试未送达的修改。同一项出现冲突时可选择保留哪一端，另一份桌面保存在本机「备份与恢复」。本机版本列表及待同步的更改保存在当前浏览器，退出不会擦除磁盘缓存。共用电脑请使用独立浏览器用户，在确认同步后再清理站点数据。
+
+### 运行状态
+
+可选配置覆盖文件支持 `CUESKY_METRICS=on`。默认关闭。设密并以管理员登录后，在「监控与设备」查看服务所在环境可见的 CPU、内存、数据盘、运行状态及 Linux 网络累计值。容器环境中各指标的范围由系统命名空间决定。服务不挂载宿主机设备。页面每 15 秒更新，断开时标注上次采样时间。
+
+### 家庭互传
+
+配置覆盖文件中可用 `CUESKY_INBOX=on` 开启。登录成员后在「账号与同步」填写收件账号，默认发给自己的其他设备。仅双方可读取和移除，内容在服务器内存最多保留 15 分钟，重启清空。单条文本 64 KiB，单个文件 4 MiB，每人最多暂存 12 项、12 MiB，总量最多 128 项、48 MiB。仅在可信网络使用，下载前核实发送人。
+
+### 独立 Docker 管理扩展
+
+此选项默认关闭，适合已有容器管理经验的安装者。需要在管理主机上单独运行源码中的 `node community/broker.mjs "$BROKER_FILE" "$BROKER_SOCKET"`，仅监听 Unix 域套接字。请使用隔离的低权限引擎。扩展进程拥有它所连接引擎的权限，主站不需要挂载引擎套接字。
+
+- `BROKER_FILE` 为由管理者保存的 0600 JSON 文件，放在构建上下文、网页目录和挂载目录之外。包含 `engine`（本机引擎套接字绝对路径）、`code`（独立随机授权码，可用 Node 的 randomBytes 生成 32 字节后转为 base64url）和 `targets`（最多 16 个对象，逐项填写完整 64 位容器 `id` 和显示名 `name`）。重建容器后须重新授权新 ID。
+- `BROKER_SOCKET` 是扩展监听的绝对路径。限制父目录和用户组，仅允许运行端与管理者访问。原生安装将 `CUESKY_CONTROL_SOCKET` 指向此套接字。源码 Compose 配置可将扩展套接字放在只读配置挂载目录中，容器内设置 `CUESKY_CONTROL_SOCKET=/config/control.sock`。请勿把引擎套接字或授权码放入此目录。
+- 管理员登录后在「监控与设备」查看授权列表。每次启动、停止或重启都要确认并输入独立授权码。操作失败先刷新状态，避免重复执行。扩展只接受白名单上完整 ID 的三种操作，不提供通用代理、命令执行或创建、删除容器的接口。

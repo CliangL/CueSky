@@ -38,12 +38,28 @@ import { Heading, useNow, dayDistance, weatherIcon } from "./WidgetKit";
 
 const emptyFeeds = [];
 
-export function Headlines({ feeds = emptyFeeds, open, size = "l" }) {
-  const [tab, change] = useState(0),
+export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
+  const fixed=feeds.find(f=>f.url===w.feed);
+  const lock=fixed?2:w.feed==="weibo"?0:w.feed==="news"?1:null;
+  const shelf="cuesky.read."+(data.profileId||"local");
+  const read=()=>{try{return new Set(JSON.parse(localStorage.getItem(shelf)||"[]"))}catch{return new Set()}};
+  const [seen,setSeen]=useState(read);
+  useEffect(()=>{const refresh=()=>setSeen(read());
+    window.addEventListener("cuesky:read",refresh);window.addEventListener("storage",refresh);
+    return ()=>{window.removeEventListener("cuesky:read",refresh);window.removeEventListener("storage",refresh)}
+  },[shelf]);
+  function mark(url){
+    const all=read();all.add(url);
+    try {localStorage.setItem(shelf,JSON.stringify([...all].slice(-300)));window.dispatchEvent(new Event("cuesky:read"))}
+    catch {setSeen(all)}
+  }
+  const [activeTab, change] = useState(0),
     [state, set] = useState({}),
     [reload, inc] = useState(0),
     [source, pick] = useState("");
-  const selected = feeds.some((f) => f.url === source) ? source : "";
+  const tab=lock??activeTab;
+  const topics=[...new Set(feeds.map(f=>f.topic).filter(Boolean))];
+  const selected = fixed?.url || (feeds.some(f=>f.url===source)||topics.some(t=>"topic:"+t===source)?source:"");
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -52,6 +68,7 @@ export function Headlines({ feeds = emptyFeeds, open, size = "l" }) {
         ? ["weibo"]
         : tab === 1
           ? ["news"]
+          : selected.startsWith("topic:") ? feeds.filter(f=>f.topic===selected.slice(6)).map(f=>f.url)
           : selected
             ? [selected]
             : feeds.slice(0, 20).map((f) => f.url);
@@ -100,6 +117,7 @@ export function Headlines({ feeds = emptyFeeds, open, size = "l" }) {
     <div className="glass widget news">
       <div className="newsTabs row spread">
         {["微博热榜", "新闻头条", "RSS 订阅"].map((t, i) => {
+          if(lock!==null&&lock!==i)return null;
           const Icon = [Flame, Newspaper, Rss][i];
           return (
             <button
@@ -111,18 +129,19 @@ export function Headlines({ feeds = emptyFeeds, open, size = "l" }) {
               aria-pressed={tab === i}
             >
               <Icon size={18} />
-              <span>{compact ? ["微博", "头条", "RSS"][i] : t}</span>
+              <span>{fixed?.title || (compact ? ["微博", "头条", "RSS"][i] : t)}</span>
             </button>
           );
         })}
       </div>
-      {tab === 2 && (
+      {tab === 2 && !fixed && (
         <select
           aria-label="订阅来源"
           value={selected}
           onChange={(e) => pick(e.target.value)}
         >
           <option value="">全部来源</option>
+          {topics.map(t=><option key={t} value={"topic:"+t}>分类 · {t}</option>)}
           {feeds.map((f) => (
             <option value={f.url} key={f.url}>
               {f.title}
@@ -161,6 +180,8 @@ export function Headlines({ feeds = emptyFeeds, open, size = "l" }) {
             <a
               title={x.title}
               key={x.url + i}
+              data-read={seen.has(x.url)||undefined}
+              onClick={()=>mark(x.url)}
               href={valid(x.url) ? x.url : "#"}
               target="_blank"
               rel="noreferrer"
@@ -1096,7 +1117,7 @@ function Bookmarks({ w, data, size, onConfigure }) {
       {!!links.length && (
         <div className="bookmarkGrid">
           {links.map((i) => {
-            const href = shortcutHref(i, data.config?.lan);
+            const href = shortcutHref(i, data.route?.(i) ?? data.config?.lan);
             return (
               <ShortcutTarget
                 key={i.id}
@@ -1267,11 +1288,16 @@ function IPCard({ w, size }) {
           <EyeIcon size={17} />
         </button>
       </Heading>
+      {size !== "l" && (
+        <button className="ipRefresh" aria-label="刷新 IP" disabled={!ip}
+          onClick={() => {reveal(false); read(""); reload(refresh + 1)}}><RefreshCw size={14} /></button>
+      )}
       {size === "l" && (
         <button
           className="ipRefresh"
           onClick={() => {
             read("");
+            reveal(false);
             setStamp(null);
             reload(refresh + 1);
           }}
@@ -1294,7 +1320,7 @@ function IPCard({ w, size }) {
           : ip || "读取中…"}
       </strong>
       <div className="ipFoot">
-        <span>{ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP"}</span>
+        <span title="服务器看到的连接来源，经代理访问时可能是代理地址">直连来源 · {ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP"}</span>
         <button
           disabled={!ok}
           onClick={async () => {
@@ -1314,7 +1340,13 @@ function IPCard({ w, size }) {
     </div>
   );
 }
+import { Photos } from "./Photos";
+import { kinds } from "./layout";
 const components = {
+  资讯聚合: Headlines,
+  音乐: Player,
+  照片: Photos,
+  日历: Calendar,
   天气: Forecast,
   时钟: WorldTime,
   书签夹: Bookmarks,
@@ -1327,7 +1359,9 @@ const components = {
   正计时: Milestone,
   倒计时: Milestone,
 };
-export function Extra(props) {
-  const Component = components[props.w.kind];
+for (const kind of kinds)
+  if (!Object.hasOwn(components,kind)) throw Error("组件缺少渲染入口 " + kind);
+export function Widget(props) {
+  const Component = Object.hasOwn(components,props.w.kind) && components[props.w.kind];
   return Component ? <Component {...props} /> : null;
 }

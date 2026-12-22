@@ -116,9 +116,9 @@ const folders = new Set([
 ]);
 const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
-  /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release))?\.yaml|UPGRADE\.md|upgrade\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
-  /^community\/(?:accounts|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
-  /^community\/(?:assets|playback-cache|weather-edge)\.test\.mjs$/,
+  /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release|config))?\.yaml|UPGRADE\.md|upgrade\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
+  /^community\/(?:accounts|profiles|metrics|inbox|broker|control|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
+  /^community\/(?:assets|desktop|playback-cache|weather-edge)\.test\.mjs$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,

@@ -1,11 +1,15 @@
 // Standalone server. A single administrator controls the shared wallpaper
-// library. Personal shortcuts and preferences stay on each browser.
+// library. Members can opt in to synchronized desktops.
 import { createServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { isIPv4 } from "node:net";
 import { X509Certificate } from "node:crypto";
 import { open, realpath, readFile, statfs } from "node:fs/promises";
+import { lanOrigin } from "../web/lanTarget.js";
+import { control } from "./control.mjs";
+import { monitor } from "./metrics.mjs";
 import { createAccounts } from "./accounts.mjs";
+import { openProfiles, memberApi } from "./profiles.mjs";
 import { constants } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -260,6 +264,10 @@ export async function createCueServer({
   updateHours = process.env.CUESKY_UPDATE_HOURS || 0,
   managerToken = process.env.CUESKY_MANAGER_TOKEN || "",
   accountsEnabled = false,
+  controlSocket = process.env.CUESKY_CONTROL_SOCKET,
+  metricsEnabled = process.env.CUESKY_METRICS === "on",
+  inboxEnabled = process.env.CUESKY_INBOX === "on",
+  configDir = process.env.CUESKY_CONFIG,
   localGateway,
   lan,
   localPort,
@@ -355,8 +363,15 @@ export async function createCueServer({
       if (accounts) {
         if (!validEndpoint(req, lan, localGateway))
           return res.writeHead(421).end();
-        if (await accounts.handle(req, res, raw)) return;
+        if (await accounts.handle(req, res, raw)) {
+          if (raw === "/api/account/logout" && res.statusCode === 200) members.revoke(req);
+          return;
+        }
         const admin = accounts.session(req);
+        if (raw === "/api/profile" || raw.startsWith("/api/profile/")) {
+          if (!admin && !accounts.isPublic()) return res.writeHead(401).end();
+          return await members.handle(req, res, raw.slice("/api/profile".length));
+        }
         const management =
           /^\/admin\/?$/.test(raw) &&
           new URL(req.url, "http://localhost").searchParams.get("manage") ===
@@ -370,6 +385,14 @@ export async function createCueServer({
             return res.writeHead(303, { Location: "/" }).end();
           if (page && !management && !login && !admin && !accounts.isPublic())
             return res.writeHead(303, { Location: "/login" }).end();
+        }
+        if (raw === "/api/containers") return await control(req,res,controlSocket,accounts);
+        if (raw === "/api/metrics") {
+          if (!admin || !accounts.initialized()) return res.writeHead(403).end();
+          if (req.method !== "GET") return res.writeHead(405).end();
+          if (!sampleMetrics) return res.writeHead(404).end();
+          const stats=await sampleMetrics();
+          return res.writeHead(200,{"Content-Type":types[".json"]}).end(JSON.stringify(stats));
         }
         if (raw === "/api/system" && admin && req.method === "GET") {
           const installed = (library?.entries || []).map(
@@ -432,6 +455,30 @@ export async function createCueServer({
         return await manage(req, res, raw);
       if (!["GET", "HEAD"].includes(req.method))
         return res.writeHead(405, { Allow: "GET, HEAD" }).end();
+      // One explicit browser-side reachability check. Never proxy a LAN URL.
+      if (raw === "/api/lan-test.js") {
+        if (req.headers["sec-fetch-dest"] !== "worker") return res.writeHead(403).end();
+        res.setHeader("Content-Security-Policy","default-src 'none'; connect-src https: http:");
+        res.setHeader("Content-Type","text/javascript; charset=utf-8");
+        return res.end(lanOrigin.toString() + `
+          self.onmessage = async ({data}) => {
+            self.onmessage = null;
+            const origin = lanOrigin(data);
+            if (!origin || data !== origin) return postMessage(false);
+            try {
+              await fetch(origin + "/favicon.ico", { credentials:"omit", mode:"no-cors", cache:"no-store",
+                redirect:"error", referrerPolicy:"no-referrer", targetAddressSpace:"local" });
+              postMessage(true);
+            } catch { postMessage(false); }
+          }`);
+      }
+      if (raw === "/api/ip") {
+        const ip = req.socket.remoteAddress?.replace(/^::ffff:/i, "");
+        return res.writeHead(ip ? 200 : 503, {
+          "Content-Type": types[".json"],
+          "Cache-Control": "private, no-store",
+        }).end(JSON.stringify({ip}));
+      }
       if (raw === "/healthz") return res.writeHead(204).end();
       if (raw === "/api/desktop-starter" || raw.startsWith("/starter-icons/")) {
         const index = raw === "/api/desktop-starter";
@@ -503,6 +550,9 @@ export async function createCueServer({
       if (view.retired && !view.readers) retire(view);
     }
   };
+  const profiles = accounts ? openProfiles(dataDir, configDir) : null;
+  const sampleMetrics = accounts && metricsEnabled && monitor(dataDir);
+  const members = profiles && memberApi(profiles, accounts, inboxEnabled);
   const server = createServer(handler);
   if (lan) {
     // A paired launcher may initialize the service. Normal LAN browsers
@@ -524,6 +574,8 @@ export async function createCueServer({
   server.once("close", () => {
     stop();
     accounts?.close();
+    members?.close();
+    profiles?.close();
     retire(current);
   });
   return server;

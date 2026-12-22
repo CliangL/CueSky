@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: MPL-2.0
+import { validateProfile, backupLimit } from "../web/desktopBackup.js";
+import { inbox, messageLimit } from "./inbox.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+function options(folder) {
+  const values = { rememberDays: 30, maxProfiles: 16 };
+  if (!folder) return values;
+  const file = join(folder, "desktop.json");
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size > 4096) throw Error("请检查 desktop.json");
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  if (!config || Array.isArray(config) || typeof config !== "object")
+    throw Error("需要对象格式的桌面配置");
+  for (const [key, value] of Object.entries(config)) {
+    if (
+      !Object.hasOwn(values, key) ||
+      !Number.isInteger(value) ||
+      value < 1 ||
+      value > (key === "rememberDays" ? 90 : 100)
+    )
+      throw Error("桌面配置项无效");
+    values[key] = value;
+  }
+  return values;
+}
+
+const migrations = [
+  `CREATE TABLE members (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, hash TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE desktops (
+    member TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL, content TEXT NOT NULL
+  ) STRICT;`,
+  `CREATE TABLE shares (
+    member TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    content TEXT NOT NULL
+  ) STRICT;`,
+  `CREATE TABLE tickets (
+    digest TEXT PRIMARY KEY, member TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+  ) STRICT;`,
+];
+
+export function openProfiles(dataDir, configDir) {
+  const settings = options(configDir);
+  const folder = join(dataDir, "profiles");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const info = lstatSync(folder);
+  if (!info.isDirectory() || info.mode & 0o077)
+    throw Error("请将 profiles 目录权限设为 0700");
+  const path = join(folder, "desktop.sqlite");
+  for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+    const stat = lstatSync(path + suffix, { throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || stat.nlink !== 1))
+      throw Error("请检查桌面数据库文件");
+  }
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(
+      "PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; BEGIN IMMEDIATE",
+    );
+    const version = db.prepare("PRAGMA user_version").get().user_version;
+    if (version < 0 || version > migrations.length)
+      throw Error("桌面数据库版本不兼容");
+    for (let i = version; i < migrations.length; i++) db.exec(migrations[i]);
+    db.exec("PRAGMA user_version=" + migrations.length + "; COMMIT");
+    return { db, settings, close: () => db.close() };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+import {
+  randomBytes,
+  randomUUID,
+  createHash,
+  timingSafeEqual,
+} from "node:crypto";
+import {
+  credentials,
+  verifier,
+  jsonBody,
+  validName,
+  validPassword,
+  originFor,
+  requireThat,
+  RequestError,
+} from "./accounts.mjs";
+
+function sharedGroup(group) {
+  requireThat(
+    typeof group?.name === "string" &&
+      group.name.length <= 200 &&
+      Array.isArray(group.links) &&
+      group.links.length > 0 &&
+      group.links.length <= 100,
+    400,
+    "请选择可分享的链接",
+  );
+  const links = group.links.map(({ name, url }) => {
+    let u;
+    try {
+      u = new URL(url);
+    } catch {}
+    requireThat(
+      typeof name === "string" &&
+        name.length <= 200 &&
+        u?.protocol === "https:" &&
+        !u.username &&
+        !u.password &&
+        !u.search &&
+        !u.hash &&
+        /\.[a-z]{2,}$/i.test(u.hostname) &&
+        !/\.(?:local|lan|internal|home)$/i.test(u.hostname),
+      400,
+      "仅可分享公开 HTTPS 链接",
+    );
+    return { name, url: u.href };
+  });
+  return JSON.stringify({ name: group.name, links });
+}
+
+export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
+  const box = inboxEnabled && inbox();
+  const run = (sql, ...params) => db.prepare(sql).run(...params);
+  const get = (sql, ...params) => db.prepare(sql).get(...params);
+  const digest = (ticket) => createHash("sha256").update(ticket).digest("hex");
+  const cookie = (req) =>
+    digest(
+      req.headers.cookie?.match(
+        /(?:^|;\s*)cue_member=([a-f0-9]{64})(?:;|$)/,
+      )?.[1] || "",
+    );
+  const revoke = (req) =>
+    run("DELETE FROM tickets WHERE digest=?", cookie(req));
+  const current = (req) =>
+    get(
+      `SELECT id,name FROM members JOIN tickets ON member=id
+    WHERE digest=? AND expires>?`,
+      cookie(req),
+      Date.now(),
+    );
+  const owner = (req) => accounts.initialized() && accounts.session(req);
+  let attempts = [],
+    pending = 0;
+
+  function status(req, user = current(req)) {
+    const admin = owner(req);
+    return {
+      inbox: !!box && !!user,
+      admin,
+      user: user || null,
+      members: admin
+        ? db.prepare("SELECT id,name FROM members ORDER BY name").all()
+        : [],
+      shares: db
+        .prepare("SELECT member,content FROM shares")
+        .all()
+        .map((s) => ({
+          ...JSON.parse(s.content),
+          ...(admin && { member: s.member }),
+        })),
+    };
+  }
+
+  async function action(req, res, path) {
+    if (req.method === "GET" && path === "/desktop") {
+      const user = current(req);
+      if (!user) return { user: null };
+      const row = get(
+        "SELECT revision,content FROM desktops WHERE member=?",
+        user.id,
+      );
+      const revision = row?.revision || 0;
+      const same = req.headers["x-cuesky-version"] === user.id + "." + revision;
+      return {
+        user,
+        revision,
+        ...(same ? {} : { doc: row ? JSON.parse(row.content) : null }),
+      };
+    }
+    if (req.method === "GET" && !path) return status(req);
+    requireThat(req.method === "POST", 405, "不支持的请求方式");
+    const secure = !!req.socket.encrypted;
+    const url = originFor(req, secure);
+    requireThat(
+      url &&
+        req.headers.origin === url.origin &&
+        req.headers["x-cuesky-action"] === "account" &&
+        (!req.headers["sec-fetch-site"] ||
+          req.headers["sec-fetch-site"] === "same-origin"),
+      403,
+      "请从当前站点操作",
+    );
+    if (path.startsWith("/inbox/")) {
+      requireThat(box, 404, "互传未启用");
+      const user = current(req);
+      requireThat(user, 401, "请先登录成员账号");
+      const op = path.slice(7);
+      const data = await jsonBody(req, op === "send" ? messageLimit : 4096);
+      requireThat(
+        current(req)?.id === user.id && user.id === data.user,
+        401,
+        "成员已切换",
+      );
+      const recipient =
+        op === "send" &&
+        typeof data.to === "string" &&
+        get("SELECT id,name FROM members WHERE name=? AND hash<>''", data.to);
+      return box.handle(op, user, data, recipient);
+    }
+    if (path === "/desktop") {
+      const { id, revision, doc } = await jsonBody(req, backupLimit + 1024);
+      const user = current(req);
+      requireThat(user && id === user.id, 401, "成员已切换，请刷新");
+      requireThat(
+        Number.isSafeInteger(revision) && revision >= 0,
+        400,
+        "版本无效",
+      );
+      let content;
+      try {
+        content = JSON.stringify(validateProfile(doc));
+      } catch {}
+      requireThat(
+        content && Buffer.byteLength(content) <= backupLimit,
+        400,
+        "桌面格式无效或过大",
+      );
+      const result =
+        revision === 0
+          ? run("INSERT OR IGNORE INTO desktops VALUES (?,1,?)", id, content)
+          : run(
+              "UPDATE desktops SET revision=revision+1,content=? WHERE member=? AND revision=?",
+              content,
+              id,
+              revision,
+            );
+      requireThat(result.changes === 1, 409, "桌面已更新");
+      return { revision: revision + 1 };
+    }
+    const body = await jsonBody(req, path === "/share" ? 131072 : 4096);
+    if (path === "/logout") {
+      revoke(req);
+      res.setHeader(
+        "Set-Cookie",
+        "cue_member=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict" +
+          (secure ? "; Secure" : ""),
+      );
+      return status(req);
+    }
+    if (path !== "/login") requireThat(owner(req), 403, "请先以管理员登录");
+    if (path === "/share") {
+      const user = current(req);
+      requireThat(user, 401, "请先登录成员账号");
+      run(
+        "INSERT OR REPLACE INTO shares VALUES (?,?)",
+        user.id,
+        sharedGroup(body.group),
+      );
+      return status(req);
+    }
+    if (path === "/unshare" || path === "/disable") {
+      requireThat(typeof body.id === "string", 400, "成员无效");
+      if (path === "/disable") {
+        run("UPDATE members SET hash='' WHERE id=?", body.id);
+        run("DELETE FROM tickets WHERE member=?", body.id);
+      }
+      run("DELETE FROM shares WHERE member=?", body.id);
+      return status(req);
+    }
+    const create = path === "/create";
+    requireThat(create || path === "/login", 404, "找不到操作");
+    requireThat(
+      validName(body.name) && validPassword(body.password),
+      400,
+      "账号限 1–32 个文字、数字或 ._-，密码需为 12–128 个字符",
+    );
+    attempts = attempts.filter((time) => Date.now() - time < 60000);
+    requireThat(pending < 2 && attempts.length < 18, 429, "请稍后再试");
+    pending++;
+    attempts.push(Date.now());
+    try {
+      if (create) {
+        const secret = await credentials(body.password);
+        requireThat(owner(req), 403, "管理登录已过期");
+        requireThat(
+          !get("SELECT id FROM members WHERE name=?", body.name),
+          409,
+          "账号已存在",
+        );
+        requireThat(
+          get("SELECT COUNT(*) AS n FROM members").n < settings.maxProfiles,
+          409,
+          "成员已满",
+        );
+        run(
+          "INSERT INTO members VALUES (?,?,?,?)",
+          randomUUID(),
+          body.name,
+          secret.salt,
+          secret.hash,
+        );
+        return status(req);
+      }
+      const row = get("SELECT * FROM members WHERE name=?", body.name);
+      const check = await verifier(body.password, row?.salt || "00".repeat(16));
+      requireThat(
+        row?.hash &&
+          timingSafeEqual(check, Buffer.from(row.hash, "hex")) &&
+          get("SELECT hash FROM members WHERE id=?", row.id)?.hash === row.hash,
+        401,
+        "账号或密码不正确",
+      );
+      const ticket = randomBytes(32).toString("hex");
+      const ttl =
+        body.remember === true ? settings.rememberDays * 86400 : 43200;
+      revoke(req);
+      run("DELETE FROM tickets WHERE expires<=?", Date.now());
+      run(
+        "INSERT INTO tickets VALUES (?,?,?)",
+        digest(ticket),
+        row.id,
+        Date.now() + ttl * 1000,
+      );
+      res.setHeader(
+        "Set-Cookie",
+        "cue_member=" +
+          ticket +
+          "; Path=/; HttpOnly; SameSite=Strict" +
+          (secure ? "; Secure" : "") +
+          (body.remember === true ? "; Max-Age=" + ttl : ""),
+      );
+      return status(req, { id: row.id, name: row.name });
+    } finally {
+      pending--;
+    }
+  }
+
+  return {
+    revoke,
+    close() {
+      if (box) box.close();
+    },
+    async handle(req, res, path) {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      try {
+        res.end(JSON.stringify(await action(req, res, path)));
+      } catch (error) {
+        req.resume();
+        res.statusCode = error instanceof RequestError ? error.status : 500;
+        res.end(
+          JSON.stringify({
+            error: res.statusCode === 500 ? "成员操作失败" : error.message,
+          }),
+        );
+      }
+    },
+  };
+}

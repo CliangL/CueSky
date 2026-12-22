@@ -2003,3 +2003,4 @@
   font-size: 13px;
   gap: 6px;
 }
+.news .headlines a[data-read="true"] {opacity: .62;}

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api, upload } from "./lib";
 import "./photos.css";
+import { isAlbumImage } from "../preview/full/runtime.js";
 
 const limit = 24;
 const intervals = [0, 5, 15, 30, 60, 300];
@@ -18,7 +19,7 @@ const getPhotos = (w) =>
   Array.isArray(w.photos)
     ? [
         ...new Set(
-          w.photos.filter((p) => typeof p === "string" && photoPath.test(p)),
+          w.photos.filter((p) => typeof p === "string" && (isAlbumImage(p) || photoPath.test(p))),
         ),
       ].slice(0, limit)
     : [];
@@ -313,7 +314,7 @@ export function PhotoEditor({ value, change, notify, job }) {
             const image = await prepare(file);
             if (!mounted.current) return;
             const { path } = await api("image?purpose=photo", image);
-            if (!photoPath.test(path)) throw Error("服务端未返回照片");
+            if (!isAlbumImage(path)) throw Error("未能保存到本机相册");
             if (photos.includes(path)) repeats++;
             else photos.push(path);
           } catch (e) {

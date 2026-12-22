@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download Beta 2](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2)
+[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -63,6 +63,14 @@ Choose Edit layout (编辑布局) in the top right to move shortcuts and widgets
 
 Double-click an empty area to hide the desktop and double-click again to bring it back. Set an idle delay under General to reveal the landscape automatically. Move the mouse to bring the desktop back.
 
+### One desktop across devices
+
+In **Settings → Accounts & sync (账号与同步)**, sign in to the same member account on each computer. Move a bookmark or resize a widget on one screen and the layout follows you. The server stores each member’s desktop in SQLite. The browser keeps local media and network choices on that device.
+
+- **Organize** bookmarks by folder, preview an import, add a custom search engine and adjust spacing for each group. Undo layout changes or restore a named snapshot.
+- **Choose a scene** by time and weather, save a preview or pick an installed wallpaper manually.
+- **Share** a read-only group after reviewing its links. Administrators can enable [temporary transfers](community/SERVER.md#家庭互传) and [read-only monitoring](community/SERVER.md#运行状态). [Container controls](community/SERVER.md#独立-docker-管理扩展) require a separate broker.
+
 ## Desktop widgets
 
 Open Settings → Add widget (添加小组件). Try placing your hometown and work city side by side. Each weather card can follow its own city while the landscape follows the desktop's selection.
@@ -73,6 +81,7 @@ Open Settings → Add widget (添加小组件). Try placing your hometown and wo
 | Calendar, day counters and countdowns | Browse the monthly and lunar calendars, count days since an anniversary or track a deadline |
 | Tasks, notes and calculator | Check off tasks, see progress, jot down notes or run a quick calculation |
 | News and feeds | Switch between Weibo trends, headlines and RSS. Add up to 20 public HTTPS feeds in RSS subscriptions (RSS 订阅). RSS and Atom are supported |
+| Photos and IP address | Rotate a local album or check the masked address seen by the server |
 | Music | Import local audio in Music & library (音乐与曲库) and control playback from the desktop |
 | Bookmark folders, embedded pages and custom HTML | Display a group of links, embed pages that allow it or build a static card with HTML and CSS |
 
@@ -98,17 +107,19 @@ flowchart TD
 
 ## Install with Docker
 
+[Release Compose](community/compose.release.yaml) · [Build from source](community/compose.yaml) · [Optional configuration mount](community/compose.config.yaml) · [Persistent storage](community/SERVER.md#桌面配置目录与账号数据库)
+
 The release image supports Linux `amd64` and `arm64`. With Docker Compose installed, run the following commands.
 
 ```sh
-git clone --depth 1 --branch v0.1.0-beta.2 https://github.com/CliangL/CueSky.git
+git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a desktop browser with WebGL 2. Set it as your browser's home page to see your desktop at startup.
 
-[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## Using CueSky on a NAS
 
@@ -121,7 +132,7 @@ On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a
 
 **Will my bookmarks and layout follow me to another computer?**
 
-Your browser stores bookmarks, layout, feed subscriptions and preferences. Before switching devices, domains or ports, export a JSON file from Settings → Backup & restore (备份与恢复), then restore it at the new address. Passwords, device connections, local media and embedded content stay out of the export. When moving the server, back up the Docker volume `cuesky_cuesky-data` separately.
+Set a site password, create a member in Accounts & sync and sign in on both devices using the same server. Your bookmarks, groups, widgets, layout, city and wallpaper will sync. For a guest desktop or Beta 2, use Backup & restore (备份与恢复) to transfer a JSON file. Back up the data volume separately when moving servers.
 
 **What if port 8080 is busy?**
 

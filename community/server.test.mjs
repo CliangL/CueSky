@@ -611,3 +611,10 @@ test("license and scope are served as text while source directories remain priva
   }
   assert.equal((await get("community/rights/audit.mjs")).status, 404);
 });
+
+test("IP card shows only the direct connection and cannot be cached", async t => {
+  const { get } = await fixture(t);
+  const r = await get("api/ip", {headers: {"X-Forwarded-For": "example.invalid"}});
+  assert.match(r.headers.get("cache-control"), /no-store/);
+  assert.deepEqual(await r.json(), {ip:"127.0.0.1"});
+});

@@ -7,7 +7,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { Globe2, Network, RefreshCw, Check, Radar } from "lucide-react";
-import { lanPreference, lanOrigin } from "./lanTarget";
+import { lanPreference, lanOrigin, useLocalRoute } from "./lanTarget";
 import "./lanSwitch.css";
 const modes = [
   ["auto", "自动", Radar],
@@ -28,10 +28,15 @@ const write = (k, v) => {
 const Lan = createContext(null);
 export const NetworkPreference = Lan.Provider;
 export function useLan(data) {
+  const prefix=data.profileId ? data.profileId+"." : "";
+  const [overrides,update]=useState(()=>{
+    try { return Object.fromEntries(Object.entries(JSON.parse(read(prefix+"services")||"{}")).filter(([,m])=>modes.some(([v])=>v===m))); }
+    catch { return {}; }
+  });
   const [mode, select] = useState(() =>
-    lanPreference(read("mode"), data.config?.lan),
+    lanPreference(read(prefix+"mode"), data.config?.lan),
   );
-  const [id, choose] = useState(() => read("target"));
+  const [id, choose] = useState(() => read(prefix+"target"));
   const [attempt, retry] = useState(0);
   const [result, report] = useState({});
   const options = React.useMemo(
@@ -41,7 +46,7 @@ export function useLan(data) {
   const target = options.find((i) => i.id === id) || options[0];
   const origin = lanOrigin(target?.lan);
   const refresh = () => retry((n) => n + 1);
-  const check = mode === "auto" && target;
+  const check = (mode === "auto" || options.some(i=>overrides[i.id]==="auto")) && target;
   const state = !check
     ? "闲置"
     : result.attempt === attempt && result.origin === origin
@@ -58,9 +63,10 @@ export function useLan(data) {
     const timer = setTimeout(() => done(false), 4000);
     try {
       worker = new Worker(
-        "/api/lan-test.js?item=" + encodeURIComponent(target.id),
+        "/api/lan-test.js",
       );
       worker.onmessage = (e) => done(e.data === true);
+      worker.postMessage(origin);
       worker.onerror = (e) => {
         e.preventDefault();
         done(false);
@@ -90,15 +96,23 @@ export function useLan(data) {
     mode,
     lan,
     options,
+    overrides,
+    route(item) {return useLocalRoute(item,overrides[item.id],lan,state==="有响应");},
+    override(id,mode) {
+      const next={...overrides,[id]:mode};
+      if(!mode) delete next[id];
+      write(prefix+"services",JSON.stringify(next));
+      update(next);
+    },
     target,
     refresh,
     change(m) {
-      write("mode", m);
+      write(prefix+"mode", m);
       select(m);
       refresh();
     },
     pick(id) {
-      write("target", id);
+      write(prefix+"target", id);
       choose(id);
       refresh();
     },
@@ -129,7 +143,7 @@ export function LanSettings() {
           </button>
         ))}
       </div>
-      {s.mode === "auto" && (
+      {(s.mode === "auto" || s.options.some(i=>s.overrides[i.id]==="auto")) && (
         <>
           {s.target && (
             <div className="row">
@@ -159,6 +173,18 @@ export function LanSettings() {
         </>
       )}
       <small role="status">{s.hint}</small>
+      {!!s.options.length && <details>
+        <summary>按服务选择地址</summary>
+        {s.options.map(i=><label className="row" key={i.id}>
+          <span>{i.name}</span>
+          <select aria-label={i.name+" 地址偏好"} value={s.overrides[i.id]||""} onChange={e=>s.override(i.id,e.target.value)}>
+            <option value="">跟随全局</option>
+            {modes.map(([id,title])=><option key={id} value={id}>{title}</option>)}
+          </select>
+          <small>{s.route(i)?"内网":"普通"}</small>
+        </label>)}
+        <small>自动模式共用所选检测目标，无法确认时回到普通网址。</small>
+      </details>}
     </section>
   );
 }

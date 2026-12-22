@@ -508,3 +508,12 @@ body[data-desk-idle] .homeDesk .finder {
     transition: none !important;
   }
 }
+.gridPlane[data-tone="mist"],.gridPlane[data-tone="night"] {
+  border-radius: 20px;
+  background: rgb(235 248 255 / 18%);
+  box-shadow: 0 0 0 9px rgb(235 248 255 / 18%);
+}
+.gridPlane[data-tone="night"] {
+  background: rgb(8 20 36 / 38%);
+  box-shadow: 0 0 0 9px rgb(8 20 36 / 38%);
+}

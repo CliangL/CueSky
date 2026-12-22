@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 Beta 2](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2)
+**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -63,6 +63,14 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 
 双击空白处隐藏桌面，再双击恢复。想让壁纸在闲置时自动显露，可在「通用」设置等待时间，移动鼠标就能恢复桌面。
 
+### 同一账号，多台设备
+
+两台电脑连接同一个 CueSky，在 **设置 → 账号与同步** 登录同一成员账号。在书房调整收藏位置和卡片尺寸，回到客厅就能接着用。SQLite 按成员保存桌面，本机媒体和内外网偏好留在各自的浏览器。
+
+- **整理桌面**　导入前预览书签目录，添加自定义搜索引擎，按分组调整间距。调整布局可以撤销，也可以恢复命名版本。
+- **自动选景**　按时段和天气切换已安装的壁纸，保存喜欢的预览组合，随时改回手动选择。
+- **家庭共享**　核对链接后分享只读分组。可选[家庭互传](community/SERVER.md#家庭互传)和[只读监控](community/SERVER.md#运行状态)，[容器管理](community/SERVER.md#独立-docker-管理扩展)需单独启用扩展。
+
 ## 桌面小组件
 
 从「设置 → 添加小组件」选择卡片。试着把工作城市的天气和家乡的天气并排放，背景仍跟随桌面选定的城市。
@@ -73,6 +81,7 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 | 日历、正计时、倒计时 | 翻看月历和农历，记录纪念日或距离目标日期的天数 |
 | 待办、备忘录、计算器 | 勾选任务、查看进度、随手记事或算一笔账 |
 | 资讯聚合 | 切换微博热榜、新闻头条和 RSS。在「RSS 订阅」添加最多 20 个公开 HTTPS 订阅源，支持 RSS 和 Atom |
+| 照片、IP 信息 | 轮播本机相册，查看服务器收到的直连地址，地址默认遮挡 |
 | 音乐 | 在「音乐与曲库」导入本机音频，在桌面控制播放 |
 | 书签夹、内嵌网页、自定义 HTML | 把一组收藏放到桌面，嵌入允许展示的网页，或用 HTML 和 CSS 制作静态卡片 |
 
@@ -98,17 +107,19 @@ flowchart TD
 
 ## Docker 安装
 
+[发行版 Compose](community/compose.release.yaml) · [源码构建](community/compose.yaml) · [配置目录挂载](community/compose.config.yaml) · [数据持久化](community/SERVER.md#桌面配置目录与账号数据库)
+
 支持 Linux `amd64` 和 `arm64`。安装 Docker Compose 后运行以下命令。
 
 ```sh
-git clone --depth 1 --branch v0.1.0-beta.2 https://github.com/CliangL/CueSky.git
+git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 在安装主机上用支持 WebGL 2 的桌面浏览器打开 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。把它设为浏览器主页，启动时就能看到自己的桌面。
 
-[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## 在 NAS 上使用
 
@@ -121,7 +132,7 @@ docker compose -f community/compose.release.yaml up -d
 
 **换一台电脑，收藏和布局会跟着过来吗？**
 
-收藏、布局、订阅和偏好保存在当前浏览器。换设备、域名或端口前，先在「设置 → 备份与恢复」导出 JSON，再到新地址恢复。密码、设备连接、本地媒体和嵌入内容不随 JSON 迁移。迁移服务还要单独备份 `cuesky_cuesky-data` 数据卷。
+设置站点管理密码后，在「账号与同步」创建成员。两台电脑连接同一服务并登录同一成员，收藏、分组、组件、布局、城市和壁纸会自动同步。免登录桌面和 Beta 2 用户可通过「备份与恢复」迁移 JSON。迁移服务时还要单独备份数据卷。
 
 **端口 8080 被占用怎么办？**
 

@@ -62,7 +62,7 @@ const clock = (value) =>
 
 // Keep the same WebGL context, maps and animation loop as the desktop.
 // Only the background receives the temporary clock and weather.
-export default function Background({ config, live, mobile, previewing, exit }) {
+export default function Background({ config, live, mobile, previewing, saveSet, exit }) {
   const [sample, show] = useState(null);
   const preview = previewing ? sample : null;
   return (
@@ -74,13 +74,13 @@ export default function Background({ config, live, mobile, previewing, exit }) {
         preview={preview}
       />
       {previewing && (
-        <Controls config={config} mobile={mobile} show={show} exit={exit} />
+        <Controls saveSet={saveSet} config={config} mobile={mobile} show={show} exit={exit} />
       )}
     </>
   );
 }
 
-function Controls({ config, mobile, show, exit }) {
+function Controls({ config, mobile, show, saveSet, exit }) {
   const pane = useRef(null);
   const [folded, fold] = useState(false);
   const [playing, play] = useState(false);
@@ -336,6 +336,14 @@ function Controls({ config, mobile, show, exit }) {
                 </div>
               </div>
             )}
+            {!mobile && saveSet && <div className="sceneChoice">
+              <button onClick={()=>saveSet({wind:speed,minute,season,weather,highCloud,alpine})}>保存预览组合</button>
+              {config.previewSet && <button onClick={()=>{
+                const s=config.previewSet;
+                play(false);setSeason(s.season);setWeather(s.weather);setWind(s.wind);
+                setPoint(s.minute);setHighCloud(s.highCloud);setAlpine(s.alpine);
+              }}>载入预览组合</button>}
+            </div>}
             {custom && (
               <div className="sceneChoice">
                 <span>

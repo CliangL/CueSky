@@ -11,7 +11,7 @@ import { publicConfig } from "./catalog.js";
 import { localCities } from "../../cities.js";
 import { initialWidgets } from "../../web/layout.js";
 
-const stateKey = "cuesky.desktop.v1";
+let stateKey = "cuesky.desktop.v1";
 const oldKey = "cuesky.preview.bookmarks.v1";
 const mediaPrefix = "cuesky-local:";
 const slots = new Map();
@@ -161,10 +161,10 @@ function legacyState() {
 function savedState() {
   try {
     return (
-      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? legacyState()
+      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? (accountId ? structuredClone(defaults) : legacyState())
     );
   } catch {
-    return temporary ?? legacyState();
+    return temporary ?? (accountId ? structuredClone(defaults) : legacyState());
   }
 }
 
@@ -217,7 +217,8 @@ async function restoreMedia(value) {
   return value;
 }
 
-async function addImage(body) {
+export const isAlbumImage = url => reverse.get(url)?.startsWith(mediaPrefix + "album:") === true;
+async function addImage(body, album = false) {
   if (
     !(body instanceof Blob) ||
     body.size > 48 * 1024 ** 2 ||
@@ -226,7 +227,17 @@ async function addImage(body) {
     )
   )
     throw Error("请选择 48 MB 以内的图片");
-  const path = await getMedia(mediaPrefix + localId(), body);
+  let key = localId();
+  if (album) {
+    if (!/^image\/(?:png|jpeg|webp|gif)$/.test(body.type)) throw Error("图片格式不支持");
+    // Scope deduplication to this browser's album storage.
+    if (globalThis.crypto.subtle) {
+      const hash = await crypto.subtle.digest("SHA-256", await body.arrayBuffer());
+      key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
+    }
+    key = "album:" + key;
+  }
+  const path = await getMedia(mediaPrefix + key, body);
   const image = new Image();
   image.src = path;
   await image.decode();
@@ -281,44 +292,22 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
   const url = new URL(route, "https://preview.invalid/");
   switch (url.pathname.slice(1)) {
     case "state": {
-      if (method === "GET") {
-        const [, items] = await Promise.all([loadCatalog(), loadStarter()]);
-        const state = await restoreMedia(withStarter(savedState(), items));
-        state.config = publicConfig(state.config, catalog);
-        return state;
-      }
-      const current = savedState();
-      if (current.version !== body.version)
+      if (method === "GET") return loadDesktop();
+      if (savedState().version !== body.version)
         throw Error("布局已在另一个标签页保存，请刷新");
-      const config = { ...body.config };
-      delete config.alpine;
-      delete config.wallpapers;
-      delete config.title;
-      if (config.wall?.startsWith("/api/files/")) delete config.wallSky;
-      const saved = {
-        ...body,
-        config,
-        features: undefined,
-        version: current.version + 1,
-      };
-      const json = JSON.stringify(
-        saved,
-        (_, value) => reverse.get(value) ?? value,
-      );
-      try {
-        localStorage.setItem(stateKey, json);
-      } catch {
-        throw Error("浏览器无法保存这次修改，请检查站点存储权限或空间");
+      if (accountId) {
+        if(body.profileId!==accountId) throw Error("账号已切换，请刷新");
+        portable(body);
+        return storeProfile(body,{...body._sync,dirty:true});
       }
-      temporary = JSON.parse(json);
-      return { version: saved.version };
+      return {version:storeProfile(body,undefined).version};
     }
     case "weather":
       return weather(url.searchParams, signal);
     case "cities":
       return { cities: localCities(url.searchParams.get("q")) };
     case "image":
-      return addImage(body);
+      return addImage(body, url.searchParams.get("purpose") === "photo");
     case "audio":
       if (!(body instanceof Blob) || body.size > 100 * 1024 ** 2)
         throw Error("请选择 100 MB 以内的音频");
@@ -327,6 +316,13 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
         const src = await getMedia(mediaPrefix + id, body);
         return { id, src, url: src, title: body.name?.replace(/\.[^.]+$/, "") };
       }
+    case "ip": {
+      const result = await fetch("/api/ip", { cache: "no-store", redirect: "error", signal });
+      if (!result.ok) throw Error("无法读取连接地址");
+      const {ip} = await result.json();
+      if (typeof ip !== "string" || !ip) throw Error("无地址");
+      return {ip};
+    }
     case "news": {
       const source = url.searchParams.get("source");
       if (!source || source.length > 2048)
@@ -351,4 +347,113 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
       if (route.startsWith("music/lyrics/")) return [];
       throw Error("此功能需要个人站服务");
   }
+}
+
+import { portable, publicLink as portableLink, exportDesktop, restoreDesktop, validateProfile, mergeProfile } from "../../web/desktopBackup.js";
+
+let accountId = "";
+const desktopPath = "/api/profile/desktop";
+async function remoteDesktop(sync, body) {
+  const headers = {"X-CueSky-Action":"account","Content-Type":"application/json"};
+  if (sync) headers["X-CueSky-Version"]=accountId+"."+sync.revision;
+  const response = await fetch(desktopPath,{
+    cache:"no-store", redirect:"error", signal:AbortSignal.timeout(5000),
+    headers, ...(body && {method:"POST",body:JSON.stringify(body)})
+  });
+  if (!response.ok) throw Object.assign(Error("同步未完成"),{status:response.status});
+  return response.json();
+}
+function writeCache(state) {
+  const json = JSON.stringify(state,(_,v)=>reverse.get(v)??v);
+  try { localStorage.setItem(stateKey,json); }
+  catch { throw Error("浏览器没有保存空间，请导出备份"); }
+  temporary=JSON.parse(json);
+}
+function applyDoc(doc,local) {
+  const { desktop,scene } = validateProfile(doc);
+  const updated=restoreDesktop(desktop,local);
+  updated.items=updated.items.map(item=>{
+    const old=local.items.find(i=>i.id===item.id);
+    return {...item,...(old?.lan && {lan:old.lan}),
+      ...(!item.url && old?.url && !portableLink(old.url) && {url:old.url})};
+  });
+  if (scene || !local.config.wall?.startsWith("blob:")) {
+    delete updated.config.wallSky;
+    delete updated.config.wallSize;
+    updated.config.wall=scene;
+  }
+  return {...local,...updated,config:publicConfig(updated.config,catalog)};
+}
+function storeProfile(data,sync) {
+  const config={...data.config};
+  delete config.alpine;
+  delete config.wallpapers;
+  delete config.title;
+  if (config.wall?.startsWith("/api/files/")) delete config.wallSky;
+  const saved={...data,config,features:undefined,version:data.version+1,_sync:sync};
+  writeCache(saved);
+  return {...data,version:saved.version,_sync:sync};
+}
+
+async function loadDesktop() {
+  const [,items,remote] = await Promise.all([loadCatalog(),loadStarter(),remoteDesktop().catch(()=>null)]);
+  if (remote?.user?.id) {
+    accountId=remote.user.id;
+    stateKey="cuesky.profile.v1."+accountId;
+    temporary=undefined;
+  }
+  const stored=savedState();
+  const state=await restoreMedia(stored.profileId ? stored : withStarter(stored,items));
+  state.config=publicConfig(state.config,catalog);
+  if (!accountId) return state;
+  state.profileId=accountId;
+  if (state._sync?.dirty) return state;
+  if (remote.doc) {
+    const updated=applyDoc(remote.doc,state);
+    return storeProfile(updated,{base:remote.doc,revision:remote.revision});
+  }
+  state._sync={base:portable(state),revision:0};
+  return state;
+}
+
+let checking=false;
+export async function syncDesktop(state,choice,ready=()=>true) {
+  if (!accountId || checking) return;
+  checking=true;
+  const stale=()=>savedState().version!==state.version;
+  try {
+    if(stale()) return {notice:"此浏览器的其他标签页已保存修改，请刷新"};
+    const sync=state._sync;
+    const remote=await remoteDesktop(sync);
+    if (remote.user?.id!==accountId) { location.reload();return; }
+    if (stale() || !ready()) return;
+    let updated=state;
+    if (remote.revision!==sync.revision) {
+      if (!sync.dirty) updated=applyDoc(remote.doc,state);
+      else {
+        try {
+          const merged=mergeProfile(sync.base,portable(state),remote.doc);
+          updated=applyDoc(merged,state);
+        } catch {
+          if (!choice || choice.revision!==remote.revision)
+            return {notice:"两台设备修改了同一设置。两份桌面均已保留。",conflict:remote.revision};
+          const key="cuesky.versions.v1."+accountId;
+          const rows=JSON.parse(localStorage.getItem(key)||"[]");
+          const snapshot=choice.local?remote.doc.desktop:state;
+          localStorage.setItem(key,JSON.stringify([{at:Date.now(),name:"同步冲突前 · "+(choice.local?"账号":"本机"),json:exportDesktop(snapshot)},...rows].slice(0,10)));
+          if (!choice.local) updated=applyDoc(remote.doc,state);
+        }
+      }
+    } else if (!sync.dirty) return {notice:""};
+    let revision=remote.revision,base=remote.doc;
+    if (sync.dirty && (!choice || choice.local)) {
+      base=portable(updated);
+      revision=(await remoteDesktop(null,{id:accountId,revision,doc:base})).revision;
+    }
+    if (stale() || !ready()) return;
+    return {state:storeProfile(updated,{revision,base}),notice:""};
+  } catch (error) {
+    if(error.status===401) { location.reload(); return; }
+    return {notice:error.status===400?"请检查桌面格式和大小，已保留本机修改":"暂未同步，连接恢复后自动重试"};
+  } finally { checking=false; }
 }

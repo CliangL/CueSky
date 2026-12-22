@@ -1,0 +1,14 @@
+services:
+  cuesky:
+    environment:
+      CUESKY_CONFIG: /config
+      CUESKY_METRICS: "${CUESKY_METRICS:-off}"
+      CUESKY_INBOX: "${CUESKY_INBOX:-off}"
+      CUESKY_CONTROL_SOCKET: "${CUESKY_CONTROL_SOCKET:-}"
+    volumes:
+      - type: bind
+        source: ${CUESKY_CONFIG_PATH:?Set the absolute configuration directory}
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false

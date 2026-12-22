@@ -7,7 +7,7 @@ import { NetworkPreference, useLan } from "./LanSwitch";
 import cueSkyLogo from "./cuesky.svg?inline";
 import GlassTime from "./GlassTime";
 import QuoteFooter from "./QuoteFooter";
-import { Photos } from "./Photos";
+
 import { retryWeather, useWeather } from "./useWeather";
 import { weatherIcon } from "./WidgetKit";
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
@@ -27,14 +27,14 @@ import {
 } from "lucide-react";
 import { api, pad, uid, valid, engines, readAccount, sessionChanges } from "./lib";
 import {
-  desktopState,
+  activeScene, desktopState, layoutSnapshot, applyLayout,
   makeLayout,
   nextIconCell,
   clamp,
   rearrange,
   phoneGrid,
 } from "./layout";
-import { Headlines, Player, Calendar, Extra, useMusic } from "./Widgets";
+import { Widget, useMusic } from "./Widgets";
 import { Ambient } from "./Atmosphere";
 import Background from "./BackgroundPreview";
 import Panels from "./Panels";
@@ -142,7 +142,8 @@ function WeatherButton({ live, notice, current, mobile, settings, busy }) {
 
 // Keep keystrokes local. Rebuilding the desktop layout and weather tree
 // for each character competes with the input's next paint.
-function Finder({ ref, items, link, engine, onEngine }) {
+import { customSearch } from "./desktopBackup.js";
+function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
   const [query, search] = useState("");
   const input = useRef(null);
   React.useImperativeHandle(
@@ -199,7 +200,7 @@ function Finder({ ref, items, link, engine, onEngine }) {
             window.open(
               valid(query)
                 ? query
-                : engines[engine] + encodeURIComponent(query),
+                : customSearch(providers,engine,query) ?? engines[engine] + encodeURIComponent(query),
               "_blank",
               "noopener",
             );
@@ -219,7 +220,7 @@ function Finder({ ref, items, link, engine, onEngine }) {
           value={engine}
           onChange={(e) => onEngine(e.target.value)}
         >
-          {Object.keys(engines).map((i) => (
+          {[...Object.keys(engines),...providers.map(x=>x.name)].map((i) => (
             <option key={i}>{i}</option>
           ))}
         </select>
@@ -247,7 +248,9 @@ function Finder({ ref, items, link, engine, onEngine }) {
 const phoneViewport = matchMedia(
   "(max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)",
 );
+import { syncDesktop } from "../preview/full/runtime.js";
 function Desktop({ initial, locked }) {
+  const [sync,setSync]=useState({});
   const [d, set] = useState(() => {
       // Only the signed-in settings panel needs the server's catalog. Keep
       // it out of editable state, previews and every subsequent PUT.
@@ -282,18 +285,29 @@ function Desktop({ initial, locked }) {
     timeout.current = setTimeout(() => toast(""), 3600);
   };
   const network = useLan(d);
-  const connections = useDeviceConnections();
+  const connections = useDeviceConnections(d.profileId);
   const connection = connections[page - 1];
   useEffect(() => {
     if (page && !connection?.enabled) go(0);
   }, [page, connection]);
   const m = useMusic(d, notify),
     c = d.config || {},
-    current = preview || c,
-    { live, notice } = useWeather(current.lat, current.lon),
+    place = preview || c,
+    { live, notice } = useWeather(place.lat, place.lon),
+    [hour,setHour]=useState(()=>new Date().getHours()),
+    current = React.useMemo(()=>preview || (mobile ? c : activeScene(c,wallpapers,live,hour)),
+      [preview,mobile,c,wallpapers,live,hour]),
     widgets = mobile ? [] : d.widgets,
     device = mobile ? "phone" : width <= 970 ? "tablet" : "desk",
     key = device + "-" + tab;
+  useEffect(()=>{
+    if (!c.autoScenes) return;
+    const check=()=>setHour(new Date().getHours());
+    check();
+    const id=setInterval(check,15000);
+    document.addEventListener("visibilitychange",check);
+    return ()=>{clearInterval(id);document.removeEventListener("visibilitychange",check)};
+  },[c.autoScenes]);
   useDesktopIdle(
     page || edit || modal || busy || msg ? 0 : idleSeconds(c.idleSeconds),
   );
@@ -346,12 +360,37 @@ function Desktop({ initial, locked }) {
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, [modal]);
+  const liveState=useRef(null);
+  liveState.current={d,edit,busy,modal};
+  async function refreshDesktop(choice) {
+    const ready=()=>liveState.current.d===d && !liveState.current.edit && !liveState.current.busy &&
+      (!liveState.current.modal || choice || d._sync?.dirty);
+    if (!ready() || !d.profileId) return;
+    const result=await syncDesktop(d,choice,ready);
+    if(!result || liveState.current.d!==d) return;
+    setSync({notice:result.notice, conflict:result.conflict});
+    if(result.state) {
+      const {wallpapers,...config}=result.state.config;
+      const next=desktopState({...result.state,config});
+      set(next);
+      if(!["全部","常用",...next.groups].includes(tab)) pick("常用");
+    }
+  }
+  useEffect(()=>{
+    if(!d.profileId || edit || busy) return;
+    const check=()=>{if(!document.hidden) refreshDesktop()};
+    const id=setInterval(check,4500);
+    const timer=setTimeout(check,d._sync?.dirty?120:1500);
+    window.addEventListener("online",check);
+    document.addEventListener("visibilitychange",check);
+    return ()=>{clearInterval(id);clearTimeout(timer);window.removeEventListener("online",check);document.removeEventListener("visibilitychange",check)};
+  },[d,busy,edit,modal]);
   async function save(data, done) {
     if (busy) return false;
     wait(true);
     try {
-      const { version } = await api("state", data, "PUT");
-      set({ ...data, version });
+      const { version,_sync } = await api("state", data, "PUT");
+      set({ ...data, version,_sync });
       done?.();
       return true;
     } catch (e) {
@@ -364,6 +403,7 @@ function Desktop({ initial, locked }) {
   const patch = (p, close = true) => {
     const next = { ...d, ...p };
     if (edit) {
+      if (p.items || p.groups || (p.widgets && p.widgets.length !== d.widgets.length)) clearHistory();
       set(next);
       if (close) open("");
       return true;
@@ -375,6 +415,7 @@ function Desktop({ initial, locked }) {
   const settings = (part, close) => patch({ config: { ...c, ...part } }, close);
   const start = () => {
     box.current?.clear();
+    clearHistory();
     base({ data: d, tab });
     mode(true);
     highlight("");
@@ -411,7 +452,7 @@ function Desktop({ initial, locked }) {
     widgets,
     mobile ? phoneGrid(saved, d.widgets, d.locks) : saved,
     d.locks,
-    { centered: !mobile },
+    { centered: !mobile, style: !mobile ? d.groupStyles?.[tab] : undefined },
   );
   const shown = moving
     ? rearrange(grid, moving.id, moving.next, d.locks)
@@ -427,8 +468,33 @@ function Desktop({ initial, locked }) {
     move(null);
     drag.current = null;
   };
+  const [past,remember] = useState([]);
+  const [future,replay] = useState([]);
+  function clearHistory(){remember([]); replay([])}
+  function arrange(next) {
+    if (next.items.length!==d.items.length) clearHistory();
+    else {remember(list=>[...list.slice(-49),layoutSnapshot(d)]); replay([])}
+    set(next);
+  }
+  function travel(forward){
+    const from=forward?future:past;
+    if (!from.length || busy || moving) return;
+    (forward?remember:replay)(list=>[...list,layoutSnapshot(d)]);
+    (forward?replay:remember)(from.slice(0,-1));
+    set(applyLayout(d,from.at(-1)));
+    resetTools();
+  }
+  useEffect(()=>{
+    if (!edit || modal) return;
+    function shortcut(e){
+      if ((!e.metaKey&&!e.ctrlKey)||e.key.toLowerCase()!=="z"||e.target.closest("input,textarea,[contenteditable]")) return;
+      e.preventDefault();travel(e.shiftKey)
+    }
+    window.addEventListener("keydown",shortcut);
+    return ()=>window.removeEventListener("keydown",shortcut)
+  });
   function store(next, extra = {}) {
-    set({
+    arrange({
       ...d,
       ...extra,
       grids: { ...d.grids, [key]: { cols: next.cols, cells: next.cells } },
@@ -638,7 +704,7 @@ function Desktop({ initial, locked }) {
           (kid ? "kid" : "") +
           (searchResult ? " wide" : "")
         }
-        href={shortcutHref(i, network.lan)}
+        href={shortcutHref(i, network.route(i))}
         onConfigure={configureLink}
       >
         <ItemIcon
@@ -651,19 +717,14 @@ function Desktop({ initial, locked }) {
     );
   }
   const widget = (w, size = shown.presets[w.id]) =>
-    w.kind === "资讯聚合" ? (
-      <Headlines size={size} feeds={d.feeds} open={open} />
-    ) : w.kind === "音乐" ? (
-      <Player size={size} m={m} open={open} />
-    ) : w.kind === "日历" ? (
-      <Calendar size={size} />
-    ) : w.kind === "照片" ? (
-      <Photos w={w} size={size} open={open} />
-    ) : (
-      <Extra
+    (
+      <Widget
+        feeds={d.feeds}
+        open={open}
+        m={m}
         size={size}
         onConfigure={configureLink}
-        data={{ ...d, config: { ...c, lan: network.lan } }}
+        data={{ ...d, route: network.route, config: { ...c, lan: network.lan } }}
         w={w}
         update={(v) =>
           patch(
@@ -761,6 +822,10 @@ function Desktop({ initial, locked }) {
       <div className="row actions">
         {edit ? (
           <>
+            {!mobile && <>
+              <button disabled={!past.length || busy} onClick={()=>travel(false)} title="撤销布局 (Ctrl/⌘ Z)">撤销</button>
+              <button disabled={!future.length || busy} onClick={()=>travel(true)} title="重做布局 (Ctrl/⌘ Shift Z)">重做</button>
+            </>}
             <button className={phoneEdit ? "pill" : undefined} onClick={cancel}>
               取消
             </button>
@@ -804,6 +869,7 @@ function Desktop({ initial, locked }) {
         config={current}
         live={live}
         mobile={mobile}
+        saveSet={value=>settings({previewSet:value},false)}
         previewing={modal === "background"}
         exit={() => open("")}
       />
@@ -837,6 +903,7 @@ function Desktop({ initial, locked }) {
                 ref={box}
                 items={d.items}
                 link={link}
+                providers={d.searchProviders}
                 engine={d.engine || "Google"}
                 onEngine={(engine) => patch({ engine }, false)}
               />
@@ -859,6 +926,7 @@ function Desktop({ initial, locked }) {
             />
             <div
               className="gridPlane"
+              data-tone={!mobile ? d.groupStyles?.[tab]?.tone : undefined}
               style={{
                 height:
                   Math.max(1, shown.rows + (edit ? 1 : 0)) * grid.pitch -
@@ -942,7 +1010,7 @@ function Desktop({ initial, locked }) {
                 <button
                   onClick={() => {
                     const id = selected;
-                    set({
+                    arrange({
                       ...d,
                       locks: { ...d.locks, [id]: !d.locks?.[id] },
                       grids: {
@@ -963,7 +1031,7 @@ function Desktop({ initial, locked }) {
                         ([id]) => d.locks?.[id],
                       ),
                     );
-                    set({
+                    arrange({
                       ...d,
                       grids: {
                         ...d.grids,
@@ -1004,6 +1072,10 @@ function Desktop({ initial, locked }) {
         </div>
       )}
       {modal && modal !== "background" && <Panels {...panelProps} />}
+      {sync.notice && <div className="glass syncStatus" role="status">{sync.notice}
+        {sync.conflict && <><button onClick={()=>refreshDesktop({local:true,revision:sync.conflict})}>保留本机</button>
+        <button onClick={()=>refreshDesktop({local:false,revision:sync.conflict})}>采用账号</button></>}
+      </div>}
       {msg && <div className="toast">{msg}</div>}
     </NetworkPreference>
   );
