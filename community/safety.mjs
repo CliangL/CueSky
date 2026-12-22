@@ -11,6 +11,20 @@ import { publicKey, sha } from "./gallery/store.mjs";
 const clientList =
   "829d81b616e73edbe2866064d03d78666add9e0725675efd6e0b2a4b8adb24bf";
 const pins = {
+  "docs/screenshots/alpine-night.webp":
+    "a9bd4f5c3549b1e26861b0afe9e08d318a71151652cd7037263b33b69168cb47",
+  "docs/screenshots/desktop.webp":
+    "dde31cfb72bc6402f88eb4a1542e6185bb029f68612bcd273583509dde0884a3",
+  "docs/screenshots/jiangnan-autumn.webp":
+    "1ab69cb1107eff0edc7eb64f1955fa650bd0df15c51ff67ee6d0a0bf5131450c",
+  "docs/screenshots/jiangnan-dawn.webp":
+    "188f39f27b7cd2e45de38793f018965c1fdd7afdd247df95c14ba71e94a9130a",
+  "docs/screenshots/jiangnan-rain.webp":
+    "d126c3f0064196d9239fc7c52e55a577248e9f009fff1e62c95583c4950efe3e",
+  "docs/screenshots/jiangnan-spring.webp":
+    "bfef1cb3e4e7c56d6ad5a9fb8eced098855ead26d024140ba1e87925961c2c46",
+  "docs/screenshots/jiangnan-winter.webp":
+    "b3dcd55b244baf69e7866e088cf7ccf8231eb714dead32a4c11afcee6cead68b",
   "community/public-icons.json":
     "2828418f1c4d1d13245fced3ad4803bc2b295a8d1c9fd1365634eb4876e7cd45",
   "cities-cn.json":
@@ -68,6 +82,8 @@ const inline = new Set(
     .map(([, hash]) => hash),
 );
 const folders = new Set([
+  "docs",
+  "docs/screenshots",
   ".github",
   ".github/workflows",
   "community",
@@ -95,7 +111,7 @@ const folders = new Set([
   "library",
 ]);
 const permitted = [
-  /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
+  /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
   /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release))?\.yaml|UPGRADE\.md|upgrade\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
   /^community\/(?:accounts|build|mount|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
   /^community\/(?:assets|playback-cache|weather-edge)\.test\.mjs$/,
@@ -221,6 +237,10 @@ async function scanFile(name, absolute, info, frontend) {
   if (name === "community/publisher.pub") {
     const normalized = publicKey(text).export({ type: "spki", format: "pem" });
     check(normalized === text, "发行公钥必须是唯一、规范的 Ed25519 公钥");
+  } else if (name === "README.md" || name === "README.en.md") {
+    // Only the reviewed Markdown destination. Other Pages origins, subpaths,
+    // query strings and all links in runtime files still go through the gate.
+    scanText(text.replace(/\]\(https:\/\/cuesky\.pages\.dev\/\)/g, "]()"));
   } else scanText(text);
 }
 

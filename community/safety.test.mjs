@@ -64,8 +64,27 @@ test("仅允许唯一的发行公钥，不能夹带第二段数据", async (t) =
   await assert.rejects(checkSafety(root), /公钥/);
 });
 
+test("仅双语主页可以链接已核验的公开体验站根路径", async (t) => {
+  const demo = "https:" + "//cuesky." + "pages.dev/";
+  const link = (url) => "[Demo](" + url + ")";
+  for (const name of ["README.md", "README.en.md"]) {
+    const root = await withFile(t, name, link(demo));
+    // The accepted link reaches the incomplete test tree's inventory check.
+    await assert.rejects(checkSafety(root), /前端模块/);
+    for (const url of [demo + "extra", demo + "?q=1", demo.replace("cuesky", "other")]) {
+      await writeFile(join(root, name), link(demo) + " " + link(url));
+      await assert.rejects(checkSafety(root), /私有网络/);
+    }
+  }
+  await assert.rejects(
+    checkSafety(await withFile(t, "community/server.mjs", link(demo))),
+    /私有网络/,
+  );
+});
+
 test("不允许替换样例、额外壁纸、源映射、构建缓存或混入制作工程", async (t) => {
   for (const file of [
+    "docs/screenshots/desktop.webp",
     "web/sample/lake.png",
     "web/sample/catalog.json",
     "dist/catalog.json",
@@ -78,6 +97,7 @@ test("不允许替换样例、额外壁纸、源映射、构建缓存或混入�
     );
   }
   for (const file of [
+    "docs/screenshots/extra.webp",
     "wallpapers/secret.cuesky",
     "dist/assets/main.js.map",
     "community/gallery/key.pem",
