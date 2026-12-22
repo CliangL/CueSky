@@ -4,7 +4,9 @@
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
-[![打开 CueSky 桌面，体验江南山水前的搜索框、分组收藏、音乐、日历和资讯卡片](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
+**[▶ 播放 4K 宣传片](https://cliangl.github.io/CueSky/)**　37.5 秒 · 点击封面即可观看
+
+[![播放 CueSky 四季宣传片，从江南春雨到雪山星空。久居城市，推开即是四季。](docs/screenshots/film.webp)](https://cliangl.github.io/CueSky/)
 
 ## 功能一览
 
@@ -50,6 +52,8 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 - **夜空随时间转动**　月亮的方位、月相和亮面方向随时间变化。星空和银河按当地恒星时投影，云雾、月光和山脊影响能见度。在「壁纸与天气 → 天气与星空」可查看银心的方位和高度。
 
 ## 你的浏览器桌面
+
+[![打开 CueSky 桌面，体验江南山水前的搜索框、分组收藏、音乐、日历和资讯卡片](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
 
 ### 搜索与收藏
 

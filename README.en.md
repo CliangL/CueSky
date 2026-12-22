@@ -4,7 +4,9 @@
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
-[![Open the CueSky desktop with search, grouped bookmarks, music, a calendar and news over the Jiangnan countryside](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
+**[▶ Watch the film in 4K](https://cliangl.github.io/CueSky/?lang=en)**　37.5 seconds · Click the cover to play
+
+[![Watch CueSky in 4K, from spring rain in Jiangnan to the Milky Way over Alpine Lake](docs/screenshots/film.webp)](https://cliangl.github.io/CueSky/?lang=en)
 
 ## At a glance
 
@@ -50,6 +52,8 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bo
 - **The night sky.** The Moon moves across the sky as its phase and the angle of its bright side change. CueSky uses local sidereal time to project the stars and Milky Way. Clouds, mist, moonlight and ridges affect visibility. Check the Galactic Center’s direction and altitude under Wallpaper & Weather → Weather & Sky (壁纸与天气 → 天气与星空).
 
 ## Your browser desktop
+
+[![Open the CueSky desktop with search, grouped bookmarks, music, a calendar and news over the Jiangnan countryside](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
 
 ### Search and bookmarks
 

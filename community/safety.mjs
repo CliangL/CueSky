@@ -11,6 +11,8 @@ import { publicKey, sha } from "./gallery/store.mjs";
 const clientList =
   "129b38cfc772a2bc7dc994ab4df196700e321d209a6ad01b759bc0d2c0550c0c";
 const pins = {
+  "docs/screenshots/film.webp":
+    "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
   "docs/telegram.jpg":
     "3e5c8baba63c74ea6c389c13284bb9c93eb14bebad3fb01b5d5fab1c4aafc744",
   "docs/screenshots/preview.webp":
@@ -249,6 +251,7 @@ async function scanFile(name, absolute, info, frontend) {
     scanText(
       text
         .replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()")
+        .replace(/\]\(https:\/\/cliangl\.github\.io\/CueSky\/(?:\?lang=en)?\)/g, "]()")
         .replace(/\]\(https:\/\/t\.me\/\+oIwRaWavrcQ3ZTM9\)/g, "]()"),
     );
   } else scanText(text);
