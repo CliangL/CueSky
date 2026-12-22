@@ -1,12 +1,33 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan)** · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Try the desktop](https://cuesky.pages.dev/) · [Install with Docker](#install-with-docker) · [Download Beta 2](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2)
+[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download Beta 2](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2)
 
-CueSky is a **self-hosted browser start page** for your computer or NAS. Open a new tab to search, launch a bookmark or check your calendar. As night falls in your chosen city, stars begin to appear above the landscape.
+CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
+
+[![Open the CueSky desktop with search, grouped bookmarks, music, a calendar and news over the Jiangnan countryside](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
+
+## At a glance
+
+| Explore | What you can do |
+| --- | --- |
+| [Live wallpapers](#live-wallpapers) | Scrub through a day, switch between four seasons and 10 weather presets, and adjust wind speed |
+| [Weather and sky](#from-rainfall-to-the-milky-way) | Follow local weather, the Sun, lunar phases and the Milky Way. See the effects on raindrops, reflections and lake ice |
+| [Desktop layout](#your-browser-desktop) | Search and import bookmarks, switch between LAN and external addresses, and arrange shortcuts and cards |
+| [Widgets](#desktop-widgets) | Read news and RSS feeds, play local music, track tasks and compare cities side by side |
+| [Family access](#using-cuesky-on-a-nas) | Manage shared wallpapers, control access and connect your own monitoring and network dashboards |
+| [Installation](#install-with-docker) | Choose an image or offline bundle, change the port, back up your desktop, [upgrade or roll back](community/UPGRADE.md) |
+
+[Seasonal gallery](#one-river-bend-four-seasons) · [How it works](#how-the-landscape-comes-together) · [FAQ](#faq) · [License and feedback](#license-and-feedback)
+
+## Live wallpapers
 
 [![Open the interactive Jiangnan preview. The controls show a cloudy summer sunset in Chengdu at 20:08, with sliders for time and wind speed](docs/screenshots/preview.webp)](https://cuesky.pages.dev/#preview-jiangnan)
 
-**Click the image to open the preview.** Drag the timeline or press ▶ to watch a day unfold. Try heavy rain (大雨), then switch to winter (冬季). Press `Esc` to return to the desktop.
+**Click the image** or open Settings → Background preview (背景预览) on the desktop. Expand the bottom panel and try these three scenes.
+
+1. **Catch the sunset.** Select Sunset (日落) and drag the timeline toward Dusk (暮色). Watch the ridges, clouds and reflections change color together. Press ▶ to play a full day.
+2. **Compare rainfall.** Select Light rain (小雨), set the wind to 10 km/h and switch to Heavy rain (大雨). Look for ripples on the river and drops merging on the glass.
+3. **Find the Milky Way.** Open [Alpine Lake](https://cuesky.pages.dev/#preview-alpine), choose Summer (夏季), Clear (晴天) and Late night (深夜), then drag the timeline to watch the stars move. Press `Esc` to return to local weather.
 
 ## One river bend, four seasons
 
@@ -28,6 +49,33 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Open a 
 - **Sunrise and sunset.** The browser calculates the Sun’s direction and elevation from the city’s coordinates, date and time. Dawn and dusk shift with location and season, changing the colors of the hills, clouds and reflections together.
 - **The night sky.** The Moon moves across the sky as its phase and the angle of its bright side change. CueSky uses local sidereal time to project the stars and Milky Way. Clouds, mist, moonlight and ridges affect visibility. Check the Galactic Center’s direction and altitude under Wallpaper & Weather → Weather & Sky (壁纸与天气 → 天气与星空).
 
+## Your browser desktop
+
+### Search and bookmarks
+
+- **Find a shortcut.** Press `Ctrl + K` or `⌘ + K` to focus search. Use `↑` and `↓` to select a bookmark. In local search (站内), Enter opens the first match. You can also enter a full URL or search with Google, Baidu or Bing.
+- **Bring your bookmarks.** In Settings → Navigation & groups (导航与分组), import an HTML bookmarks file from your browser. CueSky skips duplicate URLs. Add favorites to the quick access group or combine related icons into folders.
+- **One shortcut, two addresses.** Save both a regular URL and a LAN address for your NAS. In General → Connection mode (通用 → 访问方式), choose Auto, LAN or External for each browser.
+
+### Layout and appearance
+
+Choose Edit layout (编辑布局) in the top right to move shortcuts and widgets. Select a card to resize it or lock it in place. Under Icon appearance (图标外观), adjust glass transparency, blur and icon colors.
+
+Double-click an empty area to hide the desktop and double-click again to bring it back. Set an idle delay under General to reveal the landscape automatically. Move the mouse to bring the desktop back.
+
+## Desktop widgets
+
+Open Settings → Add widget (添加小组件). Try placing your hometown and work city side by side. Each weather card can follow its own city while the landscape follows the desktop's selection.
+
+| Cards | What you can do |
+| --- | --- |
+| Weather and clocks | See a three-day forecast for a city and set a time zone for each clock |
+| Calendar, day counters and countdowns | Browse the monthly and lunar calendars, count days since an anniversary or track a deadline |
+| Tasks, notes and calculator | Check off tasks, see progress, jot down notes or run a quick calculation |
+| News and feeds | Switch between Weibo trends, headlines and RSS. Add up to 20 public HTTPS feeds in RSS subscriptions (RSS 订阅). RSS and Atom are supported |
+| Music | Import local audio in Music & library (音乐与曲库) and control playback from the desktop |
+| Bookmark folders, embedded pages and custom HTML | Display a group of links, embed pages that allow it or build a static card with HTML and CSS |
+
 ## How the landscape comes together
 
 ```mermaid
@@ -46,13 +94,11 @@ flowchart TD
 
 [Weather](preview/full/weather.js) · [Seasons](web/landscape/growth.js) · [Sun, Moon and lake ice](web/landscape/climate.js) · [Milky Way](web/landscape/galactic.js) · [MET Norway](https://api.met.no/) (CC BY 4.0) · [NASA POWER](https://power.larc.nasa.gov/)
 
-## Your browser desktop
-
-[![A Jiangnan desktop layout with search, grouped bookmarks, music, a calendar and news](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/#preview-jiangnan)
-
-Switch search engines, group bookmarks and give a service separate LAN and external addresses. Arrange your calendar, local music, Weibo trends, headlines and RSS feeds alongside your shortcuts. Back up your layout or connect your own monitoring and network topology dashboards. Double-click an empty space to hide the desktop, then double-click again to bring it back.
+[React desktop](web/main.jsx) · [Widgets](web/Widgets.jsx) · [Browser storage](preview/full/runtime.js) · [Node.js server](community/server.mjs) · [Wallpaper Center](community/gallery/README.md)
 
 ## Install with Docker
+
+The release image supports Linux `amd64` and `arm64`. With Docker Compose installed, run the following commands.
 
 ```sh
 git clone --depth 1 --branch v0.1.0-beta.2 https://github.com/CliangL/CueSky.git
@@ -60,9 +106,30 @@ cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a desktop browser with WebGL 2. On a NAS, [set a password over SSH](community/SERVER.md#在电脑上通过-ssh-打开-nas) before enabling [HTTPS on your LAN](community/SERVER.md#局域网-https).
+On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a desktop browser with WebGL 2. Set it as your browser's home page to see your desktop at startup.
 
-[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Installation and ports](community/SERVER.md) · [Access settings](community/SERVER.md#访问与管理) · [Wallpaper management](community/gallery/README.md) · [Upgrades and rollback](community/UPGRADE.md)
+[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+
+## Using CueSky on a NAS
+
+1. **First connection.** The default installation listens on the host's loopback address. [Connect over SSH and set a password](community/SERVER.md#在电脑上通过-ssh-打开-nas) before enabling [HTTPS on your LAN](community/SERVER.md#局域网-https).
+2. **Family access.** In Settings → Access & password (访问与密码), choose [public or password access](community/SERVER.md#访问与管理). Public access lets family members open the desktop without signing in. **Anyone with the password has full administrative rights**, including changing the password and deleting shared wallpapers.
+3. **Wallpapers.** The release image includes Alpine Lake. In Wallpaper & Weather (壁纸与天气), administrators can download Jiangnan, import `.cuesky` files and manage updates. Select a wallpaper and click Apply to desktop (应用到桌面).
+4. **Devices.** Add your own monitoring and network topology URLs under Monitoring & devices (监控与设备). Both connections are off by default and saved in this browser only.
+
+## FAQ
+
+**Will my bookmarks and layout follow me to another computer?**
+
+Your browser stores bookmarks, layout, feed subscriptions and preferences. Before switching devices, domains or ports, export a JSON file from Settings → Backup & restore (备份与恢复), then restore it at the new address. Passwords, device connections, local media and embedded content stay out of the export. When moving the server, back up the Docker volume `cuesky_cuesky-data` separately.
+
+**What if port 8080 is busy?**
+
+For a new installation, put `CUESKY_PORT=9080` in `community/.env`, run the Compose command above again, then use the new port.
+
+**Why is the Jiangnan download missing?**
+
+Check your [release image version](community/UPGRADE.md) and look for updates in Wallpaper & Weather. The host downloads the wallpaper. If your NAS cannot reach the source, you can import an official wallpaper file through [Wallpaper Center](community/gallery/README.md).
 
 ## License and feedback
 
