@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3)
+**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -141,6 +141,14 @@ docker compose -f community/compose.release.yaml up -d
 **看不到江南田园的下载卡片怎么办？**
 
 请核对[发行镜像版本](community/UPGRADE.md)，在「壁纸与天气」检查更新。下载由安装主机发起。若 NAS 连接不上下载源，可通过[壁纸中心](community/gallery/README.md)导入已取得的官方壁纸文件。
+
+## 一起聊聊 CueSky
+
+**下一张壁纸，你想在窗外看到什么风景？**
+
+欢迎大家[加入 CueSky 的 Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)，晒晒自己的桌面，聊聊部署经验。哪里用着不顺手、希望增加什么功能，都可以来群里告诉我。
+
+[<img src="docs/telegram.jpg" width="160" alt="扫码加入 CueSky Telegram 交流群">](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 ## 许可与反馈
 

@@ -11,6 +11,8 @@ import { publicKey, sha } from "./gallery/store.mjs";
 const clientList =
   "129b38cfc772a2bc7dc994ab4df196700e321d209a6ad01b759bc0d2c0550c0c";
 const pins = {
+  "docs/telegram.jpg":
+    "3e5c8baba63c74ea6c389c13284bb9c93eb14bebad3fb01b5d5fab1c4aafc744",
   "docs/screenshots/preview.webp":
     "0ce5d9502ef412646d90ad7f391f7e3e98c17a572f0de47dc3f677b88d0e2927",
   "web/public/jiangnan.webp":
@@ -243,9 +245,12 @@ async function scanFile(name, absolute, info, frontend) {
     const normalized = publicKey(text).export({ type: "spki", format: "pem" });
     check(normalized === text, "发行公钥必须是唯一、规范的 Ed25519 公钥");
   } else if (name === "README.md" || name === "README.en.md") {
-    // Only the reviewed Markdown destination. Other Pages origins, subpaths,
-    // query strings and all links in runtime files still go through the gate.
-    scanText(text.replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()"));
+    // Only exact, reviewed Markdown destinations on the two project pages.
+    scanText(
+      text
+        .replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()")
+        .replace(/\]\(https:\/\/t\.me\/\+oIwRaWavrcQ3ZTM9\)/g, "]()"),
+    );
   } else scanText(text);
 }
 

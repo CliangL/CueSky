@@ -84,8 +84,26 @@ test("仅双语主页可以链接已核验的体验站及两个预览入口", as
   );
 });
 
+test("群邀请只放行双语项目页中的指定 Markdown 链接", async (t) => {
+  const invite = "https:" + "//t.me/+oIwRaWavrcQ3ZTM9";
+  const link = (url) => "[Telegram](" + url + ")";
+  for (const name of ["README.md", "README.en.md"]) {
+    const root = await withFile(t, name, link(invite));
+    await assert.rejects(checkSafety(root), /前端模块/);
+    for (const extra of [invite, link(invite + "?next=1"), link(invite + "x")]) {
+      await writeFile(join(root, name), link(invite) + " " + extra);
+      await assert.rejects(checkSafety(root), /未经审核/);
+    }
+  }
+  await assert.rejects(
+    checkSafety(await withFile(t, "community/server.mjs", link(invite))),
+    /未经审核/,
+  );
+});
+
 test("不允许替换样例、额外壁纸、源映射、构建缓存或混入制作工程", async (t) => {
   for (const file of [
+    "docs/telegram.jpg",
     "docs/screenshots/desktop.webp",
     "web/sample/lake.png",
     "web/sample/catalog.json",

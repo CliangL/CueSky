@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3)
+[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -141,6 +141,14 @@ For a new installation, put `CUESKY_PORT=9080` in `community/.env`, run the Comp
 **Why is the Jiangnan download missing?**
 
 Check your [release image version](community/UPGRADE.md) and look for updates in Wallpaper & Weather. The host downloads the wallpaper. If your NAS cannot reach the source, you can import an official wallpaper file through [Wallpaper Center](community/gallery/README.md).
+
+## Join the CueSky community
+
+**What would you like to see outside your window next?**
+
+[Join us on Telegram](https://t.me/+oIwRaWavrcQ3ZTM9) to show us your desktop, swap setup tips, or suggest a new landscape. If something feels awkward to use or you’re missing a feature, I’d love to hear about it.
+
+[<img src="docs/telegram.jpg" width="160" alt="Scan to join the CueSky Telegram group">](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 ## License and feedback
 
