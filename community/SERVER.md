@@ -19,7 +19,7 @@ docker compose -f community/compose.release.yaml up -d
 docker compose -f community/compose.release.yaml ps
 ```
 
-首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.0-beta.1`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与回退](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
+首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.0-beta.2`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与回退](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
 
 ### 从源码构建
 
@@ -60,6 +60,13 @@ node community/server.mjs
 ```
 
 默认读取根目录的 `wallpapers/`。如需使用其他成品目录，可设置 `CUESKY_PACKS` 指向其绝对路径。HTTP 只监听本机回环地址，默认 `127.0.0.1:8080`。更换端口时，在启动前设置 `CUESKY_PORT`。直接运行的数据目录默认为 `~/.cuesky`，可用 `CUESKY_DATA` 指定其他位置。
+
+## 桌面设置
+
+- **资讯聚合**提供微博热榜、新闻头条和 RSS。微博匿名访问受限时显示小时榜。新闻来自中国新闻网。安装主机会请求相应的公开数据源并短时缓存结果。
+- 在 **RSS 订阅** 中添加最多 20 个公开 RSS 或 Atom 地址。请使用无需身份凭证、支持 IPv4 直连的 HTTPS 最终地址。服务不跟随跳转。
+- **监控与设备** 默认关闭。可分别添加自己的监控面板和网络拓扑页面。地址仅存于当前浏览器。目标站点不允许嵌入，或从 HTTPS 桌面访问局域网 HTTP 服务时，请在新窗口打开。请在目标服务内登录，勿将凭据写入网址。
+- **访问与密码** 用于管理全站访问。**备份与恢复** 导出本浏览器的收藏、布局、订阅和偏好。JSON 里可能含私人网址，请妥善保管。密码、设备连接、嵌入代码和媒体不随文件迁移。服务器的数据卷仍需单独备份。
 
 ## 可选的初始导航
 
@@ -176,4 +183,4 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 - `community/publisher.pub` 是验证文件来源的公钥。请从可信来源获得程序和公钥。单文件携带播放所需信息，方便离线使用。接收方可以读取播放内容，浏览器也能拿到渲染所需的图像与数据。解密响应设置为 `private, no-store`，仍然无法阻止截屏或另存。不要在壁纸内放入秘密或无权分发的内容。
 - 官方预构建包默认开启天气。自建源码版请用 `CUESKY_USER_AGENT` 提供应用名、版本和维护者的有效联系方式，并先阅读 [MET Norway 条款](https://api.met.no/doc/TermsOfService)。服务端按城市坐标向 MET Norway 请求预报、向 NASA POWER 请求历史气温。设置 `CUESKY_WEATHER=off` 可关闭，仍可使用手动预览。修改环境变量后按原来的完整配置重建容器或重启 Node 服务。
 - 官方版使用项目 Issues 作为天气联系地址，所有安装共享上游配额。请勿批量轮询。大规模部署前请联系项目和天气提供方。本地缓存和上游退避无法保证跨安装的总请求量。
-- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.1)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
+- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.2)选择下载渠道，确认镜像可拉取再使用在线升级脚本。

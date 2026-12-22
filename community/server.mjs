@@ -18,6 +18,7 @@ import { createManager } from "./gallery/manager.mjs";
 import { selectFeed } from "./gallery/sources.mjs";
 import { mount, packagedAlpine } from "./mount.mjs";
 import { loadStarter } from "./starter.mjs";
+import { createNews } from "./news.mjs";
 
 const types = {
   ".bin": "application/octet-stream",
@@ -38,6 +39,7 @@ const pages = new Set([
   "index.html",
   "favicon.ico",
   "mark.svg",
+  "jiangnan.webp",
   "album.svg",
   "cuesky-share.png",
   "apple-touch-icon.png",
@@ -56,7 +58,7 @@ const immutable =
 function security(res) {
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https: http:; frame-ancestors 'none'; form-action 'none'",
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "same-origin");
@@ -249,6 +251,7 @@ export async function createCueServer({
   root = resolve(import.meta.dirname, "../dist"),
   dataDir = process.env.CUESKY_DATA || undefined,
   weather = true,
+  news = createNews(),
   loadLibrary = mount,
   builtinFile,
   publicKey = process.env.CUESKY_TRUST || undefined,
@@ -446,6 +449,7 @@ export async function createCueServer({
           ...(index && { "Cache-Control": "private, no-store" }),
         }).end(req.method === "HEAD" ? undefined : bytes);
       }
+      if (raw === "/api/news") return await news(req, res);
       if (raw === "/api/weather") {
         if (!worker)
           return res.writeHead(503, {

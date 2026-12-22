@@ -1,5 +1,6 @@
 import { publicConfig } from "../preview/full/catalog.js";
-import { refreshCatalogue, sceneTitle } from "../preview/full/runtime.js";
+import { refreshCatalogue } from "../preview/full/runtime.js";
+import { DevicePage, useDeviceConnections } from "./DeviceConnections";
 import { CloudSun, Images } from "lucide-react";
 import "../preview/full/desktop.css";
 import { NetworkPreference, useLan } from "./LanSwitch";
@@ -14,8 +15,6 @@ import { preload } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   House,
-  Server,
-  Network as Net,
   Settings,
   ChevronDown,
   Pencil,
@@ -92,7 +91,7 @@ function Clock({ live, notice, c }) {
               live?.mode === "晴天" && live.is_day !== 0 ? "daySun" : undefined
             }
           />
-          <b title={c.city}>天气 · {c.city || "杭州"}</b> {live?.mode}{" "}
+          <b title={c.city}>{c.city || "杭州"}</b> {live?.mode}{" "}
           {live?.temperature_2m != null
             ? Math.round(live.temperature_2m) + "°"
             : live === undefined
@@ -283,6 +282,11 @@ function Desktop({ initial, locked }) {
     timeout.current = setTimeout(() => toast(""), 3600);
   };
   const network = useLan(d);
+  const connections = useDeviceConnections();
+  const connection = connections[page - 1];
+  useEffect(() => {
+    if (page && !connection?.enabled) go(0);
+  }, [page, connection]);
   const m = useMusic(d, notify),
     c = d.config || {},
     current = preview || c,
@@ -708,7 +712,7 @@ function Desktop({ initial, locked }) {
   // On a phone the edit controls replace the search bar, so a long
   // press keeps the icon directly under the user's finger.
   const phoneEdit = mobile && edit && !page;
-  const pages=["主页"];
+  const pages = [{ name: "主页", Icon: House, enabled: true }, ...connections];
   const toolbar = (
     <header
       className={
@@ -735,9 +739,8 @@ function Desktop({ initial, locked }) {
         </>
       ) : (
         <nav className="glass deviceNav" aria-label="页面导航">
-          {pages.map((name, i) => {
-            if (!name) return null;
-            const Icon = [House, Server, Net][i];
+          {pages.map(({ name, Icon, enabled }, i) => {
+            if (!enabled) return null;
             return (
               <button
                 key={i}
@@ -806,6 +809,9 @@ function Desktop({ initial, locked }) {
       />
       {m.player}
       {!phoneEdit && toolbar}
+      {connection?.enabled ? (
+        <DevicePage key={connection.id} connection={connection} configure={() => open("devices")} />
+      ) : (
         <main
           className={
             "board homeDesk" +
@@ -983,19 +989,18 @@ function Desktop({ initial, locked }) {
             />
           )}
         </main>
+      )}
       <QuoteFooter
         visible={page === 0 && !edit && c.showDailyQuote !== false}
       />
-      {!page && !edit && !modal && (
+      {!page && !edit && !modal && !mobile && !c.wall &&
+        c.title === "山水校验样例" && !wallpapers?.length && (
         <div className="publicDesktopHint">
-          {!mobile && !c.wall && c.title === "山水校验样例" && !wallpapers?.length ? (
-            <button type="button" className="firstWallpaper"
-              onClick={() => open("look")} aria-label="打开壁纸中心">
-              <Images size={20} aria-hidden="true" />
-              <span>选择第一套壁纸<small>打开壁纸中心</small></span>
-            </button>
-          ) : <span>壁纸 · {sceneTitle(c.wall)}</span>}
-          <span>双击空白处隐藏桌面图标 · <a href="/credits.txt">数据与许可</a></span>
+          <button type="button" className="firstWallpaper"
+            onClick={() => open("look")} aria-label="打开壁纸中心">
+            <Images size={20} aria-hidden="true" />
+            <span>选择第一套壁纸<small>打开壁纸中心</small></span>
+          </button>
         </div>
       )}
       {modal && modal !== "background" && <Panels {...panelProps} />}

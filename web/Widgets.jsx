@@ -36,74 +36,54 @@ import { retryWeather, useWeather } from "./useWeather";
 import { ItemIcon, shortcutHref, ShortcutTarget } from "./ItemIcon";
 import { Heading, useNow, dayDistance, weatherIcon } from "./WidgetKit";
 
-// Starter desktops have no news proxy or credentials. Open the public sources
-// only when selected, without polling or inventing headlines and timestamps.
-const publicSources = [
-  ["知乎热榜", "热门话题与讨论", "https://www.zhihu.com/hot"],
-  ["哔哩哔哩排行榜", "全站热门视频", "https://www.bilibili.com/v/popular/rank/all"],
-  ["GitHub Trending", "开源项目趋势", "https://github.com/trending"],
-  ["腾讯云开发者社区", "技术文章与问答", "https://cloud.tencent.com/developer/"],
-  ["哔哩哔哩每周必看", "本周精选视频", "https://www.bilibili.com/v/popular/weekly"],
-];
+const emptyFeeds = [];
 
-export function Headlines({ feeds, open, size = "l" }) {
-  if (feeds?.length)
-    return <FeedHeadlines feeds={feeds} open={open} size={size} />;
-  return (
-    <div className="glass widget publicNews">
-      <Heading w={{ kind: "资讯聚合" }}>
-        {size !== "s" && <small>热门入口</small>}
-      </Heading>
-      <div className="headlines" data-metadata={size === "l"}>
-        {publicSources.map(([title, description, href], i) => (
-          <a key={href} href={href} target="_blank" rel="noreferrer">
-            <b>{String(i + 1).padStart(2, "0")}</b>
-            <div>
-              <span>{title}</span>
-              {size === "l" && <small>{description}</small>}
-            </div>
-            <ArrowUpRight size={15} aria-hidden="true" />
-          </a>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function FeedHeadlines({ feeds, open, size }) {
+export function Headlines({ feeds = emptyFeeds, open, size = "l" }) {
   const [tab, change] = useState(0),
     [state, set] = useState({}),
     [reload, inc] = useState(0),
     [source, pick] = useState("");
+  const selected = feeds.some((f) => f.url === source) ? source : "";
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const list =
       tab === 0
         ? ["weibo"]
         : tab === 1
           ? ["news"]
-          : feeds.map((f) => f.url).filter((u) => !source || u === source);
+          : selected
+            ? [selected]
+            : feeds.slice(0, 20).map((f) => f.url);
     const refresh = async () => {
-      const out = await Promise.allSettled(
-        list.map((u) => api("news?source=" + encodeURIComponent(u))),
-      );
-      if (!active) return;
-      let rows = out.flatMap((x) => x.value || []);
-      if (tab === 2) rows.sort((x, y) => new Date(y.time) - new Date(x.time));
-      set({
-        rows,
-        failed: out.filter((x) => x.status === "rejected").length,
-        time: new Date(),
-      });
+      if (!list.length) return set({ rows: [] });
+      const rows = [];
+      let failed = 0;
+      for (let start = 0; start < list.length; start += 4) {
+        const out = await Promise.allSettled(
+          list.slice(start, start + 4).map((u) =>
+            api("news?source=" + encodeURIComponent(u), undefined, "GET", signal),
+          ),
+        );
+        if (signal.aborted) return;
+        for (const item of out) {
+          if (item.status === "rejected") failed++;
+          else rows.push(...item.value);
+        }
+        if (tab === 2)
+          rows.sort((x, y) => (Date.parse(y.time) || 0) - (Date.parse(x.time) || 0));
+        if (rows.length || start + 4 >= list.length)
+          set({ rows: rows.slice(), failed, time: rows.length ? new Date() : null });
+      }
     };
     set({});
     refresh();
     const id = setInterval(refresh, 600000);
     return () => {
-      active = false;
+      controller.abort();
       clearInterval(id);
     };
-  }, [tab, feeds, reload, source]);
+  }, [tab, feeds, reload, selected]);
   const stamp =
     state.rows?.[0]?.source === "小时榜"
       ? new Date(state.rows[0].time)
@@ -139,7 +119,7 @@ function FeedHeadlines({ feeds, open, size }) {
       {tab === 2 && (
         <select
           aria-label="订阅来源"
-          value={source}
+          value={selected}
           onChange={(e) => pick(e.target.value)}
         >
           <option value="">全部来源</option>
@@ -150,7 +130,7 @@ function FeedHeadlines({ feeds, open, size }) {
           ))}
         </select>
       )}
-      <div className="headlines" data-metadata={tab > 0 && size === "l"}>
+      <div key={tab + selected} className="headlines" data-metadata={tab > 0 && size === "l"}>
         {!state.rows ? (
           <div className="shimmer" aria-label="正在更新">
             {Array.from({ length: 8 }, (_, i) => (
@@ -165,6 +145,16 @@ function FeedHeadlines({ feeds, open, size }) {
             {state.failed
               ? "暂时无法连接来源"
               : ["暂无热榜", "暂无新闻", "暂无订阅内容"][tab]}
+            {state.failed > 0 && tab !== 2 && (
+              <a
+                href={tab === 0 ? "https://s.weibo.com/top/summary" : "https://www.chinanews.com.cn/"}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {tab === 0 ? "打开微博热搜" : "打开中国新闻网"}
+                <ArrowUpRight size={14} />
+              </a>
+            )}
           </p>
         ) : (
           state.rows.map((x, i) => (
@@ -218,7 +208,7 @@ function FeedHeadlines({ feeds, open, size }) {
           title="管理订阅"
           onClick={() => open("feeds")}
         >
-          {state.failed
+          {state.failed && tab === 2
             ? state.failed + (compact ? " 异常" : " 个来源异常")
             : compact
               ? "订阅"

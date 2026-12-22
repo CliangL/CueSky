@@ -47,7 +47,7 @@ const defaults = {
   widgets: [],
   tracks: [],
   feeds: [],
-  engine: "百度",
+  engine: "Google",
   config: {
     city: "杭州",
     region: "浙江省 · 中国",
@@ -57,7 +57,8 @@ const defaults = {
     weatherFx: true,
     opacity: 100,
     shade: 0,
-    idleSeconds: 0,
+    idleSeconds: 15,
+    iconGlass: { enabled: true, transparency: 29, frost: 0.5, tone: "color" },
   },
 };
 
@@ -74,6 +75,17 @@ function loadStarter() {
 }
 
 export function withStarter(state, items) {
+  // Older browser profiles may predate the glass and idle controls. Inherit
+  // only missing preferences, even when the icon catalogue is unavailable.
+  state = {
+    engine: defaults.engine,
+    ...state,
+    config: {
+      idleSeconds: defaults.config.idleSeconds,
+      iconGlass: { ...defaults.config.iconGlass },
+      ...state.config,
+    },
+  };
   if (!Array.isArray(items) || !items.length || !Array.isArray(state.items))
     return state;
   const original = state.items.length === defaults.items.length &&
@@ -92,10 +104,6 @@ export function withStarter(state, items) {
       widgets: initialWidgets
         .filter(({ id }) => ["headlines", "player", "month"].includes(id))
         .map((widget) => ({ ...widget })),
-      config: {
-        iconGlass: { enabled: true, transparency: 29, frost: 0.5, tone: "color" },
-        ...state.config,
-      },
     };
   }
   // Allow a previously edited desktop to inherit matching artwork, without
@@ -319,7 +327,22 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
         const src = await getMedia(mediaPrefix + id, body);
         return { id, src, url: src, title: body.name?.replace(/\.[^.]+$/, "") };
       }
-    case "news":
+    case "news": {
+      const source = url.searchParams.get("source");
+      if (!source || source.length > 2048)
+        throw Error("请填写有效的公开 HTTPS 订阅地址");
+      // Keep subscription URLs out of the request path and access logs.
+      const response = await fetch("/api/news", {
+        headers: { "X-CueSky-Feed": encodeURIComponent(source) },
+        cache: "no-store",
+        redirect: "error",
+        signal,
+      });
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result))
+        throw Error(result?.error || "暂时无法读取资讯");
+      return result;
+    }
     case "music/search":
       return [];
     case "icon":

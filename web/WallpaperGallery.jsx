@@ -159,12 +159,13 @@ export default function WallpaperGallery({
                 data-gallery-install={available ? id : undefined}
                 disabled={disabled}
                 onClick={() => {
-                  if (available)
+                  if (item.discover) item.discover();
+                  else if (available)
                     ask({ action: "install", item, label: "下载" });
                   else if (!selected) change({ wall, wallSky, wallSize });
                 }}
               >
-                {available ? (
+                {available && !item.thumbnail ? (
                   <Cover
                     key={item.cover?.hash}
                     hash={item.cover?.hash}

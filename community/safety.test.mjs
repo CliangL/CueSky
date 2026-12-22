@@ -64,14 +64,16 @@ test("仅允许唯一的发行公钥，不能夹带第二段数据", async (t) =
   await assert.rejects(checkSafety(root), /公钥/);
 });
 
-test("仅双语主页可以链接已核验的公开体验站根路径", async (t) => {
+test("仅双语主页可以链接已核验的体验站及两个预览入口", async (t) => {
   const demo = "https:" + "//cuesky." + "pages.dev/";
   const link = (url) => "[Demo](" + url + ")";
   for (const name of ["README.md", "README.en.md"]) {
-    const root = await withFile(t, name, link(demo));
+    const root = await withFile(t, name, [
+      link(demo), link(demo + "#preview-jiangnan"), link(demo + "#preview-alpine"),
+    ].join(" "));
     // The accepted link reaches the incomplete test tree's inventory check.
     await assert.rejects(checkSafety(root), /前端模块/);
-    for (const url of [demo + "extra", demo + "?q=1", demo.replace("cuesky", "other")]) {
+    for (const url of [demo + "extra", demo + "#preview-other", demo + "#preview-alpine?x=1", demo + "?q=1", demo.replace("cuesky", "other")]) {
       await writeFile(join(root, name), link(demo) + " " + link(url));
       await assert.rejects(checkSafety(root), /私有网络/);
     }

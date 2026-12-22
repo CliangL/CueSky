@@ -196,6 +196,8 @@ export default function WallpaperCenter({
       if (signal?.aborted) return;
       if (action === "check") {
         setOffers(result.files);
+        if (library?.official && !result.files.length)
+          setError("目录中暂时没有可下载的壁纸");
         unlock(true);
       } else {
         setLibrary(result);
@@ -246,6 +248,27 @@ export default function WallpaperCenter({
           category: offer.id === "alpine" ? "山川湖泊" : undefined,
         });
     }
+  // The signed catalog is still required for all downloads. Its local cover
+  // keeps the optional scene visible to guests and during network outages.
+  const optionalId = "w-f67db774d480";
+  if (library?.official && mode !== "mounted" && !choices.has(optionalId))
+    choices.set(optionalId, {
+      id: optionalId,
+      title: "江南田园 · 徽村河湾",
+      available: true,
+      thumbnail: "/jiangnan.webp",
+      discover: async () => {
+        if (mode === "readonly") {
+          const account = await readAccount();
+          if (account?.initialized) setExpired(true);
+          else setError("请在安装主机或已配对的管理设备上下载壁纸");
+        } else if (writable) {
+          if (!pending) run("check");
+        } else setError("请先登录管理壁纸");
+      },
+    });
+  if (library?.official && choices.get(optionalId)?.available)
+    choices.get(optionalId).thumbnail = "/jiangnan.webp";
   const actions = (
     <>
       <Tool name="上传图片" disabled={busy} onClick={upload}>
@@ -356,7 +379,7 @@ export default function WallpaperCenter({
       )}
       {expired && (
         <small role="alert">
-          管理员登录已失效，<a href="/admin?manage=1">重新登录</a>
+          下载或管理壁纸请先<a href="/admin?manage=1">登录管理后台</a>
         </small>
       )}
       {error && (

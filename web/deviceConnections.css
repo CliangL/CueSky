@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+.connectionEditor .prefRow {
+  gap: 10px;
+}
+.connectionEditor span:nth-child(2),
+.connectionEditor input[type="url"] {
+  flex: 1;
+}
+.connectionEditor .connectionGlyph {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: white;
+  border-radius: 8px;
+  background: linear-gradient(150deg, #398eff, #135bcc);
+}
+.connectionEditor .topology {
+  background: linear-gradient(145deg, #39be9e, #108371);
+}
+.connectionEditor [role="alert"] {
+  display: block;
+  color: light-dark(#ad2525, #ffaaa1);
+  padding: 0 15px 12px;
+}
+.connectionPage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: auto;
+  margin: 0 var(--nav-x) var(--nav-y);
+  padding: 16px;
+  height: max(420px, calc(100dvh - 3 * var(--nav-y) - 52px));
+}
+.connectionTools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.connectionTools h1 {
+  font-size: 17px;
+  margin: 0 auto 0 0;
+}
+.connectionTools .pill {
+  font-size: 14px;
+  padding: 7px 12px;
+}
+.connectionPage iframe {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 16px;
+  background: #102339;
+}
+.connectionPage small {
+  color: #ffffffcf;
+  text-align: center;
+}

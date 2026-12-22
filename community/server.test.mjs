@@ -22,6 +22,27 @@ import { checkServerIdentity } from "node:tls";
 import { sha } from "./gallery/store.mjs";
 import { blockSize } from "./gallery/sealed.mjs";
 import { releaseAddress, selectFeed } from "./gallery/sources.mjs";
+import { deviceURL } from "../web/deviceLinks.js";
+
+test("device views allow HTTPS and local HTTP without credentials or recursion", () => {
+  const home = "https://example.com";
+  const publicPage = "https://example.invalid/charts?view=cpu";
+  const privatePage = new URL(publicPage);
+  privatePage.password = "x";
+  assert.equal(deviceURL(publicPage, home), publicPage);
+  for (const host of [
+    "localhost", "127.0.0.1", "[::1]", "[fd00::1]", [192, 168, 1, 2].join("."),
+  ]) {
+    const local = "http://" + host + ":9090/";
+    assert.equal(deviceURL(local, home), local);
+  }
+  for (const invalid of [
+    null, "javascript:void(0)", "file:///tmp", "//example.invalid/",
+    "http://example.invalid", privatePage.href,
+    home + "/admin", "https://name@invalid.example",
+    publicPage + "&token=x", publicPage + "#access_token=y",
+  ]) assert.equal(deviceURL(invalid, home), "");
+});
 
 test("release feed is optional, HTTPS only and subordinate to operator settings", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cuesky-feed-"));
@@ -101,6 +122,20 @@ async function fixture(
     origin: "http://127.0.0.1:" + server.address().port,
   };
 }
+
+test("official gallery hints are visible to guests, but cannot grant installation rights", async (t) => {
+  const { get } = await fixture(t, {
+    accountsEnabled: true,
+    feed: "https://github.com/CliangL/CueSky/releases/download/gallery-v1/",
+  });
+  const headers = { "x-forwarded-for": "127.0.0.1" };
+  const guest = await (await get("api/gallery", { headers })).json();
+  assert.deepEqual(guest, { mode: "readonly", installed: [], official: true });
+  assert.equal((await get("api/gallery/install", { method: "POST", headers })).status, 401);
+  const admin = await (await get("api/gallery")).json();
+  assert.equal(admin.official, true);
+  assert.equal(admin.configured, true);
+});
 
 test("home visibility never grants the installer, system or gallery write privileges", async (t) => {
   const code = randomBytes(32).toString("hex");
@@ -417,6 +452,8 @@ test("standalone server serves only public UI and confines file reads", async (t
     page.headers.get("content-security-policy"),
     /connect-src 'self'/,
   );
+  assert.match(page.headers.get("content-security-policy"), /frame-src https: http:;/);
+  assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.equal(page.headers.get("x-content-type-options"), "nosniff");
   assert.equal(page.headers.get("cross-origin-resource-policy"), "same-origin");
   assert.equal((await get("healthz")).status, 204);

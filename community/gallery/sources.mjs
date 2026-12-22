@@ -49,7 +49,7 @@ async function keygen(folder) {
   return { fingerprint: sha(publicKey.export(pem)) };
 }
 
-const githubRelease =
+export const githubRelease =
   "https://github.com/CliangL/CueSky/releases/download/gallery-v1/";
 const assetOrigin = "https://release-assets.githubusercontent.com";
 const assetPath =

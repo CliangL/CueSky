@@ -9,8 +9,12 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "829d81b616e73edbe2866064d03d78666add9e0725675efd6e0b2a4b8adb24bf";
+  "129b38cfc772a2bc7dc994ab4df196700e321d209a6ad01b759bc0d2c0550c0c";
 const pins = {
+  "docs/screenshots/preview.webp":
+    "0ce5d9502ef412646d90ad7f391f7e3e98c17a572f0de47dc3f677b88d0e2927",
+  "web/public/jiangnan.webp":
+    "08ca57855c461b46c842bd4f2ae70ae40ddde0483935af345088bb4d26d86af9",
   "docs/screenshots/alpine-night.webp":
     "a9bd4f5c3549b1e26861b0afe9e08d318a71151652cd7037263b33b69168cb47",
   "docs/screenshots/desktop.webp":
@@ -113,7 +117,7 @@ const folders = new Set([
 const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
   /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release))?\.yaml|UPGRADE\.md|upgrade\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
-  /^community\/(?:accounts|build|mount|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
+  /^community\/(?:accounts|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
   /^community\/(?:assets|playback-cache|weather-edge)\.test\.mjs$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
@@ -134,6 +138,7 @@ paulmillr.com power.larc.nasa.gov react.dev registry.npmjs.org
 science.nasa.gov sindresorhus.com svs.gsfc.nasa.gov tidelift.com
 underscorejs.org www.amap.com www.apache.org www.baidu.com www.bilibili.com
 www.bing.com www.geonames.org www.google.com www.mozilla.org mozilla.org www.nasa.gov
+weibo.com s.weibo.com raw.githubusercontent.com www.chinanews.com.cn
 www.w3.org www.zhihu.com
 `
     .trim()
@@ -240,7 +245,7 @@ async function scanFile(name, absolute, info, frontend) {
   } else if (name === "README.md" || name === "README.en.md") {
     // Only the reviewed Markdown destination. Other Pages origins, subpaths,
     // query strings and all links in runtime files still go through the gate.
-    scanText(text.replace(/\]\(https:\/\/cuesky\.pages\.dev\/\)/g, "]()"));
+    scanText(text.replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()"));
   } else scanText(text);
 }
 
@@ -297,6 +302,7 @@ export async function checkSafety(root, { sourceOnly = false } = {}) {
     "package-lock.json",
     "LICENSE",
     "NOTICE.txt",
+    "community/news.mjs",
     "community/server.mjs",
     "community/starter.mjs",
     "community/gallery/manager.mjs",

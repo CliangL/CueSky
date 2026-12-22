@@ -177,18 +177,10 @@
   color: var(--quiet);
 }
 /* Headlines */
-.publicNews .wHead {
-  padding-bottom: 0.8em;
-  border-bottom: var(--thin);
-}
-.publicNews .headlines a {
+.headlines .feedEmpty a {
+  color: #c6edff;
   align-items: center;
-  height: 20%;
-}
-.publicNews .headlines svg {
-  flex: none;
-  color: var(--quiet);
-  margin-left: auto;
+  height: auto;
 }
 .widget.news {
   padding-block: 0;

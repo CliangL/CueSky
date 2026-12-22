@@ -1,4 +1,5 @@
 import { Server } from "lucide-react";
+import { AccessSettings } from "./Account";
 import { LanSettings } from "./LanSwitch";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -23,7 +24,6 @@ import {
   X,
 } from "lucide-react";
 import { engines } from "./lib";
-import { AccessSettings } from "./Account";
 import { idleOptions, idleSeconds } from "./desktopIdle";
 import { iconGlass } from "./iconGlass";
 import { wallpaper } from "./wallpaper";
@@ -65,7 +65,13 @@ const sections = [
       "#5272df",
       "桌面 卡片 日历 时钟 照片 计时 待办",
     ],
+    ["feeds", "RSS 订阅", Rss, "#ff842f", "资讯 聚合 新闻 订阅源"],
     ["music", "音乐与曲库", Music2, "#fc4463", "歌单 音频 播放"],
+  ],
+  [
+    ["devices", "监控与设备", Server, "#208988", "服务 网络 拓扑"],
+    ["password", "访问与密码", KeyRound, "#78818f", "设置密码 更改登录密码 后台"],
+    ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
   ],
 ];
 export const isSetting = (key) =>
@@ -347,7 +353,6 @@ export function GeneralSettings({
           更换壁纸…
         </button>
       </div>
-      <AccessSettings busy={busy} />
       <h3>桌面与搜索</h3>
       <div className="settingsGroup">
         <label className="prefRow">
@@ -380,6 +385,7 @@ export function GeneralSettings({
       <div className="settingsGroup" style={{ paddingInline: 15 }}>
         <LanSettings />
       </div>
+      <AccessSettings busy={busy} />
       <h3>桌面内容</h3>
       <div className="settingsGroup">
         <button
@@ -399,6 +405,9 @@ export function GeneralSettings({
             已添加 {d.widgets.length} 个 <ChevronRight size={16} />
           </span>
         </button>
+        <a className="prefRow" href="/credits.txt" target="_blank" rel="noopener noreferrer">
+          数据与许可 <ArrowUpRight size={16} />
+        </a>
       </div>
 
     </>

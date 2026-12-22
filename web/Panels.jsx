@@ -1,3 +1,6 @@
+import { AccessSettings } from "./Account";
+import { DeviceSettings } from "./DeviceConnections";
+import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
   GeneralSettings,
   IdleSetting,
@@ -93,6 +96,10 @@ export default function Panels(props) {
     link: item ? "编辑网址" : "添加网址",
     widget: item?.id ? "编辑小组件" : "添加" + item?.kind,
     add: "添加小组件",
+    feeds: "RSS 订阅",
+    devices: "监控与设备",
+    password: "访问与密码",
+    backup: "备份与恢复",
     music: "我的音乐",
     library: "导航管理",
     category: modal.category === undefined ? "新建分类" : "重命名分类",
@@ -708,6 +715,42 @@ function PanelPage({
               }),
             "解散文件夹",
           )}
+        </>
+      )}
+      {type === "password" && <AccessSettings busy={busy} />}
+      {type === "devices" && <DeviceSettings />}
+      {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
+      {type === "feeds" && (
+        <>
+          {d.feeds.map((f) => (
+            <div className="row line spread" key={f.url}>
+              <span>{f.title}</span>
+              {del(() =>
+                patch({ feeds: d.feeds.filter((i) => i.url !== f.url) }, false),
+              )}
+            </div>
+          ))}
+          <SettingsGroup title="添加订阅" enabled={desktopSettings}>
+            {input("订阅名称", a, put)}
+            {input("RSS / Atom 地址", b, setB)}
+          </SettingsGroup>
+          {submit(async () => {
+            if (d.feeds.length >= 20) return notify("最多添加 20 个订阅");
+            const link = b.trim();
+            if (!valid(link)) return notify("请输入 HTTPS 订阅地址");
+            const url = new URL(link);
+            if (url.protocol !== "https:" || url.username || url.password || url.hash)
+              return notify("请使用不含登录信息和片段的 HTTPS 地址");
+            if (d.feeds.some((f) => f.url === url.href))
+              return notify("已添加该订阅");
+            await api("news?source=" + encodeURIComponent(url.href));
+            if (await patch({
+              feeds: [...d.feeds, { url: url.href, title: a.trim().slice(0, 100) || url.hostname }],
+            }, false)) {
+              put("");
+              setB("");
+            }
+          }, "验证并添加")}
         </>
       )}
       {type === "add" && (

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 
 export const catalog = {
-  资讯聚合: [Newspaper, "#ff9878", "热榜与社区入口"],
+  资讯聚合: [Newspaper, "#ff9878", "微博热榜、新闻头条与 RSS"],
   音乐: [Music2, "#ffb8cc", "本地音乐与歌单"],
   照片: [Images, "#96dcff", "相册和自动轮播"],
   日历: [CalendarDays, "#ffab91", "月历与农历"],

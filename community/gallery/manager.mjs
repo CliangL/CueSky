@@ -3,6 +3,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { githubRelease } from "./sources.mjs";
 import { createNotices } from "./notices.mjs";
 import { prepareLibrary } from "../mount.mjs";
 import {
@@ -171,6 +172,7 @@ export function createManager({
       : access(req, managerToken, dataDir, library()?.mounted);
     const status = async (summary) => ({
       mode,
+      ...(feed === githubRelease && { official: true }),
       configured: !!feed,
       notices: notices.status(),
       installed: library()?.entries || [],
@@ -191,6 +193,7 @@ export function createManager({
         !accountSession(req)
       )
         return result(res, 200, {
+          ...(feed === githubRelease && { official: true }),
           mode: "readonly",
           installed: library()?.entries || [],
         });

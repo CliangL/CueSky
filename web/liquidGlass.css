@@ -1,9 +1,13 @@
 /* The wallpaper supplies the colour. Keep blur local to each control and
    paint the highlights inside its bounds, including during a rail resize. */
 .deskTop,
-.deviceHeader {
+.deviceHeader,
+.connectionPage {
   --nav-x: max(env(safe-area-inset-left), clamp(16px, 2.1vw, 36px));
   --nav-y: max(env(safe-area-inset-top), clamp(14px, 2.4svh, 30px));
+}
+.deskTop,
+.deviceHeader {
   display: flex;
   height: auto;
   padding: 0;
@@ -236,6 +240,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
   .cityPopup.weatherCities,
   .lanCard,
   .wallPreview .pill,
+  .connectionPage.glass,
   .servers .server.glass,
   .netCount.glass,
   .networkPanels details.glass
@@ -310,6 +315,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
 .homeDesk .results,
 .cityPopup.weatherCities,
 .lanCard,
+.connectionPage.glass,
 .servers .server.glass,
 .netCount.glass,
 .networkPanels details.glass {
@@ -414,6 +420,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
     .cityPopup.weatherCities,
     .lanCard,
     .wallPreview .pill,
+    .connectionPage.glass,
     .servers .server.glass,
     .netCount.glass,
     .networkPanels details.glass

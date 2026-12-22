@@ -9,6 +9,7 @@ import { loadStarter, parseStarter } from "./starter.mjs";
 import { createCueServer } from "./server.mjs";
 import { withStarter, demoApi, localId } from "../preview/full/runtime.js";
 import { makeLayout } from "../web/layout.js";
+import { exportDesktop, parseDesktop, restoreDesktop } from "../web/desktopBackup.js";
 import { iconGlassProps } from "../web/iconGlass.js";
 
 const blank = { name: "Photos", group: "Tools", pin: true };
@@ -83,6 +84,8 @@ test("the bundled desktop matches the 12-column widget layout and respects subse
     url === "/api/desktop-starter" ? stock : { wallpapers: [] },
   ));
   const desktop = await demoApi("state");
+  assert.equal(desktop.engine, "Google");
+  assert.equal(desktop.config.idleSeconds, 15);
   assert.equal(desktop.items.length, 9);
   assert.ok(desktop.items.every((item) => item.pin && item.url && item.icon));
   assert.deepEqual(desktop.widgets.map((w) => w.kind), ["资讯聚合", "音乐", "日历"]);
@@ -97,6 +100,23 @@ test("the bundled desktop matches the 12-column widget layout and respects subse
   assert.ok(desktop.items.every(({ id }) => cells[id].x < 6 && cells[id].y < 2));
   const edited = { ...desktop, widgets: [], items: desktop.items.slice(1) };
   assert.deepEqual(withStarter(edited, stock), edited);
+});
+
+test("older profiles inherit missing appearance settings but keep saved choices", () => {
+  const old = { version: 2, items: [], widgets: [], config: { shade: 7 } };
+  const current = withStarter(old, null);
+  assert.equal(current.engine, "Google");
+  assert.equal(current.config.idleSeconds, 15);
+  assert.equal(current.config.iconGlass.enabled, true);
+  assert.equal(current.config.shade, 7);
+  assert.deepEqual(old.config, { shade: 7 });
+  const customized = {
+    ...old,
+    engine: "百度",
+    config: { idleSeconds: 0, iconGlass: { enabled: false }, showDailyQuote: false },
+  };
+  assert.deepEqual(withStarter(customized, items), customized);
+  assert.deepEqual(withStarter(customized, null), customized);
 });
 
 test("local IDs for shortcuts, images and audio work over LAN HTTP without randomUUID", (t) => {
@@ -144,4 +164,60 @@ test("the desktop starter follows home access rules and its backing file is neve
   assert.equal((await fetch(origin + "/starter-icons/test.webp")).status, 401);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
   assert.equal((await fetch(path, { headers: { cookie } })).status, 200);
+});
+
+test("desktop backups preserve layout and appearance without importing local media or access settings", async () => {
+  const stock = JSON.parse((await loadStarter()).items);
+  const desktop = {
+    version: 7, groups: [...new Set(stock.map(i => i.group))],
+    items: [...stock, { id:"custom", name:"Docs", url:"https://example.com/", icon:"blob:media", group:stock[0].group }],
+    feeds: [{ title:"Example", url:"https://example.com/rss" }],
+    widgets: [
+      { id:"home", kind:"资讯聚合", size:"m" },
+      { id:"todo", kind:"待办", todos:[{text:"Read",done:true}] },
+      { id:"gallery", kind:"照片", photos:["blob:media"] },
+      { id:"local", kind:"自定义 HTML", text:"<b>Example</b>" },
+    ],
+    grids: { "desk-常用":{ cols:12, cells:{ home:{ x:9, y:0, w:3, h:4 } } } },
+    locks:{ home:true }, engine:"Google",
+    config:{ idleSeconds:15, iconGlass:{ enabled:true }, wall:"blob:wall", wallpapers:[{}] },
+    tracks:[{src:"blob:audio"}], account:{password:"omit"}, device:{id:"private"},
+  };
+  const json = exportDesktop(desktop);
+  assert.doesNotMatch(json, /blob:|<b>|password|private|wallpapers|tracks|account/);
+  const data = parseDesktop(json);
+  assert.deepEqual(data.items.slice(0,stock.length),stock);
+  const restored = restoreDesktop(data, desktop);
+  assert.equal(Object.hasOwn(restored, "version"),false);
+  assert.deepEqual({ ...desktop, ...restored }, { groupIcons:{}, groupLabels:{}, ...desktop });
+  assert.equal(restoreDesktop(data,{...desktop,config:{wall:"active"}}).config.wall,"active");
+  const fresh = restoreDesktop(data,{items:[],widgets:[],config:{}});
+  assert.equal(fresh.widgets[2].photos, undefined);
+  assert.equal(fresh.widgets[3].text, undefined);
+});
+
+test("desktop restore rejects unsafe keys, links, payloads, IDs and out-of-bounds layouts", () => {
+  const desktop = {
+    groups:["Tools"], items, widgets:[], feeds:[], config:{}, engine:"Google",
+  };
+  const clean = exportDesktop(desktop);
+  const replace = patch => JSON.stringify({ ...JSON.parse(clean), desktop:{...desktop,...patch} });
+  for (const patch of [
+    { config:{ wall:"blob:media" } }, { config:{ mask:"url(x)" } }, { version:7 },
+    { feeds:[{title:"Bad",url:"http://example.invalid"}] },
+    { feeds:[{title:"Bad",url:"https://example.invalid/feed?token=sample"}] },
+    { items:[items[0],items[0]] }, { groups:["constructor"] },
+    { widgets:[{id:"__proto__",kind:"待办"}] },
+    { widgets:[{id:"bad",kind:"自定义 HTML",text:"<b>unsafe</b>"}] },
+    { widgets:[{id:"bad",kind:"内嵌网页",url:"https://example.com/"}] },
+    { widgets:[{id:"bad",kind:"待办",todos:[{text:"cuesky-local:test"}]}] },
+    { grids:{ "desk-常用":{ cols:999,cells:{} } } },
+  ]) assert.throws(() => parseDesktop(replace(patch)));
+  for (const url of ["javascript:void(0)","blob:test","https://name@invalid.example/","https://example.invalid/?apiKey=x"]) {
+    const unsafe = { items:[{...items[0],url}] };
+    assert.throws(() => parseDesktop(replace(unsafe)));
+    assert.equal(parseDesktop(exportDesktop({...desktop,...unsafe})).items[0].url,"");
+  }
+  assert.throws(() => parseDesktop(clean.replace('"config":{}','"config":{"__proto__":{}}')));
+  assert.throws(() => parseDesktop(" ".repeat(2 * 1024 ** 2 + 1)));
 });
