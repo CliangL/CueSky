@@ -1,0 +1,105 @@
+.categoryDock .tabs.glass .lanBtn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: row-reverse;
+  gap: 6px;
+  flex: 0 0 34px;
+  color: #eef8ff;
+  white-space: nowrap;
+  border-radius: 11px;
+  padding: 0 calc((var(--icon-col) - 18px) / 2);
+  overflow: hidden;
+}
+.lanBtn svg {
+  flex: none;
+}
+.lanBtn span {
+  flex: 1;
+  text-align: left;
+  font-size: 12px;
+}
+.lanBtn i {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8fd7ff;
+}
+.categoryDock:not([data-open]) .lanBtn span {
+  display: none;
+}
+.categoryDock .lanBtn:is(:hover, [aria-expanded="true"]) {
+  background: #ffffff25;
+}
+.phoneDesk .categoryDock .tabs.glass .lanBtn {
+  flex-direction: row;
+  flex-basis: 42px;
+}
+.lanCard {
+  position: fixed;
+  z-index: 900;
+  box-sizing: border-box;
+  width: min(292px, 100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  background: #172537f2;
+  backdrop-filter: blur(24px);
+  box-shadow: 0 8px 36px #0711224f;
+  color: white;
+  border-radius: 22px;
+  padding: 18px;
+  font-size: 14px;
+}
+.lanPrefs {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+}
+.lanCard .lanPrefs {
+  padding-bottom: 0;
+}
+.lanPrefs small {
+  display: block;
+  line-height: 1.52;
+  opacity: 0.78;
+}
+.lanPrefs select {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: #8c9db02b;
+  padding: 7px;
+  border-radius: 8px;
+}
+.lanPrefs option {
+  color: CanvasText;
+  background: Canvas;
+}
+.lanModes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  background: #8899ab30;
+  padding: 3px;
+  border-radius: 12px;
+}
+.lanPrefs .lanModes button,
+.lanCard button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  font-size: 13px;
+  gap: 4px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+}
+.lanPrefs .lanModes button[aria-pressed="true"] {
+  background: #0675e4;
+  color: #fff;
+  box-shadow: 0 1px 5px #101c3026;
+}

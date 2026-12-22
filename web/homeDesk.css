@@ -1,0 +1,510 @@
+/* The desktop toolbar stays above the grid during editing. */
+.deskHeader {
+  height: clamp(56px, 8svh, 80px);
+  width: min(calc(100% - 48px), max(86%, 920px));
+  max-width: 1392px;
+  grid-template-columns: auto 1fr auto;
+  gap: clamp(16px, 2vw, 34px);
+  text-shadow: 0 1px 6px #07234460;
+}
+.deskHeader .brand img {
+  width: 122px;
+}
+#root:has(> .deskTop) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.shortcutArt,
+.monogram {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(ellipse 80% 52% at 50% 0%, #ffffff27, transparent),
+    radial-gradient(ellipse 90% 54% at 50% 115%, #ffffff29, transparent),
+    linear-gradient(var(--sky), var(--base));
+}
+.monogram {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 1.18em;
+  font-weight: 600;
+  line-height: 1;
+  text-shadow: 0 1px 2px #04113b35;
+}
+.kid .monogram {
+  font-size: 0.68em;
+}
+.raisedArt,
+.iconSample:not([data-icon-glass]) .appIcon:not(.asOriginal) > img,
+.homeDesk
+  .desktopBody:not([data-icon-glass])
+  .tile
+  .shortcut:not(.kid)
+  > .appIcon:not(.asOriginal)
+  > img {
+  filter: drop-shadow(0 1.1px 1.3px #051c532e);
+}
+.kid .raisedArt {
+  filter: none;
+}
+.deviceNav button:focus-visible::after,
+.deskTop .actions button:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 10px);
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: white;
+  background: #101e34df;
+  border: 1px solid #fff3;
+  pointer-events: none;
+  box-shadow: 0 3px 12px #07172d24;
+}
+
+.homeDesk {
+  margin-top: clamp(40px, 8svh, 134px);
+  margin-bottom: auto;
+  padding-bottom: 28px;
+}
+.homeDesk.editing {
+  margin-top: 8px;
+  padding-bottom: 110px;
+}
+.homeDesk .homeTop {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: clamp(17px, 3.1svh, 36px);
+  margin-bottom: clamp(28px, 5.5svh, 66px);
+}
+.homeDesk .finder {
+  width: min(78%, clamp(540px, 43vw, 700px));
+  max-width: none;
+  height: clamp(46px, 5.7svh, 58px);
+  justify-self: center;
+}
+.homeDesk .search kbd {
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  background: #ffffff1a;
+  border: 1px solid #fff2;
+  color: #ffffffed;
+}
+.homeDesk .search select {
+  appearance: none;
+  padding: 1px 20px 1px 15px;
+  font-weight: 500;
+  font-size: 14px;
+}
+.engineChevron {
+  display: none;
+}
+.homeDesk .engineChevron {
+  display: block;
+  pointer-events: none;
+  margin-left: -30px;
+}
+.homeDesk .search input {
+  font-size: 15px;
+}
+/* Keep edits and caret paints local to the field above the live glass. */
+.homeDesk:not(.phoneDesk) .search input:focus {
+  will-change: transform;
+}
+.homeDesk .search input::placeholder {
+  color: #f8fcffd4;
+}
+.homeDesk .search > svg:first-child {
+  opacity: 0.95;
+}
+.homeDesk .search select:focus-visible {
+  outline: 2px solid #fff;
+}
+/* The layout calculation shares this inset with the drag grid. */
+.homeDesk .desktopBody {
+  grid-template-columns: 0 minmax(0, 1fr);
+  margin-inline: calc(var(--inset) / 2);
+}
+.homeDesk .bloc .shortcut {
+  gap: 6px;
+  line-height: 1.25;
+  font-weight: 500;
+  font-size: clamp(12px, 0.97cqw, 15px);
+  text-shadow:
+    0 1px 4px #091c37a6,
+    0 0 10px #0a234055;
+}
+.homeDesk .bloc.tile :is(.appIcon, .folder),
+.iconSample .appIcon {
+  border-radius: 26%;
+}
+@supports (corner-shape: squircle) {
+  .homeDesk .bloc.tile :is(.appIcon, .folder),
+  .homeDesk .bloc.tile .appIcon::after,
+  .iconSample .appIcon,
+  .iconSample .appIcon::after {
+    border-radius: 50%;
+    corner-shape: squircle;
+  }
+}
+.iconSample:not([data-icon-glass]) .appIcon::after,
+.homeDesk
+  .desktopBody:not([data-icon-glass])
+  .tile
+  .shortcut:not(.kid)
+  > .appIcon::after {
+  /* Light catches the top, without a uniform outline on dark wallpapers. */
+  background: radial-gradient(
+    ellipse 62% 20% at 43% 0%,
+    #ffffff26,
+    transparent
+  );
+  box-shadow: inset 0 -2px 4px #11275215;
+}
+.iconSample:not([data-icon-glass]) .appIcon,
+.homeDesk
+  .desktopBody:not([data-icon-glass])
+  .tile
+  .shortcut:not(.kid)
+  > :is(.appIcon, .folder) {
+  box-shadow:
+    inset 0 1px 1px #ffffff75,
+    inset 0 -1px 2px #30507a1c;
+}
+.iconSample:not([data-icon-glass]) .appIcon,
+.homeDesk .desktopBody:not([data-icon-glass]) .tile .appIcon {
+  background: linear-gradient(white 18%, #fafbff 54%, #e7ecf5);
+}
+.homeDesk .desktopBody:not([data-icon-glass]) .tile .folder {
+  background: linear-gradient(#fbfdff66, #e2edff38);
+  backdrop-filter: blur(15px) saturate(160%);
+  border: none;
+}
+.homeDesk .desktopBody:not([data-icon-glass]) .tile .kid .appIcon::after {
+  display: none;
+}
+.homeDesk .bloc .widget.glass {
+  border-radius: clamp(19px, 2vw, 30px);
+}
+/* Keep the selected day distinct without colouring the whole month. */
+.homeDesk .monthHead b,
+.homeDesk .calendar .today {
+  color: #fff;
+}
+.homeDesk .dates .chosenDate::before {
+  background: #e95150;
+}
+.homeDesk .taskCard .noTasks {
+  font-size: 12px;
+  color: #fffffff0;
+}
+.homeDesk .noTasks svg {
+  width: clamp(22px, 18cqh, 36px);
+  height: auto;
+  background: linear-gradient(135deg, #a2ffed, #5addba);
+  color: #13564e;
+  border-radius: 50%;
+  padding: 5px;
+  box-shadow:
+    0 4px 16px #06192f22,
+    inset 0 1px 2px #fff9;
+  stroke-width: 3;
+}
+.homeDesk .taskCard form input::placeholder {
+  color: #ffffffcf;
+}
+.homeDesk .newsTabs {
+  margin-inline: calc(var(--px) * -0.45);
+  padding: 3px;
+  margin-top: min(4cqh, 11px);
+  border: 0;
+  border-radius: 15px;
+  background: #07173338;
+}
+.homeDesk .newsTabs button {
+  flex: 1;
+  border-radius: 12px;
+  color: #ffffffd4;
+  padding: clamp(5px, 2.2cqh, 10px) 0;
+}
+.homeDesk .newsTabs button.active {
+  background: #ffffff36;
+  box-shadow:
+    0 1px 3px #0a1d3f18,
+    inset 0 1px #ffffff33;
+  color: white;
+}
+.homeDesk .newsTabs button.active::after {
+  display: none;
+}
+.homeDesk .headlines .feedEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  gap: clamp(8px, 5cqh, 18px);
+  color: #e9f4ffcc;
+  font-size: 12px;
+}
+.feedEmpty span {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: clamp(30px, 17cqh, 64px);
+  aspect-ratio: 1;
+  transform: rotate(-8deg);
+}
+.feedEmpty span::before,
+.feedEmpty svg {
+  border-radius: 26%;
+  background: linear-gradient(145deg, #f8fafee8, #c2ddffba);
+  box-shadow:
+    0 5px 9px #01163721,
+    inset 0 1px 1px #fff8;
+}
+.feedEmpty span::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(12%) rotate(20deg);
+  background: linear-gradient(130deg, #e5ecff9c, #8ca9ffe3);
+}
+.feedEmpty svg {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 20%;
+  color: #4163a3;
+  stroke-width: 1.7;
+}
+@container (height < 190px) {
+  .homeDesk .feedEmpty span {
+    display: none;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .homeDesk .tile .appIcon {
+    transition: transform 160ms ease-out;
+  }
+  .homeDesk .tile :is(a, button).shortcut:hover .appIcon {
+    animation: none;
+    transform: translateY(-2px) scale(1.045);
+  }
+  .homeDesk .tile :is(a, button).shortcut:active .appIcon {
+    transform: scale(0.96);
+  }
+}
+
+/* The zero-width first track anchors the card to the grid. Both the
+   category glyphs and the shortcut hit boxes stay put during expansion. */
+.categoryDock {
+  --gutter: clamp(10px, 1cqw, 16px);
+  --icon-col: 40px;
+  --rail: calc(var(--icon-col) + 14px);
+  --expanded: min(
+    148px,
+    calc((100vw - 100cqw + var(--inset)) / 2 - var(--gutter) - 15px)
+  );
+  position: sticky;
+  top: 16px;
+  justify-self: end;
+  margin-right: var(--gutter);
+  z-index: 5;
+}
+.categoryDock[data-open] {
+  --rail: var(--expanded);
+}
+.categoryDock .tabs.glass {
+  position: relative;
+  top: auto;
+  max-height: max(152px, 100dvh - 140px);
+  max-width: var(--expanded);
+  border-radius: 22px;
+  padding: 6px;
+  gap: 6px;
+  transition: width 175ms cubic-bezier(0.2, 0.72, 0.25, 1);
+}
+.categoryDock .tabs.glass > div {
+  gap: 4px;
+  overscroll-behavior: contain;
+}
+.categoryDock .tabs.glass > div button {
+  height: var(--icon-col);
+  min-height: var(--icon-col);
+  border-radius: 15px;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  padding: 0;
+  gap: 0;
+  font-size: 13px;
+  color: #f5faff;
+}
+.categoryDock .tabs.glass > div svg {
+  width: calc(var(--icon-col) - 2px);
+  height: 19px;
+  stroke-width: 1.9;
+}
+.categoryDock .tabs.glass > div button.active {
+  background: linear-gradient(#48acff, #0872ef);
+  box-shadow:
+    inset 0 1px 1px #ffffff57,
+    0 3px 8px #0b34833d;
+  border-color: #e9f7ff45;
+}
+.categoryDock .tabs.glass > div button.active svg {
+  fill: #ffffff44;
+}
+.categoryDock
+  .tabs.glass
+  > div
+  button.active
+  svg:is(.lucide-star, .lucide-layout-grid, .lucide-folder, .lucide-cloud) {
+  fill: white;
+}
+.categoryDock .tabs.glass > div button span {
+  flex: 1;
+  text-align: left;
+  padding-left: 10px;
+  white-space: nowrap;
+}
+.categoryDock .categoryHandle {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  height: 33px;
+  width: var(--icon-col);
+  border-radius: 12px;
+  z-index: 5;
+  color: #f2f8ffe6;
+}
+.categoryDock .tabs.glass .categoryActions {
+  display: flex;
+  align-items: center;
+  padding: 6px var(--icon-col) 0 0;
+}
+.categoryDock .tabs.glass .categoryActions button {
+  flex: 1;
+  height: 33px;
+  border-radius: 11px;
+  padding: 0;
+  background: none;
+  border: 0;
+  overflow: hidden;
+}
+.categoryDock .tabs.glass .categoryActions button:nth-child(2) svg {
+  display: block;
+}
+.categoryDock .categoryHandle:hover,
+.categoryDock .tabs.glass .categoryActions button:hover {
+  background: #ffffff26;
+}
+.categoryDock .categoryActions span {
+  display: none;
+}
+.categoryDock:not([data-open]) .tabs > div span,
+.categoryDock:not([data-open]) .categoryActions button {
+  visibility: hidden;
+}
+.categoryDock :focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+@container (max-width: 970px) {
+  .categoryDock {
+    --icon-col: 34px;
+  }
+  .categoryDock .tabs.glass > div button {
+    font-size: 12px;
+    line-height: 1.15;
+    border-radius: 12px;
+  }
+  .categoryDock .tabs.glass > div button span {
+    padding-left: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  /* Keep the toggle and the primary action in the right column,
+     even when the available width only fits two buttons per row. */
+  .categoryDock .tabs.glass .categoryActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--icon-col);
+    grid-template-rows: 33px 33px;
+    padding-right: 0;
+  }
+  .categoryDock .tabs.glass .categoryActions button:first-child,
+  .layoutDraft .categoryDock .categoryActions button:nth-child(2) {
+    grid-area: 1 / 2;
+    visibility: visible;
+  }
+}
+@media (max-height: 740px) {
+  .homeDesk:not(.editing) {
+    margin-top: 4svh;
+  }
+  .homeDesk .homeTop {
+    gap: 12px;
+    margin-bottom: 23px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .categoryDock[data-open] .tabs > div span,
+  .categoryDock[data-open] .categoryActions button {
+    animation: showCategoryLabels 100ms 65ms ease-out backwards;
+  }
+}
+@keyframes showCategoryLabels {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .categoryDock .tabs.glass,
+  .homeDesk .finder .search {
+    transition: none;
+  }
+}
+
+/* Idle leaves the clock, weather and search live. No layout changes and no
+   hit targets on invisible links. Manual wallpaper preview remains separate. */
+body:not([data-desk-idle]):not(:has(> .wallPreview[open]))
+  #root
+  > :is(.deskHeader, .homeDesk ~ .dailyQuote),
+.homeDesk :is(.desktopBody, .when, .finder) {
+  transition: opacity 140ms ease-out;
+}
+body[data-desk-idle] #root > :is(.deskHeader, .dailyQuote),
+body[data-desk-idle] .homeDesk :is(.desktopBody, .when, .finder) {
+  transition: opacity 420ms ease-in-out;
+}
+body[data-desk-idle] #root > :is(.deskHeader, .dailyQuote),
+body[data-desk-idle] .homeDesk .desktopBody {
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-desk-idle] .homeDesk .when {
+  opacity: 0.52;
+}
+body[data-desk-idle] .homeDesk .finder {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root > .deskHeader,
+  .homeDesk :is(.desktopBody, .when, .finder),
+  .homeDesk ~ .dailyQuote {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,262 @@
+import { weatherReceivedAt } from "./weatherStore.js";
+import { weatherProfile } from "./weatherProfile.js";
+import { landscapeLens } from "./skyProjection.js";
+import {
+  civilDay,
+  climate,
+  smokeClimate,
+  temperatureHistory,
+} from "./landscape/climate.js";
+import {
+  canvasLight,
+  climateTrack,
+  sceneObservation,
+} from "./landscape/conditions.js";
+import { galacticCentre } from "./landscape/galactic.js";
+import { directLight } from "./landscape/plan.js";
+
+// This contract evolves separately from the app and the scene-map format.
+// Bearings are clockwise from true north. Wind directions denote the source,
+// while the rendered east/north vectors describe motion towards the target.
+export const ENVIRONMENT_VERSION = 1;
+export const observationUnits = Object.freeze({
+  temperature_2m: "°C",
+  interval: "s",
+  rain: "mm",
+  showers: "mm",
+  precipitation: "mm",
+  snowfall: "cm",
+  snow_depth: "m",
+  cloud_cover: "%",
+  cloud_cover_low: "%",
+  cloud_cover_mid: "%",
+  cloud_cover_high: "%",
+  visibility: "m",
+  relative_humidity_2m: "%",
+  elevation: "m",
+  surface_pressure: "hPa",
+  direct_radiation_instant: "W/m²",
+  diffuse_radiation_instant: "W/m²",
+  wind_gusts_10m: "km/h",
+  wind_speed_10m: "km/h",
+  wind_direction_10m: "°",
+  wind_speed_850hPa: "km/h",
+  wind_direction_850hPa: "°",
+  wind_speed_600hPa: "km/h",
+  wind_direction_600hPa: "°",
+  wind_speed_300hPa: "km/h",
+  wind_direction_300hPa: "°",
+});
+
+// Replay completed local days once. A corrected day replaces the original.
+// Old preview fixtures have ordered, undated days and must keep all of them.
+function completedDays(live) {
+  if (!Array.isArray(live?.history)) return [];
+  const today = typeof live.time === "string" ? live.time.slice(0, 10) : null;
+  const seen = new Set();
+  const days = [];
+  for (let i = live.history.length - 1; i >= 0 && days.length < 14; i--) {
+    const day = live.history[i];
+    if (!Number.isFinite(day?.mean)) continue;
+    if (day.date) {
+      if (seen.has(day.date) || (today && day.date >= today)) continue;
+      seen.add(day.date);
+    }
+    days.push(day);
+  }
+  return days.reverse();
+}
+
+function observation(live, config, preview) {
+  const ambient = !live || live.ambient;
+  let source = "met-norway";
+  if (preview) source = "preview";
+  else if (ambient) source = "ambient";
+  else if (live.source === "studio") source = "studio";
+  const history = completedDays(live);
+  const readings = {};
+  for (const field of Object.keys(observationUnits)) {
+    const value = ambient ? null : live[field];
+    readings[field] = Number.isFinite(value) ? value : null;
+  }
+  return {
+    version: ENVIRONMENT_VERSION,
+    source,
+    stale: !!live?.stale,
+    city: config.city ?? null,
+    lat: config.lat ?? 30.67,
+    lon: config.lon ?? 104.06,
+    zone: preview ? "Asia/Shanghai" : (live?.timezone ?? null),
+    observedLocal: live?.time ?? null,
+    receivedAtMs: preview ? null : weatherReceivedAt(live),
+    readings,
+    units: observationUnits,
+    history,
+    snowDepthEstimated: readings.snow_depth == null || readings.snow_depth < 0,
+    // Ice, thaw and wetness are model results even with a full history.
+    historyMissing: history.length === 0,
+  };
+}
+
+// Reuse the input identity across unrelated effects (blur, focus, resize).
+function observationSelector() {
+  let previous, input;
+  return (live, config, preview) => {
+    const lat = config.lat ?? 30.67;
+    const lon = config.lon ?? 104.06;
+    if (
+      previous &&
+      input === live &&
+      previous.lat === lat &&
+      previous.lon === lon &&
+      previous.environment.city === (config.city ?? null) &&
+      (previous.environment.source === "preview") === preview
+    )
+      return previous;
+    const environment = observation(live, config, preview);
+    const values =
+      environment.source === "ambient" ? live : environment.readings;
+    input = live;
+    previous = {
+      live: live && { ...live, ...values, history: environment.history },
+      environment,
+      lat,
+      lon,
+    };
+    return previous;
+  };
+}
+
+// The desktop and its isolated preview share a renderer. Neither a pending
+// city change nor a simulated reading may overwrite the last real selection.
+export function createEnvironment() {
+  const real = observationSelector();
+  const simulated = observationSelector();
+  let previous;
+  function update({ config, live, preview, map, bg, now = Date.now() }) {
+    const hold = live === undefined && previous?.bg === bg && previous?.live;
+    let selected;
+    if (preview) selected = simulated(preview.live, config, true);
+    else if (hold) selected = previous;
+    else {
+      selected = real(sceneObservation(live, map, config, now), config, false);
+      previous = { ...selected, bg };
+    }
+    const options = { ...selected, bg, config, previewNow: preview?.now };
+    const profile = weatherProfile(config, selected.live);
+    const { lat, lon } = selected;
+    let loadingTint = 0;
+    if (map?.native || map?.resources?.version === 2) {
+      if (config.landscape !== false && landscapeLens(map)) {
+        const actual = climate(selected.live, lat, lon, preview?.now ?? now);
+        loadingTint = canvasLight(actual).tint;
+      } else if (profile?.night) loadingTint = 0.56;
+      else if (profile?.rain || profile?.mode === "阴天") loadingTint = 0.2;
+    }
+    return { profile, options, loadingTint };
+  }
+  return { update };
+}
+
+// The missing zone is explicit. The device's civil clock is never a proxy
+// for a remote city. A preview's existing controls run in Beijing time.
+function localClock(zone) {
+  if (!zone) return () => null;
+  let format;
+  try {
+    format = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch {
+    return () => null;
+  }
+  let previousSecond, local;
+  return (ms) => {
+    const second = Math.floor(ms / 1000);
+    if (previousSecond !== second) {
+      local = format.format(ms).replace(" ", "T");
+      previousSecond = second;
+    }
+    return local;
+  };
+}
+
+// Sample once per paint, before deciding whether WebGL, the 2D fallback or
+// just the foreground will draw. Keep the animation clock independent of
+// the wall clock so seeking the sun cannot accelerate rain or wind.
+export function createEnvironmentTrack() {
+  let track, previousMap, previousBg, zone, local, cameraBearing, side;
+  let smokeSource, smokeDate, smokeTemperature;
+  const legacy = observationSelector();
+  return (options, profile, map, now, tick, reduced) => {
+    if (!track || previousMap !== map || previousBg !== options.bg) {
+      previousMap = map;
+      previousBg = options.bg;
+      cameraBearing =
+        landscapeLens(map)?.bearing ?? map?.resources?.camera?.bearing;
+      side =
+        map?.lightFrom === "left" ? -1 : map?.lightFrom === "right" ? 1 : 0;
+      track = climateTrack();
+    }
+    // Direct renderer calls from existing tools use the original options.
+    const location =
+      options.environment?.version === ENVIRONMENT_VERSION
+        ? options
+        : {
+            ...options,
+            ...legacy(options.live, options, options.previewNow != null),
+          };
+    const source = location.environment;
+    if (!local || zone !== source.zone) {
+      zone = source.zone;
+      local = localClock(zone);
+    }
+    const bearing = cameraBearing ?? (options.lat < 0 ? 0 : 180) + side * 21;
+    const timeMs = options.previewNow ?? now;
+    const state = track(
+      location,
+      profile ?? {},
+      bearing,
+      timeMs,
+      tick,
+      reduced,
+    );
+    const c = state.value;
+    const localTime = local(timeMs);
+    if (map?.manifest?.capabilities?.smoke && map.smoke?.points?.length) {
+      // Read the observation before ground's 15°C fallback. Expire even a
+      // held forecast's old completed days when the city date changes.
+      const date = localTime?.slice(0, 10);
+      if (source !== smokeSource || date !== smokeDate) {
+        smokeSource = source;
+        smokeDate = date;
+        smokeTemperature =
+          source.readings.temperature_2m ??
+          temperatureHistory(source, civilDay(date)).meanC;
+      }
+      state.value = {
+        ...c,
+        smoke: smokeClimate(c, smokeTemperature, localTime),
+      };
+    }
+    return {
+      ...state,
+      version: ENVIRONMENT_VERSION,
+      observation: source,
+      profile,
+      timeMs,
+      tick,
+      localTime,
+      phase: c.sun.alt >= 0 ? "day" : c.sun.alt >= -6 ? "twilight" : "night",
+      galactic: galacticCentre(c.latitude, source.lon, timeMs, c.sidereal),
+      lightDir: directLight(c, c.bearing),
+    };
+  };
+}

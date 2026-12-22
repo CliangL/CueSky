@@ -1,0 +1,115 @@
+/* Only the tile receives the tint and blur. A folder has one shared pane
+   so the four small shortcuts don't blur an already blurred background. */
+[data-icon-glass] .tile .shortcut:not(.kid) > :is(.appIcon, .folder),
+.iconSample[data-icon-glass] .appIcon {
+  background: linear-gradient(
+    145deg,
+    rgb(240 249 255 / var(--icon-tint)),
+    rgb(162 185 210 / var(--icon-tint)) 44%,
+    rgb(143 172 207 / var(--icon-tint)) 68%,
+    rgb(235 246 255 / var(--icon-tint))
+  );
+  -webkit-backdrop-filter: blur(var(--icon-frost)) saturate(132%);
+  backdrop-filter: blur(var(--icon-frost)) saturate(132%);
+  border: none;
+  box-shadow:
+    inset 0 1px 1px #ffffff52,
+    inset 0 -1px 2px #30507a1c;
+}
+[data-icon-glass] .tile .kid .appIcon {
+  background: transparent;
+  box-shadow: none;
+}
+[data-icon-glass] .tile .kid .appIcon::after {
+  display: none;
+}
+[data-icon-glass] .tile .appIcon::after,
+.iconSample[data-icon-glass] .appIcon::after {
+  background: radial-gradient(
+    ellipse 85% 70% at 12% -9%,
+    #ffffff36,
+    transparent 74%
+  );
+  box-shadow: none;
+  z-index: -1;
+}
+[data-icon-glass] .tile .appIcon > *,
+.iconSample[data-icon-glass] .appIcon > * {
+  filter: drop-shadow(0 1px 2px #061e3966) drop-shadow(0 0 2px #ffffff99);
+}
+[data-icon-glass] .tile .appIcon > b,
+.iconSample[data-icon-glass] .appIcon > b,
+[data-icon-glass="white"] .tile .appIcon > *,
+.iconSample[data-icon-glass="white"] .appIcon > * {
+  color: white;
+  filter: drop-shadow(0 1px 2px #0c1b3599) drop-shadow(0 0 6px #11264d50);
+}
+[data-icon-glass="white"] .tile .appIcon > .symbol,
+.iconSample[data-icon-glass="white"] .appIcon > .symbol {
+  stroke: currentColor;
+}
+/* Keep internal detail in opaque photos and multicolour logos. A solid
+   white silhouette would turn some custom images into blank squares. */
+[data-icon-glass="white"] .tile .appIcon > img,
+.iconSample[data-icon-glass="white"] .appIcon > img {
+  filter: grayscale(1) contrast(0.38) brightness(1.55)
+    drop-shadow(0 1px 3px #08162dbc);
+}
+.iconSample {
+  --sz: clamp(55px, 16vw, 72px);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 4vw, 24px);
+  min-height: 134px;
+  border-radius: 17px;
+  overflow: hidden;
+}
+.iconWallpaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+.iconChoice {
+  display: flex;
+  border: 1px solid #e5f4ff20;
+  border-radius: 13px;
+  padding: 3px;
+  background: #091d3448;
+}
+.iconChoice button {
+  flex: 1;
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.iconChoice button[aria-pressed="true"] {
+  background: #c4e4ff36;
+  box-shadow:
+    0 1px 4px #00132540,
+    inset 0 1px 0 #ffffff1f;
+}
+.iconSlider {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.iconSlider output {
+  color: #b8e3ff;
+  font-variant-numeric: tabular-nums;
+}
+.iconSlider input {
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  accent-color: #aedcff;
+}
+.iconActions .submit {
+  flex: 1;
+  margin: 0;
+}

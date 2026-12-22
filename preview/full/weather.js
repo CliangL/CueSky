@@ -1,0 +1,105 @@
+// Shared by the edge handler and its local verification. These are model
+// estimates mapped into CueSky's existing weather units.
+const timeZone = "Asia/Shanghai";
+const localTime = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
+
+export function cityGrid(params) {
+  const lat = params.get("lat"),
+    lon = params.get("lon");
+  if (
+    !/^-?\d{1,3}(?:\.\d{1,5})?$/.test(lat) ||
+    !/^-?\d{1,3}(?:\.\d{1,5})?$/.test(lon) ||
+    Math.abs(Number(lat)) > 90 ||
+    Math.abs(Number(lon)) > 180
+  )
+    return null;
+  return [Number(lat).toFixed(2), Number(lon).toFixed(2)].join(",");
+}
+
+function condition(raw) {
+  const symbol = raw.split("_")[0];
+  if (symbol.includes("thunder")) return ["闪电", 95];
+  if (symbol.includes("sleet") || symbol.includes("snow"))
+    return ["下雪", symbol.startsWith("heavy") ? 75 : 73];
+  if (symbol.includes("rain"))
+    return [
+      "下雨",
+      symbol.startsWith("heavy") ? 65 : symbol.startsWith("light") ? 51 : 61,
+    ];
+  if (symbol === "fog") return ["大雾", 45];
+  if (symbol === "cloudy") return ["阴天", 3];
+  if (symbol === "partlycloudy" || symbol === "fair") return ["多云", 2];
+  return symbol === "clearsky" ? ["晴天", 0] : null;
+}
+
+export function modelWeather(payload, now = Date.now()) {
+  const series = payload?.properties?.timeseries;
+  const updated = Date.parse(payload?.properties?.meta?.updated_at);
+  if (
+    !Array.isArray(series) ||
+    !Number.isFinite(updated) ||
+    now - updated > 18 * 3600000 ||
+    updated - now > 3600000
+  )
+    throw Error("天气预报暂未更新");
+  let row;
+  const day = localTime(now).slice(0, 10);
+  const ranges = new Map();
+  for (const item of series) {
+    const ms = Date.parse(item.time),
+      t = item.data?.instant?.details?.air_temperature;
+    if (!Number.isFinite(ms) || !Number.isFinite(t)) continue;
+    if (ms <= now + 15 * 60000 && (!row || ms > Date.parse(row.time)))
+      row = item;
+    const date = localTime(ms).slice(0, 10);
+    if (date < day) continue;
+    const d = ranges.get(date) ?? { date, high: t, low: t };
+    const six = item.data?.next_6_hours?.details;
+    // A six-hour interval can only contribute extrema to its own calendar day.
+    const sameDay = localTime(ms + 6 * 3600000).slice(0, 10) === date;
+    d.high = Math.max(d.high, t, sameDay ? (six?.air_temperature_max ?? t) : t);
+    d.low = Math.min(d.low, t, sameDay ? (six?.air_temperature_min ?? t) : t);
+    ranges.set(date, d);
+  }
+  if (!row || now - Date.parse(row.time) > 2 * 3600000)
+    throw Error("天气预报暂无当前时段");
+  const { instant, next_1_hours: hour, next_6_hours: six } = row.data;
+  const raw = hour?.summary?.symbol_code ?? six?.summary?.symbol_code ?? "";
+  const result = condition(raw);
+  if (!result) throw Error("天气数据暂不可用");
+  const [mode, weather_code] = result;
+  const x = instant.details;
+  const precipitation = hour?.details?.precipitation_amount;
+  const elevation = payload.geometry?.coordinates?.[2];
+  return {
+    source: "met-norway",
+    modelUpdatedAt: new Date(updated).toISOString(),
+    time: localTime(Date.parse(row.time)),
+    timezone: timeZone,
+    interval: 3600,
+    mode,
+    weather_code,
+    ...(raw.endsWith("_day") && { is_day: 1 }),
+    ...(raw.endsWith("_night") && { is_day: 0 }),
+    temperature_2m: x.air_temperature,
+    relative_humidity_2m: x.relative_humidity,
+    ...(Number.isFinite(elevation) && { elevation }),
+    cloud_cover: x.cloud_area_fraction,
+    cloud_cover_low: x.cloud_area_fraction_low,
+    cloud_cover_mid: x.cloud_area_fraction_medium,
+    cloud_cover_high: x.cloud_area_fraction_high,
+    wind_speed_10m: Number.isFinite(x.wind_speed)
+      ? x.wind_speed * 3.6
+      : undefined,
+    wind_direction_10m: x.wind_from_direction,
+    wind_gusts_10m: Number.isFinite(x.wind_speed_of_gust)
+      ? x.wind_speed_of_gust * 3.6
+      : undefined,
+    ...(Number.isFinite(precipitation) && { precipitation }),
+    days: [...ranges.values()].slice(0, 3).map(({ date, high, low }) => ({
+      date,
+      high: Math.round(high),
+      low: Math.round(low),
+    })),
+  };
+}

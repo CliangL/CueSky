@@ -1,0 +1,55 @@
+CueSky · Third-party notices
+
+These notices cover the respective works only. They grant no additional
+permissions for official wallpaper collections, artwork or branding.
+
+Rendering
+Takram / Shota Matsuda, three-atmosphere 0.19.1 and three-clouds 0.7.6
+(MIT). Adapted cloud shaders, lookup data and weather textures.
+https://github.com/takram-design-engineering/three-geospatial
+tsParticles / Matteo Bruni, leaf flutter adapted from the roll and wobble
+updaters (MIT). https://github.com/tsparticles/tsparticles
+Stefan Gustavson and Ian McEwan, PSRDnoise, used for wind and smoke (MIT).
+https://github.com/stegu/psrdnoise
+Three.js contributors, smoke material adapted for local plume motion (MIT).
+https://github.com/mrdoob/three.js
+
+Typography
+Clock outlines adapted from Inter Numeric by Aaron212, based on Inter by
+Rasmus Andersson. SIL Open Font License 1.1. Source revision, adaptations
+and license available at /inter-numeric/OFL.txt
+https://github.com/Aaron-212/InterNumeric
+
+Sky data
+David Nash / Astronexus, HYG 4.1 stellar catalog. Selected stars through
+magnitude 7.1 and rounded coordinates. The catalog and both extracts are
+CC BY-SA 4.0. Extracts available at /catalog/hyg.txt and /catalog/hyg-faint.txt
+https://github.com/astronexus/HYG-Database/tree/main/hyg
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Milky Way background from NASA/Goddard Space Flight Center Scientific
+Visualization Studio, Ernie Wright, Deep Star Maps 2020. Includes Gaia
+DR2 data from ESA/Gaia/DPAC. No endorsement implied.
+https://svs.gsfc.nasa.gov/4851/
+
+Geography and weather
+Chinese city directory adapted from GeoNames. Selected, normalized and
+indexed for local lookup, with pinyin. CC BY 4.0.
+https://www.geonames.org/export/
+https://creativecommons.org/licenses/by/4.0/
+
+Forecast data from MET Norway Locationforecast (CC BY 4.0). CueSky selects
+the current forecast hour and translates weather symbols for the renderer.
+https://api.met.no/weatherapi/locationforecast/2.0/documentation
+https://creativecommons.org/licenses/by/4.0/
+https://api.met.no/doc/TermsOfService
+
+Recent thermal history is derived from NASA POWER hourly 2 m air temperature.
+CueSky averages complete China Standard Time days for its freeze and thaw
+model. Acknowledgement to the NASA Langley Research Center POWER project
+and Atmospheric Science Data Center.
+https://power.larc.nasa.gov/docs/services/api/temporal/hourly/
+https://power.larc.nasa.gov/docs/acknowledgements/
+Manual controls simulate weather.
+
+Browser libraries, build helpers and shaders

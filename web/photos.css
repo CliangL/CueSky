@@ -1,0 +1,318 @@
+.widget.glass.albumEmpty {
+  justify-content: center;
+  align-items: center;
+  gap: 0.65em;
+  font-weight: 550;
+  text-shadow: 0 1px 8px #19365b85;
+  background:
+    radial-gradient(
+      circle at 77% 24%,
+      #fff1c6 0 5cqw,
+      #ffd79855 5.4cqw,
+      transparent 20cqw
+    ),
+    linear-gradient(to bottom, #53689bbe, #efa488c9 65%, #294b82bc);
+}
+.albumEmpty::before,
+.albumEmpty::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(135deg, #374364ab, #223863b8);
+  clip-path: polygon(
+    0 49%,
+    18% 61%,
+    27% 57%,
+    61% 79%,
+    86% 53%,
+    100% 68%,
+    100% 100%,
+    0 100%
+  );
+}
+.albumEmpty::after {
+  background: linear-gradient(135deg, #354973e0, #122846e8);
+  clip-path: polygon(
+    0 71%,
+    35% 86%,
+    56% 76%,
+    62% 77%,
+    100% 55%,
+    100% 100%,
+    0 100%
+  );
+}
+.albumEmpty svg {
+  padding: 0.6em;
+  width: 3em;
+  height: 3em;
+  border-radius: 35%;
+  background: #20344a40;
+  box-shadow: inset 0 1px 1px #fff4;
+}
+.widget.glass.photoAlbum {
+  padding: 0;
+  background: linear-gradient(to bottom, #101f34c4, #11223bab);
+  gap: 2px;
+}
+.widget.glass.album-m {
+  flex-direction: row;
+}
+.albumStage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.albumPhoto,
+.albumFull {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  color: #fff;
+  touch-action: pan-y pinch-zoom;
+}
+.albumPhoto {
+  cursor: zoom-in;
+}
+.photoAlbum button.albumPhoto:not(:disabled):active {
+  transform: none;
+}
+.albumPhoto:focus-visible {
+  outline-offset: -4px;
+}
+.photoAlbum img,
+.albumFull img,
+.albumChoices img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.albumPhoto img,
+.albumFull img {
+  position: absolute;
+  inset: 0;
+}
+.albumPending {
+  opacity: 0;
+}
+.albumArrival {
+  animation: albumAppear 0.45s ease-out both;
+}
+.albumPhoto.fit img,
+.albumFull img {
+  object-fit: contain;
+}
+.albumFailed {
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+@keyframes albumAppear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.albumCaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  position: absolute;
+  inset: auto 0 0;
+  color: white;
+  padding: clamp(30px, 18cqh, 60px) clamp(10px, 5cqw, 18px)
+    clamp(9px, 5cqh, 17px);
+  background: linear-gradient(transparent, #071321a6);
+  font-size: clamp(11px, 4cqw, 14px);
+  line-height: 1.2;
+  text-shadow: 0 2px 8px #06152888;
+}
+.albumCaption b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 1.15em;
+  font-weight: 550;
+}
+.albumCaption span {
+  opacity: 0.88;
+}
+.albumStrip {
+  display: flex;
+  gap: 2px;
+}
+.albumStrip button,
+.albumChoices button {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.albumStrip button:hover,
+.albumChoices button:hover {
+  filter: brightness(1.15);
+}
+.albumStrip button:focus-visible {
+  outline-offset: -3px;
+}
+.album-m .albumStrip {
+  width: 28%;
+  flex-direction: column;
+}
+.album-m .albumStrip:has(> :only-child) {
+  width: 38%;
+}
+.album-l .albumStrip {
+  justify-content: center;
+  height: 21%;
+  gap: 2.2cqw;
+  padding: 2.7cqw 3.4cqw 3.4cqw;
+}
+.album-l .albumStrip button {
+  max-width: 25%;
+}
+.album-l .albumStrip button,
+.albumChoices button {
+  border-radius: clamp(7px, 2.7cqw, 13px);
+}
+.album-l .albumStrip button:not([aria-current="true"]) {
+  opacity: 0.8;
+}
+.albumStrip button[aria-current="true"]::after,
+.albumChoices button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid #fff;
+  box-shadow: inset 0 0 0 1px #14294055;
+  border-radius: inherit;
+}
+.albumPrev,
+.albumNext,
+.albumClose {
+  position: absolute;
+  width: clamp(27px, 10cqw, 36px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #fff;
+  background: #07192f6b;
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1px #fff3;
+  z-index: 1;
+}
+.albumPrev,
+.albumNext {
+  top: 50%;
+  translate: 0 -50%;
+}
+.albumPrev {
+  left: 7px;
+}
+.albumNext {
+  right: 7px;
+}
+.albumClose:hover,
+.albumPrev:hover,
+.albumNext:hover {
+  background: #21364dce;
+}
+@media (hover: hover) {
+  .photoAlbum:not(:hover, :focus-within) :is(.albumPrev, .albumNext) {
+    opacity: 0;
+  }
+}
+.albumViewer[open] {
+  display: grid;
+  justify-items: center;
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  padding: calc(48px + env(safe-area-inset-top)) 2vw
+    calc(18px + env(safe-area-inset-bottom));
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 14px;
+  color: white;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.albumViewer::backdrop {
+  background: #07101bf0;
+}
+.albumViewer button {
+  width: 40px;
+}
+.albumViewer .albumClose {
+  top: calc(6px + env(safe-area-inset-top));
+  right: 12px;
+}
+.albumEditor {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: grid;
+  gap: 10px;
+}
+.albumChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(51px, 1fr));
+  gap: 6px;
+  max-height: 200px;
+  overflow: auto;
+  padding: 4px;
+}
+.albumChoices button {
+  aspect-ratio: 1;
+}
+.albumTools,
+.albumTools button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.albumTools button {
+  padding: 7px;
+  border-radius: 10px;
+  background: #ffffff12;
+}
+.albumTools button:last-child {
+  margin-left: auto;
+  color: #ffb8b0;
+}
+.albumTools span {
+  flex: 1;
+  text-align: center;
+  max-width: 66px;
+  font-variant-numeric: tabular-nums;
+}
+.albumAdd {
+  background: #d4e5ff0b;
+  border: 1px dashed #d4e5ff55;
+  padding: 13px 10px;
+  border-radius: 14px;
+}
+.albumAdd:hover,
+.albumTools button:not(:disabled):hover {
+  background: #ffffff20;
+}
+@media (prefers-reduced-motion: reduce) {
+  .albumArrival {
+    animation-duration: 1ms;
+  }
+}

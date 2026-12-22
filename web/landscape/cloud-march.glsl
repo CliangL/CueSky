@@ -1,0 +1,210 @@
+// Takram's weather and media sampling in a camera-local tangent frame.
+// x points right, y along the lens axis, z up. Each deck has its own
+// integrated wind and independent mass, thermal and erosion phases.
+uniform vec4 cloudLight;
+float optical(vec3 p,float h,vec4 coverage,vec2 weatherUv){
+  if(h<=0. || h>=1.)return 0.;
+  WeatherSample w=sampleWeather(weatherUv,h,1.5,coverage);
+  if(dot(w.density,vec4(1.))<.001)return 0.;
+  return sampleMedia(w,p,weatherUv,0.,.5).extinction;
+}
+vec4 traceDeck(vec2 p,int layer){
+  bool mid=layer==1, ice=layer==2;
+  float amount=ice?cover.w:(mid?cover.z:cover.y);
+  if(amount<=.001)return vec4(0.);
+  vec2 drift=ice?cirrusDrift.xy:(mid?cloudDrift.zw:cloudDrift.xy);
+  float t=air.x*cloudForm.y*(ice?.00084:(mid?.0021:.0031));
+  vec2 slope=columnSlope(p);
+  vec2 center=slope-drift*vec2(3.25,2.25);
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+  vec2 travel=vec2(0.);
+  if(ice){
+    travel=iceTravel();
+    center=iceParcel(slope,travel);
+  }
+#endif
+  float depth=ice?.078:(mid?.31:cloudForm.x);
+  vec2 scale=ice?vec2(.12,.74):vec2(mid?.31:.26);
+  // Per-layer changes to fibre scale, weather field and the section
+  // through the 3D texture. Independent of wind speed and accumulated time.
+  vec2 seed=ice?shapeSeed.zx:mid?shapeSeed.yw:shapeSeed.xz;
+  scale*=1.+vec2(.22,.15)*seed;
+  vec2 weatherScale=ice?vec2(.024,.095):vec2(.061,.052);
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+  if(ice){
+    scale*=vec2(2.5,1.65);
+    weatherScale=vec2(.086,.154);
+  }
+#endif
+  vec2 uv0=center*weatherScale+.29*seed+
+      (mid?vec2(.51,.31):ice?vec2(.69,.2):vec2(.17,.57));
+  float lift=field(uv0*3.7+vec2(.23*t,-.68*t))-.5;
+  float eddy=field(uv0*5.9+vec2(-.72*t,.37*t))-.5;
+  vec3 start=vec3(center*scale+vec2(.062*eddy,.038*lift),.4*float(layer)-t+.41*seed.y);
+  vec3 stepV=vec3(slope*scale*depth,depth*.57);
+  stepV.xy+=vec2(.032*lift,.022*eddy);
+  // Re-form within the moving parcel. Do not scale old travel by wind
+  // or height: that would stretch a long-lived cloud indefinitely.
+  shapeDetailOffset=vec3(.3*t,-.63*t,-2.41*t);
+  vec2 weatherUv=uv0+vec2(.021*lift,.015*eddy)+vec2(.085*t,-.08*t);
+  float feed=amount+.026+.075*lift;
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+  // Broken lower decks need more than one column of the weather map.
+  // Sample continuous 3D lobes in the same parcel as Takram's media.
+  vec2 traverse=vec2(0.);
+  if(ice){
+    // A broader ice supply keeps the six thin samples useful even at
+    // partial coverage. Final opacity still fades to zero with the report.
+    // The upper current curls the lower fibres. Apply a bounded shear
+    // about mid-height, so a long session cannot stretch the ice column.
+    vec3 cap=vec3((center-.36*travel)*vec2(.48,.88),start.z+4.5*t);
+    float fold=textureLod(shapeTexture,cap,0.).r-.8;
+    float erosion=textureLod(shapeDetailTexture,cap.yzx*2.1-2.4*t,0.).r-.71;
+    vec2 shear=vec2(.18*erosion,.29*fold)+.036*vec2(eddy,lift);
+    feed=.36+.88*feed+.74*fold-.26*erosion;
+    stepV.xy=vec2(.033,.052)+shear;
+    start.xy-=.5*shear;
+    traverse=.016*vec2(lift,eddy)+weatherScale*shear/scale;
+  }
+#endif
+#ifdef PORTABLE_CLOUDS
+  if(!ice){
+    float broken=1.-smoothstep(.61,.94,amount);
+    vec3 hull=start*vec3(2.3,2.15,1.)+vec3(.13,.31,.17);
+    float billow=textureLod(shapeTexture,hull,0.).r-.80;
+    float curl=textureLod(shapeTexture,hull.yzx*2.43+.27*billow,0.).r-.80;
+    // A bounded vertical shear inside each moving parcel. Keep the
+    // optical centre with its wind layer, while the top and base deform
+    // in opposite directions. Never multiply elapsed time by live wind.
+    vec2 shear=vec2(eddy,-lift)*.071+vec2(curl,-billow)*.052;
+    stepV.xy+=shear;
+    start.xy-=.5*shear;
+    vec3 fringe=3.7*hull+.15*curl+vec3(.8*t,-.45*t,1.61*t);
+    float fray=textureLod(shapeDetailTexture,fringe,0.).r-.71;
+    float fold=billow+.44*curl+.14*fray;
+    weatherUv+=broken*vec2(.036*fold,.021*(curl-billow));
+    feed+=broken*(.35*fold-.018);
+    traverse=weatherScale*(slope*depth*(.20+.23*broken)+shear/scale);
+    start.xy+=vec2(.062*curl,.075*billow);
+  }
+#endif
+  vec4 coverage=ice?vec4(0,0,.60*feed,0):mid?vec4(0,feed+.09,0,0):vec4(feed,0,0,0);
+  vec3 L=normalize(cloudLight.xyz);
+  vec3 lightStep=L*vec3(scale,.57)*.081;
+  float dz=L.z*.081/depth;
+  vec2 weatherStep=weatherScale*L.xy*.081;
+  float alignment=clamp(dot(normalize(vec3(slope,1.)),L),-.98,.96);
+  float trans=1.,energy=0.,sunlit=0.,massHeight=0.;
+  int count=ice?6:16;
+  float path=(ice?4.:10.)*min(1.56,length(vec3(slope,1.)))/float(count);
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+  vec2 rayOrigin=weatherUv;
+  // Shorter probes through the thin ice sheet. Rotate the light ray
+  // into the same parcel axes as the density and weather samples.
+  if(ice){
+    vec2 offset=iceAxes(L.xy)*.046;
+    dz=L.z*.046/depth;
+    lightStep=vec3(offset*scale,.57*L.z*.046);
+    weatherStep=weatherScale*offset;
+  }
+#endif
+#ifdef PORTABLE_CLOUDS
+  if(!ice)path*=mix(.68,1.,smoothstep(.61,.94,amount));
+#endif
+  for(int i=0;i<16;i++){
+    if(i>=count)break;
+    float h=(float(i)+.5)/float(count);
+    vec3 pos=start+stepV*h;
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+    // View and shadow probes must enter the same volume. Centre on the
+    // former footprint to preserve wind tracking and the camera anchors.
+#ifdef ALPINE_CIRRUS_R9
+    if(ice)
+#endif
+    weatherUv=rayOrigin+traverse*(h-.37);
+#endif
+    float d=optical(pos,h,coverage,weatherUv);
+    if(d<.001)continue;
+    float shade=0.;
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+    if(ice){
+      shade=optical(pos+lightStep,h+dz,coverage,weatherUv+weatherStep)
+        +.64*optical(pos+2.3*lightStep,h+2.3*dz,coverage,weatherUv+2.3*weatherStep);
+    }
+#endif
+    if(!ice){
+      shade=optical(pos+lightStep,h+dz,coverage,weatherUv+weatherStep)
+        +.7*optical(pos+lightStep*2.7,h+dz*2.7,coverage,weatherUv+2.7*weatherStep)
+        +.45*optical(pos+lightStep*5.2,h+dz*5.2,coverage,weatherUv+5.2*weatherStep);
+    }
+    float multi=approximateMultipleScattering(shade*3.4,alignment);
+    float beam=exp(-2.5*shade);
+    float scatter=.32+.28*h+.075*(1.-d)+.22*beam+.29*(1.-exp(-multi*10.));
+    float absorb=1.-exp(-path*d);
+    float w=trans*absorb;
+    energy+=scatter*w;
+    sunlit+=w*beam;
+    massHeight+=w*h;
+    trans*=1.-absorb;
+    if(trans<.006)break;
+  }
+  float alpha=1.-trans;
+  float seal=smoothstep(.64,.94,amount);
+  float opacity=mix(alpha,1.,seal)*smoothstep(.0,.15,amount);
+  vec3 moment=(vec3(energy,sunlit,massHeight)+vec3(.64,.5,.4)*.012)/(alpha+.012);
+  float diffuse=.58+.44*lift+.19*eddy;
+  float light=mix(moment.x,diffuse,seal*(.36+.64*trans));
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+  if(ice){
+    // The red channel carries illumination only. Moon phase gates
+    // directional light at night without changing the star transmission.
+    float glow=.36*(moment.y-.5)+.79*(moment.x-.67);
+    light=sat(.42+.20*moment.z+glow*mix(1.,deckMoon.z,night()));
+  }
+#endif
+#ifdef PORTABLE_CLOUDS
+  if(!ice){
+    // Keep energy in the atlas range. Exposed droplets scatter the beam,
+    // while the far side of dense lobes receives indirect skylight.
+    float lunar=mid?deckMoon.y:deckMoon.x;
+    float powder=1.-.42*exp(-3.*alpha);
+    float ambient=.225+.35*moment.z+.15*(diffuse-.58);
+    float directLight=.62*moment.y+.75*(light-.66);
+    light=mix(light,ambient+lunar*powder*directLight,night());
+  }
+#endif
+  // Coverage seals at 94%. Use the third channel for folds in the ice.
+  // Sample the same wind and evolution as the fibres, independently of light.
+  if(ice && veilDepth>0.){
+    vec3 parcel0=vec3(center*vec2(.115,.21),start.z)+vec3(.09*eddy,.05*lift,.0);
+    float body=textureLod(shapeTexture,parcel0,0.).r;
+    float edge=textureLod(shapeTexture,start+.55*stepV,0.).r;
+    moment.y=sat(.46+2.85*(mix(body,edge,.35)-.80)+.23*alpha);
+  }
+  return vec4(light,opacity,moment.yz);
+}
+// Four cumulative segments, to stop at the depth of the photographed
+// receiver. The valley model controls where water can condense.
+vec4 fogColumn(vec2 p){
+  vec3 ray=vec3(p.x-.5,1.,camera.y-p.y);
+  float sum=0.;
+  vec4 depths;
+  for(int i=0;i<8;i++){
+    float dist=.40+(float(i)+.5)*.075;
+    vec3 q=ray*dist;
+    q.xy-=mix(vec2(air.y,lensWarp.z),cloudDrift.xy,.36*dist);
+    q.z-=air.x*.00053;
+    float f=textureLod(shapeTexture,q*vec3(1.5,1.34,5.6),0.).r;
+    sum+=smoothstep(.62,.96,f);
+    if(i%2==1)depths[i/2]=sum/8.;
+  }
+  return depths;
+}
+void main(){
+  float row=uv.y*3.;
+  if(row<2.5){
+    int layer=int(row);
+    float v=fract(row)*(layer==2?2.:1.);
+    frag=traceDeck(vec2(uv.x,v*max(.15,skyHorizon()+.067)-.036),layer);
+  }else frag=fogColumn(vec2(uv.x,camera.y-.23+(row-2.5)*.46));
+}

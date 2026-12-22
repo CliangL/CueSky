@@ -1,0 +1,303 @@
+// Local installation only. The browser supplies a file or a signed digest,
+// never a server filename, a trust anchor or a destination URL.
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { mkdir, open, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { createNotices } from "./notices.mjs";
+import { prepareLibrary } from "../mount.mjs";
+import {
+  browseChannel,
+  fetchCover,
+  maxPackage,
+  pickChannel,
+  runChannel,
+} from "./channel.mjs";
+
+const localNames = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+function requireRequest(ok, message, status = 400) {
+  if (!ok) throw Object.assign(new Error(message), { publicStatus: status });
+}
+function site(req) {
+  const host = req.headers.host;
+  try {
+    const url = new URL("http:" + "//" + host);
+    if (url.host === host && localNames.has(url.hostname)) return true;
+  } catch {}
+  return false;
+}
+
+function access(req, token, dataDir, mounted) {
+  if (mounted) return "mounted";
+  if (!dataDir) return "readonly";
+  if (token) return "token";
+  // Never grant implicit local privileges to other devices, reverse proxies
+  // or a site that happens to resolve to this computer.
+  return site(req) &&
+    loopback.has(req.socket.remoteAddress) &&
+    loopback.has(req.socket.localAddress) &&
+    !Object.keys(req.headers).some(
+      (h) =>
+        h.startsWith("x-forwarded-") || h === "forwarded" || h === "x-real-ip",
+    )
+    ? "local"
+    : "readonly";
+}
+function authorize(req, mode, token) {
+  const { origin, host, authorization } = req.headers;
+  const sameOrigin =
+    origin === "https:" + "//" + host ||
+    (site(req) && origin === "http:" + "//" + host);
+  requireRequest(
+    sameOrigin &&
+      req.headers["x-cuesky-action"] === "gallery" &&
+      (!req.headers["sec-fetch-site"] ||
+        req.headers["sec-fetch-site"] === "same-origin"),
+    "请从本机主页或同源 HTTPS 入口操作",
+    403,
+  );
+  if (mode === "local") return;
+  requireRequest(mode === "token", "当前服务仅允许浏览已安装壁纸", 403);
+  const expected = Buffer.from("Bearer " + token);
+  const actual = Buffer.from(authorization || "");
+  requireRequest(
+    expected.length === actual.length && timingSafeEqual(expected, actual),
+    "管理码不正确，请重新输入",
+    403,
+  );
+}
+
+async function jsonBody(req) {
+  requireRequest(
+    req.headers["content-type"]?.split(";")[0] === "application/json",
+    "需要 JSON 请求",
+    415,
+  );
+  let text = "";
+  for await (const chunk of req) {
+    requireRequest(text.length + chunk.length <= 1024, "请求过大", 413);
+    text += chunk.toString("utf8");
+  }
+  try {
+    const value = JSON.parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return value;
+  } catch {}
+  requireRequest(false, "请求格式错误");
+}
+
+async function receive(req, dataDir, install) {
+  const size = Number(req.headers["content-length"]);
+  requireRequest(
+    req.headers["content-type"] === "application/octet-stream" &&
+      !req.headers["content-encoding"],
+    "只接受原始 .cuesky 文件",
+    415,
+  );
+  requireRequest(
+    Number.isSafeInteger(size) && size > 0 && size <= maxPackage,
+    "文件为空或超过单套包上限",
+    413,
+  );
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  const file = join(dataDir, ".import-" + randomUUID() + ".cuesky");
+  const handle = await open(file, "wx", 0o600);
+  try {
+    try {
+      let written = 0;
+      for await (const chunk of req) {
+        requireRequest((written += chunk.length) <= size, "上传长度错误");
+        await handle.writeFile(chunk);
+      }
+      requireRequest(written === size && req.complete, "上传未完成");
+    } finally {
+      await handle.close();
+    }
+    return await install(file);
+  } finally {
+    await unlink(file).catch(() => {});
+  }
+}
+
+function result(res, status, json) {
+  res
+    .writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
+    .end(JSON.stringify(json));
+}
+
+export function createManager({
+  dataDir,
+  root,
+  publicKey,
+  feed,
+  managerToken,
+  accountSession,
+  updateHours = 0,
+  builtinFile,
+  library,
+  activate,
+}) {
+  if (managerToken && !/^[!-~]{24,256}$/.test(managerToken))
+    throw Error(
+      "CUESKY_MANAGER_TOKEN 需要 24 到 256 个不含空格的可见 ASCII 字符",
+    );
+  let busy = false;
+  const source = { source: feed, dataDir, publicKey };
+  let covers = new Map();
+  const notices = createNotices({
+    hours: updateHours,
+    browse: async () => {
+      const catalog = await browseChannel(source);
+      if (builtinFile)
+        catalog.files = catalog.files.filter((item) => item.id !== "alpine");
+      covers = new Map(
+        catalog.files
+          .filter((item) => item.cover)
+          .map(({ cover }) => [cover.hash, cover]),
+      );
+      return catalog;
+    },
+    configured: !!(feed && dataDir),
+    current: library,
+  });
+  async function manage(req, res, path) {
+    const mode = accountSession
+      ? library()?.mounted
+        ? "mounted"
+        : accountSession(req)
+          ? "local"
+          : "readonly"
+      : access(req, managerToken, dataDir, library()?.mounted);
+    const status = async (summary) => ({
+      mode,
+      configured: !!feed,
+      notices: notices.status(),
+      installed: library()?.entries || [],
+      rollback: !!(
+        dataDir &&
+        mode !== "mounted" &&
+        (summary ?? (await runChannel(["status"], dataDir))).previous
+      ),
+    });
+    const action = path.slice("/api/gallery/".length);
+    let locked = false,
+      candidate;
+    try {
+      if (
+        path === "/api/gallery" &&
+        req.method === "GET" &&
+        accountSession &&
+        !accountSession(req)
+      )
+        return result(res, 200, {
+          mode: "readonly",
+          installed: library()?.entries || [],
+        });
+      if (path === "/api/gallery" && req.method === "GET")
+        return result(res, 200, await status());
+      requireRequest(
+        ["check", "install", "import", "rollback", "remove", "cover"].includes(
+          action,
+        ),
+        "无此操作",
+        404,
+      );
+      requireRequest(req.method === "POST", "请求方法不支持", 405);
+      authorize(req, mode, managerToken);
+      if (action === "cover") {
+        const { hash } = await jsonBody(req);
+        const cover = covers.get(hash);
+        requireRequest(cover, "请刷新可用壁纸", 404);
+        const data = await fetchCover(feed, cover);
+        return res
+          .writeHead(200, {
+            "Content-Type": "image/webp",
+            "Content-Length": data.length,
+          })
+          .end(data);
+      }
+      requireRequest(!busy, "另一次壁纸操作正在进行，请稍后重试", 409);
+      locked = busy = true;
+      const body = action === "import" ? {} : await jsonBody(req);
+      if (action === "check" || action === "install")
+        requireRequest(feed, "服务尚未配置壁纸源", 409);
+      if (action === "check") return result(res, 200, await notices.check());
+      if (action === "remove") {
+        requireRequest(
+          typeof body.hash === "string" &&
+            /^[a-f0-9]{64}$/.test(body.hash) &&
+            library()?.entries.some(
+              (item) => !item.builtin && item.hash === body.hash,
+            ),
+          "此壁纸不可删除或已更改",
+          409,
+        );
+      }
+      // Reuse the exact checked handles. A failed commit closes them and keeps
+      // the previous generation serving all readers.
+      const verify = async (packs) => {
+        if (!packs.length && !builtinFile) {
+          candidate = null;
+          return null;
+        }
+        candidate = await prepareLibrary(packs, {
+          root,
+          builtinFile,
+          publicKey,
+        });
+        return candidate.catalog;
+      };
+      const run = (...argv) =>
+        runChannel(argv, dataDir, verify, publicKey, !!builtinFile);
+      const summary =
+        action === "import"
+          ? await receive(req, dataDir, (path) => run("install", path))
+          : action === "remove"
+            ? await run("remove", body.hash)
+            : action === "rollback"
+              ? await run("rollback")
+              : await pickChannel({
+                  ...source,
+                  hash: body.hash,
+                  hasBuiltin: !!builtinFile,
+                  validatePacks: verify,
+                });
+      activate(candidate);
+      candidate = null;
+      return result(res, 200, {
+        ...(await status(summary)),
+        received: summary.received ?? 0,
+        reused: summary.reused ?? 0,
+        resumed: summary.resumed ?? 0,
+        ...(action === "remove" && {
+          removedBytes: summary.removedBytes,
+          cleanupPending: summary.cleanupPending,
+        }),
+      });
+    } catch (e) {
+      if (res.destroyed) return;
+      const messages = {
+        remove: "删除失败，请检查壁纸库后重试",
+        cover: "暂时无法载入预览图",
+        check: "无法核验壁纸清单，请检查资源地址、版本与发行签名",
+        rollback: "找不到完整的上一版，请检查本机安装记录",
+        install: "下载或校验失败，请重新检查更新后再试",
+        import: "文件导入失败，请检查 .cuesky 文件是否完整、签名是否受信",
+      };
+      let reason = messages[action] || "壁纸操作失败";
+      if (e.code === "ENOSPC") reason = "安装空间不足，请清理空间后重试";
+      else if (e.code === "EEXIST") reason = "壁纸目录正在更新，请稍后重试";
+      else if (e.message === "默认壁纸已随程序安装") reason = e.message;
+      else if (/替换需更高/.test(e.message))
+        reason = "已安装相同或更新版本，请检查文件";
+      return result(res, e.publicStatus || 422, {
+        error: e.publicStatus ? e.message : reason,
+      });
+    } finally {
+      if (locked) busy = false;
+      if (candidate) await candidate.close().catch(() => {});
+    }
+  }
+  return { manage, start: notices.start, stop: notices.stop };
+}

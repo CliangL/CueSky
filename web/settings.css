@@ -1,0 +1,690 @@
+/* Desktop preferences. The desktop itself keeps its glass palette. */
+html:has(.settingsScrim) {
+  overflow: hidden;
+}
+.scrim.settingsScrim {
+  color-scheme: light dark;
+  --ink: light-dark(#232327, #f2f2f4);
+  --muted: light-dark(#656770, #c0c1c7);
+  --panel: light-dark(#f6f6f8, #272729);
+  --group: light-dark(#fff, #333336);
+  --line-soft: light-dark(#1819261a, #ffffff20);
+  --wash: light-dark(#2426310c, #ffffff10);
+  --blue: light-dark(#0072e5, #369cff);
+  --control-shadow: 0 1px 2px #00000010;
+  --rad: 10px;
+  color: var(--ink);
+  background: #0b16251f;
+  backdrop-filter: none;
+  justify-content: center;
+  padding: 16px;
+}
+.settingsScrim.appearanceScrim {
+  background: transparent;
+}
+.settingsScrim .restoreSettings {
+  align-self: end;
+  margin-bottom: 16px;
+  padding: 10px 17px;
+  border-radius: 22px;
+  color: var(--ink);
+  background: var(--group);
+  box-shadow: 0 4px 30px #0003;
+}
+.panel.settingsWindow {
+  width: min(882px, 100vw - 42px);
+  height: min(660px, 100dvh - 42px);
+  max-height: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: clamp(206px, 25vw, 230px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid light-dark(#ffffff87, #ffffff30);
+  background: transparent;
+  box-shadow:
+    0 0 0 1px #0002,
+    0 20px 70px -5px #07122266,
+    0 5px 12px #08132923;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.42;
+  accent-color: var(--blue);
+}
+.settingsWindow[data-zoom="true"] {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+}
+.settingsWindow[hidden],
+.settingsPage[hidden] {
+  display: none;
+}
+.settingsWindow :is(button, a):hover {
+  color: inherit;
+}
+.settingsWindow button:not(:disabled):hover {
+  background-color: var(--wash);
+}
+.settingsWindow button:disabled {
+  cursor: default;
+}
+.settingsWindow :focus-visible {
+  outline: 3px solid #218aff66;
+  outline-offset: 1px;
+}
+.settingsWindow :is(p, small) {
+  color: var(--muted);
+}
+.settingsWindow :is(.warn, .danger, .cityWarning) {
+  color: light-dark(#c63930, #ff8579);
+}
+.settingsWindow .good {
+  color: light-dark(#148248, #54df91);
+}
+.settingsWindow .row {
+  gap: 10px;
+}
+.settingsWindow a,
+.settingsWindow a:hover {
+  color: var(--blue);
+}
+
+.settingsSide {
+  display: flex;
+  flex-direction: column;
+  background:
+    linear-gradient(135deg, #ffffff13, transparent 50%),
+    light-dark(#f3f5f9d9, #292c33d9);
+  -webkit-backdrop-filter: saturate(150%) blur(32px);
+  backdrop-filter: saturate(150%) blur(32px);
+  border-right: 1px solid var(--line-soft);
+  padding: 0 10px;
+}
+.windowLights {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 10px;
+}
+.windowLights button {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: inset 0 0 0 1px #0002;
+  --light: #ff5f57;
+}
+.windowLights button:nth-child(2) {
+  --light: #febc2e;
+}
+.windowLights button:last-child {
+  --light: #28c840;
+}
+.settingsWindow .windowLights button:hover {
+  background-color: var(--light);
+}
+.windowLights svg {
+  color: #0009;
+  width: 9px;
+  stroke-width: 3;
+  opacity: 0;
+}
+.windowLights:is(:hover, :focus-within) svg {
+  opacity: 1;
+}
+.settingsSearch {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 6px;
+  margin: 0 4px 10px;
+  background: light-dark(#0e183711, #ffffff17);
+  color: var(--muted);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+}
+.settingsWindow .settingsSearch input {
+  flex: 1;
+  width: 0;
+  color: var(--ink);
+  outline: none;
+  padding: 6px 0;
+  font-size: 13px;
+  background: none;
+  border: 0;
+}
+.settingsSearch:focus-within,
+.settingsPage .cityInput:focus-within {
+  box-shadow: 0 0 0 3px #218aff52;
+  border-color: var(--blue);
+}
+.settingsWindow input::placeholder,
+.settingsWindow textarea::placeholder {
+  color: var(--muted);
+}
+.settingsList {
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 12px;
+  scrollbar-width: thin;
+}
+.settingsList p {
+  padding: 10px;
+}
+.settingsIdentity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 8px 17px;
+}
+.settingsIdentity img {
+  width: 42px;
+  height: 42px;
+  padding: 4px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #12334b, #071325);
+  box-shadow: 0 2px 5px #081c3633;
+}
+.settingsIdentity small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.settingSection + .settingSection {
+  margin-top: 16px;
+}
+.settingSection button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 9px;
+  border-radius: 8px;
+  height: 37px;
+  padding: 0 9px;
+  margin-bottom: 1px;
+}
+.settingSection button > svg {
+  margin-left: auto;
+  opacity: 0.56;
+}
+.settingGlyph {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
+  background-image: linear-gradient(#ffffff24, transparent);
+  color: white;
+  box-shadow:
+    inset 0 0 0 1px #00000008,
+    0 1px 1px #1f315111;
+}
+.settingsWindow .settingSection [aria-current="page"],
+.settingsWindow .settingSection [aria-current="page"]:hover {
+  color: white;
+  background: #087df3;
+}
+.settingsDetail {
+  --inset-x: clamp(20px, 2.2vw, 32px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.settingsBar {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  padding: 0 var(--inset-x);
+  gap: 8px;
+}
+.settingsBar button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  margin-left: -6px;
+}
+.settingsBar h2 {
+  font-size: 20px;
+  letter-spacing: -0.4px;
+  outline: none;
+}
+.settingsPage {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px var(--inset-x) 24px;
+  scrollbar-width: thin;
+}
+.settingsPage > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.settingsWindow[data-zoom="true"] .settingsPage {
+  padding-inline: max(30px, (100% - 820px)/2);
+}
+.settingsPage h3 {
+  font-size: 14px;
+  margin: 9px 0 -4px;
+}
+.settingsGroup,
+.settingsPage .widgetList button {
+  background: var(--group);
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  box-shadow: 0 1px 2px #00000004;
+}
+.settingsGroup {
+  overflow: hidden;
+}
+.prefRow,
+.currentWall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 46px;
+  padding: 10px 15px;
+  width: 100%;
+}
+.prefRow {
+  position: relative;
+}
+.prefRow + .prefRow::before {
+  content: "";
+  position: absolute;
+  inset: 0 15px auto;
+  border-top: 1px solid var(--line-soft);
+}
+.prefRow small {
+  display: block;
+  margin-top: 2px;
+}
+button.prefRow span,
+.currentWall small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.currentWall {
+  padding: 14px 15px;
+}
+.currentWall img {
+  width: 26%;
+  max-width: 150px;
+  aspect-ratio: 1.82;
+  object-fit: cover;
+  border-radius: 8px;
+  box-shadow: var(--control-shadow);
+}
+.currentWall div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.currentWall strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+.settingsPage .pill.signOut {
+  align-self: flex-end;
+  margin-top: auto;
+}
+.settingsPage :is(.pill, .primary, select) {
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 7px;
+  font-size: 13px;
+  background: var(--group);
+  border: 1px solid light-dark(#17172326, #ffffff26);
+  box-shadow: var(--control-shadow);
+  font-weight: 500;
+  backdrop-filter: none;
+}
+.settingsWindow .pill:hover:not(:disabled) {
+  background: light-dark(#f4f4f4, #404043);
+}
+.settingsPage .primary,
+.settingsWindow .primary:hover:not(:disabled) {
+  background: linear-gradient(#2991ff, #0674ed);
+  border-color: #006ace52;
+  color: white;
+}
+.settingsWindow .primary:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+.settingsPage .submit {
+  align-self: flex-end;
+  min-width: 100px;
+  padding: 6px 18px;
+}
+.settingsPage .iconActions .submit {
+  align-self: auto;
+}
+.settingsPage :is(.line, summary) {
+  border-color: var(--line-soft);
+}
+.settingsPage .field {
+  grid-template-columns: 108px minmax(0, 1fr);
+}
+.settingsPage input:not([type="checkbox"], [type="range"], [type="search"]),
+.settingsPage textarea,
+.settingsPage .cityInput {
+  border-radius: 8px;
+  padding: 8px 11px;
+  border: 1px solid light-dark(#17172327, #ffffff2b);
+  background: var(--group);
+  color: var(--ink);
+}
+.settingsPage input[type="range"] {
+  accent-color: var(--blue);
+}
+.settingsPage option {
+  background: var(--group);
+  color: var(--ink);
+}
+.settingsPage input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  border-radius: 20px;
+  width: 36px;
+  height: 21px;
+  margin: 0;
+  border: none;
+  background: light-dark(#cbcbd0, #606065);
+}
+.settingsPage input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  width: 17px;
+  height: 17px;
+  top: 2px;
+  left: 2px;
+  background: white;
+  box-shadow: 0 1px 3px #0003;
+  border-radius: 50%;
+}
+.settingsPage input[type="checkbox"]:checked {
+  background: #0980ff;
+}
+.settingsPage input[type="checkbox"]:checked::before {
+  transform: translateX(15px);
+}
+.settingsPage .libraryTools {
+  gap: 10px;
+}
+.settingsPage .libraryTools button {
+  flex: 0 1 auto;
+  padding: 5px 14px;
+}
+
+.settingsPage .libraryCategory .renameCategory {
+  right: 3px;
+  top: 3px;
+  color: var(--muted);
+}
+.settingsPage :is(.autoCategory, .libraryCategory summary) {
+  min-height: 44px;
+  padding-block: 12px;
+}
+.settingsPage .libraryCategory details:not([open]) summary {
+  border-bottom: none;
+}
+
+.settingsPage .menu {
+  font-size: 14px;
+}
+.settingsPage .linkLabel {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settingsPage .categoryEditor label {
+  background: none;
+  border: none;
+  color: var(--blue);
+  padding: 0;
+}
+.settingsPage .categoryEditor label input {
+  margin-left: 10px;
+}
+.settingsPage .categoryEditor p {
+  color: var(--muted);
+}
+.settingsPage .iconChoice {
+  background: var(--wash);
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+}
+.settingsPage .iconChoice button {
+  border-radius: 6px;
+  padding: 5px 15px;
+}
+.settingsPage .iconChoice button[aria-pressed="true"] {
+  background: var(--group);
+  box-shadow: 0 1px 4px #0002;
+}
+.settingsPage
+  :is(
+    .iconSlider output,
+    .iconOptions button > svg:last-child,
+    .skyStatus svg
+  ) {
+  color: var(--blue);
+}
+.settingsPage :is(.sizeChoices, .iconOptions) button {
+  background: var(--group);
+  color: var(--ink);
+  border-color: var(--line-soft);
+}
+.settingsPage :is(.sizeChoices, .iconOptions) [aria-pressed="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.settingsPage .sizeChoices i {
+  border-color: var(--blue);
+  background: #007aff16;
+}
+.settingsPage .sizeChoices [aria-pressed="true"] i {
+  background: var(--blue);
+}
+.settingsPage .sizeChoices small,
+.settingsPage .widgetList button > svg {
+  color: var(--muted);
+}
+.settingsPage .widgetList button {
+  font-size: 14px;
+  white-space: normal;
+}
+.settingsPage .preview {
+  height: 155px;
+  color: white;
+}
+.settingsPage .cityInput {
+  padding: 0 6px 0 10px;
+}
+.settingsPage .cityInput input:not([type="checkbox"], [type="range"]) {
+  border: none;
+  padding: 0;
+  outline: none;
+}
+.settingsPage
+  :is(
+    .cityRegion,
+    .conditions,
+    .skyStatus,
+    .nightSkyInfo,
+    .nightSkyInfo p,
+    .nightSkyInfo dt,
+    .nightSkyInfo summary::marker
+  ) {
+  color: var(--muted);
+}
+.settingsPage :is(.nightSkyInfo summary, .nightSkyInfo dd) {
+  color: var(--ink);
+}
+.settingsPage input[type="color"] {
+  max-width: 60px;
+  justify-self: end;
+}
+
+/* Groups use one surface with a separator between rows. */
+.settingFields {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.settingFields > .line {
+  padding: 2px 0 12px;
+}
+.settingFields .field {
+  min-height: 24px;
+}
+.settingsDetail {
+  position: relative;
+}
+.settingsWindow[data-page="look"] .settingsPage > button.submit {
+  position: absolute;
+  top: 15px;
+  right: var(--inset-x);
+  bottom: auto;
+  margin: 0;
+}
+.settingsWindow[data-page="library"] .settingFields {
+  gap: 0;
+  padding: 0 14px;
+}
+.settingsPage .libraryTools .settingsSearch {
+  margin: 0;
+  flex: 1 1 160px;
+  min-width: 0;
+  border-color: var(--line-soft);
+  background: var(--group);
+}
+.settingsPage .settingsSearch input {
+  padding: 7px 0;
+}
+.settingsPage .libraryCategory + .libraryCategory {
+  border-top: 1px solid var(--line-soft);
+}
+.settingsPage .autoCategory {
+  border: none;
+}
+.settingsPage .libraryCategory .renameCategory {
+  right: -8px;
+}
+.settingsPage .autoCategory > svg,
+.categoryLabel > svg {
+  color: var(--blue);
+}
+.settingsPage .autoCategory:first-child > svg {
+  color: #ef9e07;
+  fill: #ffbb23;
+}
+.settingsPage .libraryCategory small {
+  background: none;
+  font-size: 13px;
+  padding: 0;
+}
+.settingsPage .autoCategory small {
+  margin-left: auto;
+}
+.settingsPage .libraryCategory summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settingsPage .libraryCategory summary::-webkit-details-marker {
+  display: none;
+}
+.settingsPage .libraryCategory summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 1px;
+  color: var(--muted);
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.settingsPage [open] summary::before {
+  transform: rotate(135deg);
+}
+.categoryLabel {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.categoryLabel small {
+  margin-left: auto;
+}
+.settingsPage .categoryOrder {
+  padding: 4px 0;
+  gap: 4px;
+  color: var(--blue);
+}
+.settingsPage .menu {
+  padding: 7px 8px;
+  text-align: left;
+}
+.settingsPage .menu .linkLabel small {
+  display: block;
+  font-size: 12px;
+}
+.settingsPage .menu > svg {
+  color: var(--muted);
+}
+.settingsPage .importLinks {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.settingsPage .albumAdd {
+  border-color: var(--line-soft);
+  background: var(--group);
+}
+.settingsPage .albumTools button:last-child {
+  color: light-dark(#c63930, #ff8579);
+}
+.settingsPage .categoryEditor p.warn {
+  color: light-dark(#c63930, #ff8579);
+}
+.settingsPage .cityWarning button {
+  color: var(--blue);
+}
+
+/* The city list uses a body portal so it can extend past the scrolling pane. */
+body:has(.settingsWindow) > .cityPopup {
+  color-scheme: light dark;
+  background: light-dark(#fffffff7, #35353af7);
+  border: 1px solid light-dark(#0002, #fff2);
+  color: light-dark(#242427, #f2f2f3);
+  border-radius: 12px;
+}
+body:has(.settingsWindow)
+  > .cityPopup
+  :is(.cityHeading, .cityHeading span, .cityOption small, .cityStatus) {
+  color: light-dark(#68686f, #c6c7ce);
+}
+body:has(.settingsWindow) > .cityPopup .cityOption {
+  color: inherit;
+  font-size: 14px;
+  border-radius: 7px;
+}
+body:has(.settingsWindow) > .cityPopup .cityOption svg {
+  color: light-dark(#0072e5, #369cff);
+}
+body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
+  background: #167aff20;
+}

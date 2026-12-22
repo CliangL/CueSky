@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512" role="img" aria-label="CueSky">
+  <defs>
+    <linearGradient id="sun" gradientUnits="userSpaceOnUse" x1="45" y1="10" x2="54" y2="40">
+      <stop offset="0" stop-color="#fff6b4"/>
+      <stop offset="0.5" stop-color="#ffcc68"/>
+      <stop offset="1" stop-color="#ff8150"/>
+    </linearGradient>
+    <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="18" y1="22" x2="43" y2="77">
+      <stop offset="0" stop-color="#cdffff"/>
+      <stop offset="0.25" stop-color="#52edf6"/>
+      <stop offset="0.5" stop-color="#13b2fb"/>
+      <stop offset="0.75" stop-color="#2371ee"/>
+      <stop offset="1" stop-color="#2a25b9"/>
+    </linearGradient>
+    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="95" y1="13" x2="41" y2="88">
+      <stop offset="0" stop-color="#defeff"/>
+      <stop offset=".32" stop-color="#60fff0"/>
+      <stop offset=".53" stop-color="#21d3fc"/>
+      <stop offset=".8" stop-color="#3385ff"/>
+      <stop offset="1" stop-color="#9c7eff"/>
+    </linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="35" y1="73" x2="98" y2="11">
+      <stop offset="0" stop-color="#a497ff" stop-opacity="0"/>
+      <stop offset=".52" stop-color="#e5ffff" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="53" y1="62" x2="71" y2="98">
+      <stop offset="0" stop-color="#899dff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#a589ff"/>
+    </linearGradient>
+  </defs>
+  <circle fill="url(#sun)" cx="56.25" cy="22.8" r="13.1"/>
+  <path fill="url(#left)" d="M2 33C17 34 20 21 29 21C42 21 42 53 61 52L48 78C43 79 37.5 76.42 34 69C26 51.4 18 42 2 33Z"/>
+  <path fill="url(#wing)" d="M34 69C54 90 57 23 98 29C72 39 71 86 46 81Q39 79.6 34 69Z"/>
+  <path fill="url(#tail)" d="M34 69C54 90 57 23 98 29C68 27 54 93 34 69Z"/>
+  <path fill="url(#edge)" d="M34 69C54 90 57 23 98 29C58 24 55 92 34 69Z"/>
+  <path fill="#ffffff" d="M2 33C17 34 20 21 29 21C42 21 42 53 61 52C42 54 41.5 22 29 22C20 22 17 35 2 33Z" opacity="0.55"/>
+</svg>

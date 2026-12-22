@@ -1,0 +1,64 @@
+.publicDesktopHint {
+  position: fixed;
+  z-index: 3;
+  inset: auto auto 0.55rem 1rem;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  color: #fff;
+  background: rgba(12, 26, 41, 0.66);
+  border-radius: 0.6rem;
+  font-size: 0.75rem;
+}
+.publicDesktopHint a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+body:has(.wallPreview[open]) .publicDesktopHint,
+body[data-desk-idle] .publicDesktopHint {
+  visibility: hidden;
+}
+
+.publicDesktopHint span {
+  display: block;
+}
+.publicDesktopHint span:first-child {
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+.publicDesktopHint:has(.firstWallpaper) {
+  padding: 0.72rem 0.9rem;
+  border-radius: 1.15rem;
+  background: linear-gradient(125deg, rgb(23 52 71 / 83%), rgb(18 42 56 / 75%));
+  box-shadow: 0 5px 26px rgb(0 15 30 / 13%), inset 0 1px rgb(255 255 255 / 18%);
+  backdrop-filter: blur(18px);
+}
+.publicDesktopHint .firstWallpaper {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.7rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.25rem 0;
+  margin-bottom: 0.45rem;
+  color: white;
+  font-size: 0.95rem;
+  font-weight: 600;
+  background: transparent;
+}
+.firstWallpaper svg {
+  box-sizing: content-box;
+  padding: 0.55rem;
+  background: rgb(162 220 244 / 17%);
+  border-radius: 0.75rem;
+}
+.firstWallpaper:hover svg { background: rgb(162 220 244 / 36%); }
+.firstWallpaper small {
+  display: block;
+  margin-top: 0.1rem;
+  color: #bdeafa;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.publicDesktopHint .firstWallpaper + span { opacity: 0.82; }

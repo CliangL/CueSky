@@ -1,0 +1,159 @@
+.tabs.glass .categoryActions {
+  --pen: clamp(31px, 2.55cqw, 40px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--pen);
+  align-items: center;
+  flex: none;
+  padding-top: 5px;
+  border-top: 1px solid #ffffff24;
+}
+
+.tabs.glass .categoryActions button {
+  height: clamp(36px, 2.65cqw, 44px);
+  border-radius: 12px;
+  padding: 0;
+  justify-content: center;
+  gap: 5px;
+  font-size: clamp(12px, 0.91cqw, 14px);
+  color: #deeeff;
+}
+
+.tabs.glass .categoryActions button:first-child {
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+.tabs.glass .categoryActions button:last-child {
+  color: #c7e3ff;
+  background-color: #d0e7ff0e;
+  border-color: #e9f6ff1f;
+  height: var(--pen);
+}
+
+.tabs.glass .categoryActions button:last-child:hover {
+  background-color: #d0e7ff26;
+}
+
+.categoryActions button:last-child span {
+  display: none;
+}
+
+.tabs.glass > div button {
+  min-height: min(40px, 6.5dvh);
+}
+
+@container (min-width:650px) and (max-width:900px) {
+  .tabs.glass .categoryActions button:nth-child(2) svg {
+    display: none;
+  }
+}
+
+@container (max-width:649px) {
+  .tabs.glass .categoryActions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding-top: 3px;
+  }
+  .tabs.glass .categoryActions button:nth-child(n) {
+    height: 44px;
+    gap: 2px;
+    background: none;
+    border: 0;
+  }
+  .categoryActions button:last-child span {
+    display: inline;
+  }
+}
+
+@media (max-height: 520px) {
+  .tabs.glass .categoryActions button:nth-child(n) {
+    height: 34px;
+  }
+}
+
+.panel:has(.categoryEditor) {
+  width: min(390px, 92vw);
+  background: linear-gradient(144deg, #425c77c9, #0b1d37e8);
+  border-color: #e1f2ff3d;
+}
+.categoryEditor label {
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  color: #bcdfff;
+  background: #071a313d;
+  border: 1px solid #cce9ff36;
+  border-radius: 14px;
+}
+.categoryEditor label:focus-within {
+  border-color: #b0dcffb0;
+  box-shadow: 0 0 0 3px #99cdff18;
+}
+.categoryEditor label:has([aria-invalid="true"]) {
+  border-color: #ffb3a6cb;
+}
+.categoryEditor label input {
+  flex: 1;
+  outline: none;
+  color: white;
+  background: none;
+  border: none;
+  font-size: 16px;
+  padding: 13px 12px;
+}
+.categoryEditor p {
+  margin: 10px 2px 20px;
+  font-size: 13px;
+}
+.categoryEditor .row {
+  justify-content: end;
+  gap: 8px;
+}
+.categoryEditor .row button {
+  min-width: 78px;
+}
+.libraryTools {
+  flex-wrap: wrap;
+}
+.libraryTools button {
+  flex: 1;
+  padding-inline: 8px;
+}
+.libraryCategory {
+  position: relative;
+}
+.libraryCategory summary,
+.autoCategory {
+  min-height: 40px;
+  padding: 10px 44px 10px 0;
+  overflow-wrap: anywhere;
+}
+.libraryCategory .renameCategory {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: #c9e7ff;
+}
+.autoCategory {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid #fff2;
+}
+.autoCategory small {
+  background: #bedaff1c;
+  border-radius: 12px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.categoryOrder {
+  padding-top: 4px;
+}
+.categoryOrder button {
+  padding: 8px 10px;
+  font-size: 13px;
+  border-radius: 9px;
+}

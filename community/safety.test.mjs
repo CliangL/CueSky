@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test from "node:test";
+import { checkSafety } from "./safety.mjs";
+
+async function withFile(t, path, contents) {
+  const root = await mkdtemp(join(tmpdir(), "kit-scan-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, contents);
+  return root;
+}
+
+test("私有入口、地址和凭证不会进入输出，错误消息也不回显内容", async (t) => {
+  // Construct synthetic negative fixtures at runtime, so the scanner can
+  // distinguish them from actual tokens present in the published source.
+  const samples = [
+    ["https:" + "/" + "/private.invalid/example", /未经审核/],
+    ["https:" + "/" + "/github.com@private.invalid", /未经审核/],
+    [["10", "1", "2", "3"].join("."), /私有网络/],
+    [["", "Users", "test", "source"].join("/"), /部署路径/],
+    ["-----BEGIN " + "OPENSSH PRIVATE KEY-----", /密钥/],
+    ["github_" + "pat_" + "x".repeat(60), /访问凭证/],
+    [
+      "data:image/" + "png;base64," + Buffer.from("unknown").toString("base64"),
+      /未登记的内联/,
+    ],
+  ];
+  for (const [content, expected] of samples) {
+    const root = await withFile(t, "community/server.mjs", content);
+    await assert.rejects(
+      checkSafety(root),
+      (error) =>
+        expected.test(error.message) && !error.message.includes(content),
+    );
+  }
+});
+
+test("仅允许唯一的发行公钥，不能夹带第二段数据", async (t) => {
+  const publicPem = generateKeyPairSync("ed25519").publicKey.export({
+    type: "spki",
+    format: "pem",
+  });
+  const file = "community/publisher.pub";
+  const root = await withFile(t, file, publicPem);
+  // A valid key passes the file gate, then this intentionally partial tree
+  // fails the independent module inventory.
+  await assert.rejects(checkSafety(root), /前端模块/);
+  await writeFile(join(root, file), publicPem.repeat(2));
+  await assert.rejects(checkSafety(root), /发行公钥/);
+  await writeFile(join(root, file), "invalid");
+  await assert.rejects(checkSafety(root), /公钥/);
+});
+
+test("不允许替换样例、额外壁纸、源映射、构建缓存或混入制作工程", async (t) => {
+  for (const file of [
+    "web/sample/lake.png",
+    "web/sample/catalog.json",
+    "dist/catalog.json",
+    "dist/lake.png",
+    "web/landscape/storm-deck.webp",
+  ]) {
+    await assert.rejects(
+      checkSafety(await withFile(t, file, "substitution")),
+      /静态资产/,
+    );
+  }
+  for (const file of [
+    "wallpapers/secret.cuesky",
+    "dist/assets/main.js.map",
+    "community/gallery/key.pem",
+    "project/bundle.json",
+    "dist/.env",
+    "web/%2e%2e.js",
+    "web/extra.js",
+  ]) {
+    await assert.rejects(
+      checkSafety(await withFile(t, file, "unknown")),
+      /未通过|非交付目录|不安全|前端模块/,
+    );
+  }
+});
+
+test("阻断目录链接与硬链接", async (t) => {
+  const root = await withFile(t, "package.json", "{}");
+  await symlink(
+    root,
+    join(root, "dist"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  await assert.rejects(checkSafety(root, { sourceOnly: true }), /符号链接/);
+  await rm(join(root, "dist"), { recursive: true, force: true });
+  await link(join(root, "package.json"), join(root, "package-lock.json"));
+  await assert.rejects(checkSafety(root), /链接/);
+});
+
+const root = resolve(import.meta.dirname, "..");
+if (JSON.parse(await readFile(join(root, "package.json"))).name === "cuesky")
+  test("离线检查实际候选源码与数学样例", async () => {
+    const result = await checkSafety(root, { sourceOnly: true });
+    assert(result.client > 0 && result.pinned > 0 && !result.dist);
+  });

@@ -1,0 +1,16 @@
+# Explicit opt-in. Keep the HTTP mapping on loopback.
+services:
+  cuesky:
+    ports:
+      - "${CUESKY_LAN_IP:?Set a private IPv4 address}:${CUESKY_LAN_PORT:-18443}:8443"
+    environment:
+      CUESKY_LAN_IP: "${CUESKY_LAN_IP}"
+      CUESKY_LAN_PORT: "${CUESKY_LAN_PORT:-18443}"
+      CUESKY_TLS_DIR: /run/cuesky
+    volumes:
+      - type: bind
+        source: "${CUESKY_TLS_DIR:?Set the path to the server certificate directory}"
+        target: /run/cuesky
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,1343 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Flame,
+  Newspaper,
+  Rss,
+  RefreshCw,
+  Plus,
+  Music2,
+  SkipBack,
+  SkipForward,
+  Pause,
+  Play,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Shuffle,
+  ListMusic,
+  Check,
+  X,
+  Copy,
+  Eye,
+  EyeOff,
+  Wind,
+  Droplets,
+  Cloud,
+  Minus,
+  RotateCcw,
+  MapPin,
+  ExternalLink,
+  Delete,
+  MoonStar,
+  Sun,
+} from "lucide-react";
+import { api, valid, showTime } from "./lib";
+import { retryWeather, useWeather } from "./useWeather";
+import { ItemIcon, shortcutHref, ShortcutTarget } from "./ItemIcon";
+import { Heading, useNow, dayDistance, weatherIcon } from "./WidgetKit";
+
+// Starter desktops have no news proxy or credentials. Open the public sources
+// only when selected, without polling or inventing headlines and timestamps.
+const publicSources = [
+  ["知乎热榜", "热门话题与讨论", "https://www.zhihu.com/hot"],
+  ["哔哩哔哩排行榜", "全站热门视频", "https://www.bilibili.com/v/popular/rank/all"],
+  ["GitHub Trending", "开源项目趋势", "https://github.com/trending"],
+  ["腾讯云开发者社区", "技术文章与问答", "https://cloud.tencent.com/developer/"],
+  ["哔哩哔哩每周必看", "本周精选视频", "https://www.bilibili.com/v/popular/weekly"],
+];
+
+export function Headlines({ feeds, open, size = "l" }) {
+  if (feeds?.length)
+    return <FeedHeadlines feeds={feeds} open={open} size={size} />;
+  return (
+    <div className="glass widget publicNews">
+      <Heading w={{ kind: "资讯聚合" }}>
+        {size !== "s" && <small>热门入口</small>}
+      </Heading>
+      <div className="headlines" data-metadata={size === "l"}>
+        {publicSources.map(([title, description, href], i) => (
+          <a key={href} href={href} target="_blank" rel="noreferrer">
+            <b>{String(i + 1).padStart(2, "0")}</b>
+            <div>
+              <span>{title}</span>
+              {size === "l" && <small>{description}</small>}
+            </div>
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FeedHeadlines({ feeds, open, size }) {
+  const [tab, change] = useState(0),
+    [state, set] = useState({}),
+    [reload, inc] = useState(0),
+    [source, pick] = useState("");
+  useEffect(() => {
+    let active = true;
+    const list =
+      tab === 0
+        ? ["weibo"]
+        : tab === 1
+          ? ["news"]
+          : feeds.map((f) => f.url).filter((u) => !source || u === source);
+    const refresh = async () => {
+      const out = await Promise.allSettled(
+        list.map((u) => api("news?source=" + encodeURIComponent(u))),
+      );
+      if (!active) return;
+      let rows = out.flatMap((x) => x.value || []);
+      if (tab === 2) rows.sort((x, y) => new Date(y.time) - new Date(x.time));
+      set({
+        rows,
+        failed: out.filter((x) => x.status === "rejected").length,
+        time: new Date(),
+      });
+    };
+    set({});
+    refresh();
+    const id = setInterval(refresh, 600000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [tab, feeds, reload, source]);
+  const stamp =
+    state.rows?.[0]?.source === "小时榜"
+      ? new Date(state.rows[0].time)
+      : state.time;
+  const compact = size === "s";
+  const time =
+    stamp && !isNaN(stamp)
+      ? stamp.toLocaleTimeString("zh-CN", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+  return (
+    <div className="glass widget news">
+      <div className="newsTabs row spread">
+        {["微博热榜", "新闻头条", "RSS 订阅"].map((t, i) => {
+          const Icon = [Flame, Newspaper, Rss][i];
+          return (
+            <button
+              className={tab === i ? "active" : ""}
+              onClick={() => change(i)}
+              key={t}
+              aria-label={t}
+              title={t}
+              aria-pressed={tab === i}
+            >
+              <Icon size={18} />
+              <span>{compact ? ["微博", "头条", "RSS"][i] : t}</span>
+            </button>
+          );
+        })}
+      </div>
+      {tab === 2 && (
+        <select
+          aria-label="订阅来源"
+          value={source}
+          onChange={(e) => pick(e.target.value)}
+        >
+          <option value="">全部来源</option>
+          {feeds.map((f) => (
+            <option value={f.url} key={f.url}>
+              {f.title}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="headlines" data-metadata={tab > 0 && size === "l"}>
+        {!state.rows ? (
+          <div className="shimmer" aria-label="正在更新">
+            {Array.from({ length: 8 }, (_, i) => (
+              <i key={i} />
+            ))}
+          </div>
+        ) : !state.rows.length ? (
+          <p className="feedEmpty">
+            <span aria-hidden="true">
+              {tab === 2 ? <Rss /> : <Newspaper />}
+            </span>
+            {state.failed
+              ? "暂时无法连接来源"
+              : ["暂无热榜", "暂无新闻", "暂无订阅内容"][tab]}
+          </p>
+        ) : (
+          state.rows.map((x, i) => (
+            <a
+              title={x.title}
+              key={x.url + i}
+              href={valid(x.url) ? x.url : "#"}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <b>{String(i + 1).padStart(2, "0")}</b>
+              <div>
+                <span>{x.title}</span>
+                {tab > 0 && size === "l" && (
+                  <small>
+                    {x.source}　
+                    {x.time &&
+                      new Date(x.time).toLocaleString("zh-CN", {
+                        month: "numeric",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                  </small>
+                )}
+              </div>
+              {!tab && !compact && x.source && x.source !== "小时榜" && (
+                <small>{x.source}</small>
+              )}
+            </a>
+          ))
+        )}
+      </div>
+      <div className="row spread bottom">
+        <button
+          aria-label="刷新资讯"
+          title="刷新资讯"
+          onClick={() => inc(reload + 1)}
+        >
+          <RefreshCw size={13} />
+          {time
+            ? (compact
+                ? ""
+                : state.rows[0]?.source === "小时榜"
+                  ? "小时榜 "
+                  : "更新于 ") + time
+            : "刷新"}
+        </button>
+        <button
+          aria-label="管理订阅"
+          title="管理订阅"
+          onClick={() => open("feeds")}
+        >
+          {state.failed
+            ? state.failed + (compact ? " 异常" : " 个来源异常")
+            : compact
+              ? "订阅"
+              : "管理订阅"}
+          <Plus size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}
+const lunarFormat = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
+  month: "long",
+  day: "numeric",
+});
+function lunarDate(date, short = false) {
+  const parts = lunarFormat.formatToParts(date);
+  const month = parts.find((p) => p.type === "month")?.value || "";
+  const n = Number(parts.find((p) => p.type === "day")?.value);
+  if (!n) return lunarFormat.format(date);
+  const day =
+    n === 10
+      ? "初十"
+      : n === 20
+        ? "二十"
+        : n === 30
+          ? "三十"
+          : ["初", "十", "廿"][Math.floor(n / 10)] +
+            "一二三四五六七八九"[(n % 10) - 1];
+  return short ? (n === 1 ? month : day) : month + day;
+}
+const weekdays = Array.from("一二三四五六日");
+export const Calendar = React.memo(function Calendar({ size = "m" }) {
+  const [selected, set] = useState(null);
+  const today = useNow(),
+    date = selected || today;
+  const y = date.getFullYear(),
+    m = date.getMonth();
+  const week = size === "s",
+    full = size === "l";
+  const start = week ? date.getDate() : 1;
+  const offset = (new Date(y, m, start).getDay() + 6) % 7;
+  const weeks = week
+    ? 1
+    : Math.ceil((new Date(y, m + 1, 0).getDate() + offset) / 7);
+  const shift = (by) =>
+    set(week ? new Date(y, m, start + by * 7) : new Date(y, m + by, 1));
+  return (
+    <div className="glass widget calendar">
+      <div className="monthHead">
+        <button
+          aria-label="回到今天"
+          title="回到今天"
+          onClick={() => set(null)}
+        >
+          <b>{m + 1} 月</b>
+          <span>{y}</span>
+        </button>
+        {size === "m" && <span className="lunar">农历 {lunarDate(date)}</span>}
+        <div>
+          <button
+            aria-label={week ? "上一周" : "上个月"}
+            onClick={() => shift(-1)}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            aria-label={week ? "下一周" : "下个月"}
+            onClick={() => shift(1)}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+      </div>
+      {size !== "m" && (
+        <button
+          className="calendarDay"
+          onClick={() => set(null)}
+          title="回到今天"
+        >
+          <strong>{date.getDate()}</strong>
+          <span>
+            星期{weekdays[(date.getDay() + 6) % 7]}
+            <small>{lunarDate(date)}</small>
+          </span>
+        </button>
+      )}
+      <div className="dates" style={{ "--weeks": weeks }}>
+        {weekdays.map((i) => (
+          <small key={i}>{i}</small>
+        ))}
+        {Array.from({ length: weeks * 7 }, (_, j) => {
+          const day = new Date(y, m, start - offset + j);
+          const current = day.toDateString() === date.toDateString();
+          const isToday = day.toDateString() === today.toDateString();
+          const label =
+            day.toLocaleDateString("zh-CN") + " 农历" + lunarDate(day);
+          return (
+            <button
+              key={j}
+              title={label}
+              aria-label={label}
+              aria-pressed={current}
+              aria-current={isToday ? "date" : undefined}
+              onClick={() => set(day)}
+              className={
+                current
+                  ? "chosenDate"
+                  : isToday
+                    ? "today"
+                    : !week && day.getMonth() !== m
+                      ? "notMonth"
+                      : ""
+              }
+            >
+              <span>{day.getDate()}</span>
+              {full && <small>{lunarDate(day, true)}</small>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+export function useMusic(d, notify) {
+  const audio = useRef(null),
+    [track, select] = useState(null),
+    [play, playing] = useState(false),
+    [time, position] = useState(0),
+    [duration, length] = useState(0),
+    [random, shuffle] = useState(false),
+    [lyrics, setLyrics] = useState("");
+  const tracks = d.tracks || [],
+    current = track || tracks[0];
+
+  useEffect(() => {
+    let on = true;
+    setLyrics(current?.lrc || "");
+    if (current?.remote && !current?.lrc)
+      api("music/lyrics/" + (current.lyricId || current.id))
+        .then((v) => on && setLyrics(v.text || ""))
+        .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [current?.id, current?.lrc]);
+  const lines = lyrics
+    .split(/\n/)
+    .flatMap((s) =>
+      Array.from(s.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g), (m) => [
+        +m[1] * 60 + Number(m[2]),
+        s.replace(/\[.*?\]/g, "").trim(),
+      ]),
+    )
+    .sort((a, b) => a[0] - b[0]);
+  const lyric =
+    lines.filter((x) => x[0] <= time).at(-1)?.[1] ||
+    (!lines.length ? lyrics.split("\n")[0] : "");
+  function start(t = current) {
+    if (!t) return;
+    const el = audio.current;
+    select(t);
+    if (el.getAttribute("src") !== t.src) el.src = t.src;
+    el.play().catch(() => notify("无法播放，请检查音频文件"));
+  }
+  function skip(n = 1) {
+    if (tracks.length)
+      start(
+        tracks[
+          random
+            ? Math.floor(Math.random() * tracks.length)
+            : (tracks.findIndex((t) => t.id === current?.id) +
+                n +
+                tracks.length) %
+              tracks.length
+        ],
+      );
+  }
+  const toggle = () => (play ? audio.current.pause() : start());
+  const player = (
+    <audio
+      ref={audio}
+      onTimeUpdate={(e) => position(e.target.currentTime)}
+      onDurationChange={(e) => length(e.target.duration || 0)}
+      onPlay={() => playing(true)}
+      onPause={() => playing(false)}
+      onEnded={() => skip()}
+    />
+  );
+  return {
+    audio,
+    current,
+    tracks,
+    play,
+    time,
+    duration,
+    player,
+    lyric,
+    lyrics,
+    random,
+    shuffle,
+    toggle,
+    skip,
+    start,
+    select,
+  };
+}
+export function Player({ m, open, size = "m" }) {
+  const t = m.current,
+    show = () => open("music");
+  const progress =
+    m.duration > 0 ? Math.min(100, (m.time / m.duration) * 100) : 0;
+  return (
+    <div className={"widget glass music " + (m.play ? "playing" : "")}>
+      <div className="musicTop">
+        <button className="track" onClick={show}>
+          <Music2 size={16} />
+          音乐
+          <span className="bars" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+        </button>
+        <button aria-label="曲库与歌单" title="曲库与歌单" onClick={show}>
+          <ListMusic size={18} />
+        </button>
+      </div>
+      <button className="song" onClick={show} title={t?.title || "导入音乐"}>
+        <div className="sleeve">
+          <div className="vinyl">
+            <i />
+          </div>
+          <img
+            src={t?.cover || "/album.svg"}
+            alt=""
+            onError={(e) => {
+              if (!e.currentTarget.src.endsWith("/album.svg"))
+                e.currentTarget.src = "/album.svg";
+            }}
+          />
+        </div>
+        <div className="songInfo">
+          <strong>{t?.title || "导入音乐"}</strong>
+          {size === "l" && t?.artist && <small>{t.artist}</small>}
+          {(size !== "l" || m.lyric || !t?.artist) && (
+            <p key={m.lyric || ""}>
+              {m.lyric || t?.artist || (t ? "本地音乐" : "从本机添加歌曲")}
+            </p>
+          )}
+        </div>
+      </button>
+      <div className="timeline">
+        <span>{showTime(m.time)}</span>
+        <input
+          aria-label="播放进度"
+          type="range"
+          min="0"
+          max={m.duration || 1}
+          disabled={!m.duration}
+          step=".25"
+          value={m.time}
+          style={{ "--completion": progress + "%" }}
+          onChange={(e) =>
+            (m.audio.current.currentTime = Number(e.target.value))
+          }
+        />
+        <span>{showTime(m.duration)}</span>
+      </div>
+      <div className="transport">
+        <button
+          aria-label="随机播放"
+          aria-pressed={m.random}
+          onClick={() => m.shuffle(!m.random)}
+        >
+          <Shuffle />
+        </button>
+        <button aria-label="上一首" onClick={() => (t ? m.skip(-1) : show())}>
+          <SkipBack />
+        </button>
+        <button
+          className="play"
+          aria-label={m.play ? "暂停" : "播放"}
+          onClick={() => (t ? m.toggle() : show())}
+        >
+          {m.play ? <Pause /> : <Play />}
+        </button>
+        <button aria-label="下一首" onClick={() => (t ? m.skip(1) : show())}>
+          <SkipForward />
+        </button>
+        <button aria-label="打开播放器" onClick={show}>
+          <ArrowUpRight />
+        </button>
+      </div>
+    </div>
+  );
+}
+function compute(expr) {
+  let s = expr.replace(/\s/g, ""),
+    pos = 0;
+  function factor() {
+    if (s[pos] === "-") {
+      pos++;
+      return -factor();
+    }
+    if (s[pos] === "(") {
+      pos++;
+      let x = add();
+      if (s[pos++] !== ")") throw Error();
+      return x;
+    }
+    const n = s.slice(pos).match(/^\d*\.?\d+/)?.[0];
+    if (!n) throw Error();
+    pos += n.length;
+    return +n;
+  }
+  function mul() {
+    let v = factor();
+    while (["*", "/"].includes(s[pos]))
+      v = s[pos++] === "*" ? v * factor() : v / factor();
+    return v;
+  }
+  function add() {
+    let v = mul();
+    while (["+", "-"].includes(s[pos]))
+      v = s[pos++] === "+" ? v + mul() : v - mul();
+    return v;
+  }
+  let v = add();
+  if (pos !== s.length || !isFinite(v)) throw Error();
+  return +v.toPrecision(12);
+}
+function Tasks({ w, update, size }) {
+  const [value, change] = useState(""),
+    [busy, wait] = useState(false);
+  const [pending, setPending] = useState(false);
+  const todos = w.todos || [],
+    done = todos.filter((a) => a.done).length;
+  async function set(t) {
+    if (busy) return;
+    wait(true);
+    try {
+      return await update({ todos: t });
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="glass widget taskCard">
+      <Heading w={w}>
+        {todos.length > 0 && (
+          <span className="counts">
+            {size === "s"
+              ? "余 " + (todos.length - done) + " 项"
+              : done + " / " + todos.length}
+          </span>
+        )}
+        {size !== "s" && todos.length > 0 && (
+          <i
+            className="progressRing"
+            style={{ "--progress": (done / (todos.length || 1)) * 360 + "deg" }}
+          />
+        )}
+      </Heading>
+      {size === "s" && (
+        <div
+          className="taskProgress"
+          role="progressbar"
+          aria-label="完成进度"
+          aria-valuenow={Math.round((100 * done) / (todos.length || 1))}
+        >
+          <i style={{ width: (100 * done) / (todos.length || 1) + "%" }} />
+        </div>
+      )}
+      {size === "l" && (
+        <div className="taskSummary">
+          <button aria-pressed={!pending} onClick={() => setPending(false)}>
+            全部
+          </button>
+          <button aria-pressed={pending} onClick={() => setPending(true)}>
+            待完成 {todos.length - done}
+          </button>
+          <span>
+            {todos.length ? Math.round((done / todos.length) * 100) : 0}%
+          </span>
+        </div>
+      )}
+      <div className="taskList">
+        {todos.map((t, i) =>
+          size === "l" && pending && t.done ? null : (
+            <div className="taskItem" key={i}>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={!!t.done}
+                  onChange={() =>
+                    set(
+                      todos.map((old, j) =>
+                        i === j ? { ...old, done: !old.done } : old,
+                      ),
+                    )
+                  }
+                />
+                <i>{t.done && <Check size={13} strokeWidth={3} />}</i>
+                <span title={t.text}>{t.text}</span>
+              </label>
+              <button
+                aria-label="删除待办"
+                disabled={busy}
+                onClick={() => set(todos.filter((v, j) => j !== i))}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ),
+        )}
+        {(!todos.length ||
+          (size === "l" && pending && done === todos.length)) && (
+          <div className="noTasks">
+            <Check size={18} />
+            <span>{todos.length ? "全部完成" : "暂无待办"}</span>
+          </div>
+        )}
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (value.trim() && (await set([...todos, { text: value.trim() }])))
+            change("");
+        }}
+      >
+        <button aria-label="添加待办" disabled={busy}>
+          <Plus size={17} />
+        </button>
+        <input
+          value={value}
+          disabled={busy}
+          onChange={(e) => change(e.target.value)}
+          aria-label="新待办"
+          placeholder="添加待办事项"
+        />
+      </form>
+    </div>
+  );
+}
+function Memo({ w, update, size }) {
+  const [draft, set] = useState(w.text || ""),
+    [saving, wait] = useState(false);
+  const dirty = draft !== (w.text || "");
+  const today = useNow();
+  const save = async () => {
+    if (!dirty || saving) return;
+    wait(true);
+    try {
+      await update({ text: draft });
+    } finally {
+      wait(false);
+    }
+  };
+  return (
+    <div className="glass widget noteCard">
+      <Heading w={w}>
+        <small>
+          {saving
+            ? "保存中"
+            : dirty
+              ? "编辑中"
+              : draft
+                ? draft.length + " 字"
+                : size === "l"
+                  ? today.toLocaleDateString("zh-CN", {
+                      month: "long",
+                      day: "numeric",
+                    })
+                  : ""}
+        </small>
+      </Heading>
+      <textarea
+        placeholder={size === "s" ? "随手记…" : "写下此刻的想法…"}
+        aria-label="备忘内容"
+        value={draft}
+        onChange={(e) => set(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") e.target.blur();
+        }}
+      />
+      {size === "l" && (
+        <div className="noteTools">
+          <span>
+            {draft ? draft.split("\n").length + " 行" : "离开时自动保存"}
+          </span>
+          <button
+            className="noteSave"
+            disabled={saving || !dirty}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={save}
+          >
+            <Check size={14} />
+            {dirty ? "保存" : "已保存"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+function Calculator({ w, size }) {
+  const [input, set] = useState(""),
+    [evaluated, result] = useState(false),
+    [previous, remember] = useState("");
+  const display = useRef(null);
+  useEffect(() => {
+    display.current.scrollLeft = display.current.scrollWidth;
+  }, [input]);
+  function key(k) {
+    if (k === "=") {
+      try {
+        set(String(compute(input || "0")));
+        if (input && !evaluated) remember(input);
+      } catch {
+        set("无法计算");
+      }
+      result(true);
+      return;
+    }
+    if (k === "C") {
+      set("");
+      remember("");
+    } else if (k === "⌫") set(input === "无法计算" ? "" : input.slice(0, -1));
+    else
+      set(
+        (
+          (input === "无法计算" || (evaluated && /[.0-9(]/.test(k))
+            ? ""
+            : input) + k
+        ).slice(0, 80),
+      );
+    result(false);
+  }
+  return (
+    <div
+      className="glass widget calcCard"
+      aria-label={w.title || w.kind}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        const k = { Backspace: "⌫", Escape: "C", Enter: "=" }[e.key] || e.key;
+        if (e.key === "Enter" && e.target.tagName === "BUTTON") return;
+        if (k.length === 1 && "C⌫()0123456789./*-+=".includes(k)) {
+          e.preventDefault();
+          key(k);
+        }
+      }}
+    >
+      {size === "l" && (
+        <div className="calcHistory">
+          <button
+            title="上次算式"
+            disabled={!previous}
+            onClick={() => {
+              set(previous);
+              result(false);
+            }}
+          >
+            <RotateCcw size={14} />
+            <span>
+              {previous
+                ? previous.replaceAll("*", "×").replaceAll("/", "÷") + " ="
+                : "暂无计算记录"}
+            </span>
+          </button>
+        </div>
+      )}
+      <output
+        ref={display}
+        title={input}
+        aria-live="polite"
+        className={input.length > 9 ? "long" : ""}
+      >
+        {input.replaceAll("*", "×").replaceAll("/", "÷") || "0"}
+      </output>
+      <div className="keypad">
+        {Array.from("C()⌫789/456*123-0.=+").map((k, i) => (
+          <button
+            key={k}
+            className={
+              k === "=" ? "equal" : i < 4 ? "aux" : i % 4 === 3 ? "op" : ""
+            }
+            aria-label={k === "⌫" ? "退格" : k}
+            onClick={() => key(k)}
+          >
+            {k === "⌫" ? (
+              <Delete size={16} />
+            ) : (
+              { "*": "×", "/": "÷", "-": "−" }[k] || k
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function Landscape() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="landscape"
+      viewBox="0 0 420 160"
+      preserveAspectRatio="none"
+    >
+      <path
+        d="M0 115Q56 87 114 94T213 86Q253 76 288 55L325 57 347 38 366 44 420 9V160H0Z"
+        fill="currentColor"
+        opacity=".18"
+      />
+      <path
+        d="M0 68L35 76 64 71 104 96 149 99 197 114 260 105 296 80 316 91 420 38V160H0Z"
+        fill="currentColor"
+        opacity=".24"
+      />
+      <path
+        d="M0 105L32 95 87 110 110 127Q211 108 252 120T343 94L420 66V160H0Z"
+        fill="currentColor"
+        opacity=".42"
+      />
+      <path
+        d="M0 128L70 118 169 146 298 132Q372 120 420 93V160H0Z"
+        fill="currentColor"
+        opacity=".48"
+      />
+    </svg>
+  );
+}
+function Milestone({ w, size }) {
+  const now = useNow(),
+    since = w.kind === "正计时",
+    distance = dayDistance(w.target, now);
+  const target = new Date(w.target + "T00:00:00");
+  const desc =
+    distance === 0
+      ? "就在今天"
+      : distance < 0
+        ? since
+          ? "已经过去"
+          : "已过期"
+        : "还有";
+  return (
+    <div
+      className={"glass widget milestone " + (since ? "elapsed" : "countdown")}
+    >
+      <Heading w={w} />
+      <div className="horizonSun" />
+      <Landscape />
+      <div className="dayAmount">
+        {distance === 0 ? (
+          <b>{desc}</b>
+        ) : (
+          <>
+            <small>{desc}</small>
+            <strong className={Math.abs(distance) >= 1000 ? "long" : ""}>
+              {Math.abs(distance)}
+            </strong>
+            天
+          </>
+        )}
+      </div>
+      <time>
+        {target.toLocaleDateString("zh-CN", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          weekday: size === "s" ? undefined : "short",
+        })}
+      </time>
+      {size === "l" && (
+        <div className="targetWeek">
+          {weekdays.map((label, index) => {
+            const d = new Date(target);
+            d.setDate(target.getDate() - ((target.getDay() + 6) % 7) + index);
+            return (
+              <span
+                key={label}
+                className={d.getTime() === target.getTime() ? "markedDay" : ""}
+              >
+                <small>{label}</small>
+                <b>{d.getDate()}</b>
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+const cityNames = {
+  "Asia/Shanghai": "上海",
+  "Asia/Tokyo": "东京",
+  "Asia/Singapore": "新加坡",
+  "Europe/London": "伦敦",
+  "America/Los_Angeles": "洛杉矶",
+  "America/New_York": "纽约",
+  UTC: "UTC",
+};
+function WorldTime({ w, size }) {
+  const t = useNow(1000),
+    timeZone = w.zone || "Asia/Shanghai";
+  const time = t.toLocaleTimeString("zh-CN", { hour12: false, timeZone }),
+    [h, m, s] = time.split(":").map(Number);
+  const Symbol = h > 6 && h < 18 ? Sun : MoonStar;
+  const offset =
+    size === "l"
+      ? new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          timeZoneName: "shortOffset",
+        })
+          .formatToParts(t)
+          .find((p) => p.type === "timeZoneName")?.value
+      : "";
+  return (
+    <div className="glass widget worldTime">
+      <div className="cityTime">
+        <div>
+          <Symbol size={16} />
+          {w.title || cityNames[timeZone] || timeZone}
+        </div>
+        <strong>
+          {time.slice(0, 5)}
+          <small>{time.slice(-3)}</small>
+        </strong>
+        <time>
+          {t.toLocaleDateString("zh-CN", {
+            timeZone,
+            month: "long",
+            day: "numeric",
+            weekday: "short",
+          })}
+        </time>
+      </div>
+      <svg className="dial" viewBox="-52 -52 104 104" aria-hidden="true">
+        <circle r="50" fill="#f2f6ff" />
+        {Array.from({ length: 60 }, (_, i) => (
+          <path
+            key={i}
+            d={i % 5 ? "M0 -46v2" : "M0 -46v6"}
+            stroke={i % 5 ? "#a8b4c3" : "#384863"}
+            strokeWidth={i % 5 ? 1 : 1.65}
+            transform={"rotate(" + 6 * i + ")"}
+          />
+        ))}
+        {[
+          [30 * h + m / 2, 24, 3.8],
+          [6 * m + s / 10, 35, 2.6],
+          [6 * s, 40, 1.4],
+        ].map(([angle, size, stroke], i) => (
+          <line
+            key={i}
+            y1={i === 2 ? 10 : 4}
+            y2={-size}
+            stroke={i === 2 ? "#f36743" : "#20293c"}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            transform={"rotate(" + angle + ")"}
+          />
+        ))}
+        <circle r="3" fill="#ef633e" />
+      </svg>
+      {size === "l" && (
+        <div className="zoneComparison">
+          <span>{offset}</span>
+          <span>
+            本地{" "}
+            {t.toLocaleTimeString("zh-CN", {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            })}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+function Forecast({ w, size }) {
+  const { live: forecast, notice } = useWeather(w.lat, w.lon);
+  const days = forecast?.days?.slice(0, 3) || [];
+  const low = Math.min(...days.map((d) => d.low)),
+    high = Math.max(...days.map((d) => d.high));
+  const range = Math.max(1, high - low);
+  const Weather = weatherIcon(forecast);
+  return (
+    <div className="glass widget forecast" data-weather={forecast?.mode}>
+      <div className="weatherCity">
+        <MapPin size={15} />
+        <span>{w.title || w.city || "天气"}</span>
+        {forecast?.stale && <small>缓存</small>}
+        {size === "s" && forecast && <Weather size={22} strokeWidth={1.65} />}
+      </div>
+      {forecast ? (
+        <>
+          <div className="weatherNow">
+            <strong>{Math.round(forecast.temperature_2m)}°</strong>
+            <div>
+              <b>{forecast.mode}</b>
+              {size === "m" && forecast.wind_speed_10m != null && (
+                <small>
+                  <Wind size={14} />
+                  {forecast.wind_speed_10m} km/h
+                </small>
+              )}
+            </div>
+            {size !== "s" && <Weather strokeWidth={1.35} />}
+          </div>
+          {size === "l" && (
+            <div className="weatherDetails">
+              {[
+                [Wind, "风速", forecast.wind_speed_10m, " km/h"],
+                [Droplets, "湿度", forecast.relative_humidity_2m, "%"],
+                [Cloud, "云量", forecast.cloud_cover, "%"],
+              ].map(
+                ([Icon, label, value, unit]) =>
+                  value != null && (
+                    <span key={label}>
+                      <small>
+                        <Icon size={14} />
+                        {label}
+                      </small>
+                      {value}
+                      {unit}
+                    </span>
+                  ),
+              )}
+            </div>
+          )}
+          {days.length > 0 && (
+            <div className="future">
+              {days.slice(0, size === "s" ? 1 : 3).map((day, i) => (
+                <div key={day.date}>
+                  <small>{["今天", "明天", "后天"][i]}</small>
+                  {size === "l" ? (
+                    <>
+                      <span>{day.low}°</span>
+                      <div className="tempRange">
+                        <i
+                          style={{
+                            left: ((day.low - low) / range) * 100 + "%",
+                            right: ((high - day.high) / range) * 100 + "%",
+                          }}
+                        />
+                      </div>
+                      <b>{day.high}°</b>
+                    </>
+                  ) : (
+                    <span>
+                      {day.low}° <b>{day.high}°</b>
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <p role="status">
+          {notice?.retry ? (
+            <button type="button" onClick={() => retryWeather(w)}>
+              {notice.label} · 点击重试
+            </button>
+          ) : (
+            <span title={notice?.detail}>
+              {notice ? "天气" + notice.label : "正在更新天气…"}
+            </span>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+function Bookmarks({ w, data, size, onConfigure }) {
+  const links = data.items.filter((i) => !w.group || w.group === i.group);
+  return (
+    <div className="glass widget bookmarks">
+      <Heading w={w} caption={w.title || w.group || "书签夹"}>
+        <small>{links.length}</small>
+      </Heading>
+      {!!links.length && (
+        <div className="bookmarkGrid">
+          {links.map((i) => {
+            const href = shortcutHref(i, data.config?.lan);
+            return (
+              <ShortcutTarget
+                key={i.id}
+                item={i}
+                href={href}
+                onConfigure={onConfigure}
+              >
+                <ItemIcon item={i} />
+                {size !== "s" && (
+                  <span className="linkTitle">
+                    {i.name}
+                    {size === "l" && (
+                      <small>{href ? new URL(href).hostname : "设置网址"}</small>
+                    )}
+                  </span>
+                )}
+                {size === "l" && href && <ArrowUpRight size={15} />}
+              </ShortcutTarget>
+            );
+          })}
+        </div>
+      )}
+      {!links.length && <p>这个分组还没有网址</p>}
+    </div>
+  );
+}
+function Frame({ w, size }) {
+  const web = w.kind === "内嵌网页";
+  const [zoom, scale] = useState(null);
+  const ratio = zoom ?? (size === "s" && web ? 0.75 : 1);
+  const style = {
+    width: 100 / ratio + "%",
+    height: 100 / ratio + "%",
+    transform: "scale(" + ratio + ")",
+  };
+  const zoomButton = (
+    <button
+      className="frameScale"
+      title="调整缩放比例"
+      aria-label={"调整缩放比例，当前" + Math.round(ratio * 100) + "%"}
+      onClick={() => scale(ratio <= 0.5 ? 1 : ratio - 0.25)}
+    >
+      {Math.round(ratio * 100)}%
+    </button>
+  );
+  return (
+    <div className={"glass widget frameCard " + (web ? "webView" : "htmlView")}>
+      <Heading
+        w={w}
+        caption={
+          w.title || (web && valid(w.url) ? new URL(w.url).hostname : w.kind)
+        }
+      >
+        {size !== "l" && zoomButton}
+        {web && valid(w.url) ? (
+          <a href={w.url} title="新窗口打开" target="_blank" rel="noreferrer">
+            <ExternalLink size={15} />
+          </a>
+        ) : (
+          size !== "s" && <span className="brackets">&lt;/&gt;</span>
+        )}
+      </Heading>
+      <div className="frameBody">
+        {web ? (
+          <iframe
+            style={style}
+            loading="lazy"
+            title={w.title || w.kind}
+            src={valid(w.url) ? w.url : "about:blank"}
+            sandbox="allow-forms allow-scripts"
+          />
+        ) : (
+          <iframe
+            style={style}
+            sandbox=""
+            title={w.title || "自定义组件"}
+            srcDoc={
+              "<style>:where(html){color:#f3f7ff;font:14px system-ui;background:transparent;color-scheme:normal}</style>" +
+              (w.text || "")
+            }
+          />
+        )}
+      </div>
+      {size === "l" && (
+        <div className="frameTools">
+          <small>
+            {web && valid(w.url) ? new URL(w.url).host : "静态 HTML"}
+          </small>
+          <button
+            aria-label="缩小"
+            disabled={ratio <= 0.5}
+            onClick={() => scale(ratio - 0.25)}
+          >
+            <Minus size={15} />
+          </button>
+          <button
+            className="frameScale"
+            title="恢复原始大小"
+            onClick={() => scale(1)}
+          >
+            {Math.round(ratio * 100)}%
+          </button>
+          <button
+            aria-label="放大"
+            disabled={ratio >= 1.5}
+            onClick={() => scale(ratio + 0.25)}
+          >
+            <Plus size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+function IPCard({ w, size }) {
+  const [ip, read] = useState(""),
+    [shown, reveal] = useState(false),
+    [copied, copy] = useState(false);
+  const [stamp, setStamp] = useState(null);
+  const [refresh, reload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api("ip")
+      .then((x) => {
+        if (active) {
+          read(x.ip);
+          setStamp(new Date());
+        }
+      })
+      .catch(() => {
+        if (active) {
+          read("不可用");
+          setStamp(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
+  const EyeIcon = shown ? EyeOff : Eye;
+  const ok = ip && ip !== "不可用";
+  return (
+    <div className="glass widget ipCard">
+      <svg viewBox="0 0 120 120" className="wireGlobe" aria-hidden="true">
+        <circle cx={60} cy={60} r={56} />
+        {[18, 36, 48].map((r) => (
+          <ellipse key={r} cx="60" cy="60" rx={r} ry="56" />
+        ))}
+        {[-40, -22, 0, 22, 40].map((y) => (
+          <path
+            key={y}
+            d={
+              "M" +
+              (60 - Math.sqrt(3136 - y * y)) +
+              " " +
+              (60 + y) +
+              "h" +
+              2 * Math.sqrt(3136 - y * y)
+            }
+          />
+        ))}
+      </svg>
+      <Heading w={w}>
+        <button
+          aria-label={shown ? "隐藏 IP" : "显示 IP"}
+          onClick={() => reveal(!shown)}
+        >
+          <EyeIcon size={17} />
+        </button>
+      </Heading>
+      {size === "l" && (
+        <button
+          className="ipRefresh"
+          onClick={() => {
+            read("");
+            setStamp(null);
+            reload(refresh + 1);
+          }}
+          disabled={!ip}
+          aria-label="刷新 IP"
+        >
+          <RefreshCw size={14} />
+          {stamp
+            ? "更新于 " + stamp.toLocaleTimeString("zh-CN", { hour12: false })
+            : "刷新"}
+        </button>
+      )}
+      <strong className={ok && ip.includes(":") && shown ? "ipv6" : ""}>
+        {ok
+          ? shown
+            ? ip
+            : ip.includes(":")
+              ? "••••:••••:••••"
+              : "•••.•••.•••.•••"
+          : ip || "读取中…"}
+      </strong>
+      <div className="ipFoot">
+        <span>{ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP"}</span>
+        <button
+          disabled={!ok}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(ip);
+              copy(true);
+              setTimeout(() => copy(false), 1800);
+            } catch {
+              reveal(true);
+            }
+          }}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? "已复制" : "复制"}
+        </button>
+      </div>
+    </div>
+  );
+}
+const components = {
+  天气: Forecast,
+  时钟: WorldTime,
+  书签夹: Bookmarks,
+  待办: Tasks,
+  备忘录: Memo,
+  计算器: Calculator,
+  "自定义 HTML": Frame,
+  内嵌网页: Frame,
+  "IP 信息": IPCard,
+  正计时: Milestone,
+  倒计时: Milestone,
+};
+export function Extra(props) {
+  const Component = components[props.w.kind];
+  return Component ? <Component {...props} /> : null;
+}

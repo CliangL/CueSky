@@ -1,0 +1,406 @@
+import { Server } from "lucide-react";
+import { LanSettings } from "./LanSwitch";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  CloudSun,
+  Cog,
+  HardDrive,
+  KeyRound,
+  Layers,
+  LogOut,
+  MapPin,
+  Maximize2,
+  Minus,
+  Music2,
+  Rss,
+  Search,
+  Settings2,
+  Sunset,
+  X,
+} from "lucide-react";
+import { engines } from "./lib";
+import { AccessSettings } from "./Account";
+import { idleOptions, idleSeconds } from "./desktopIdle";
+import { iconGlass } from "./iconGlass";
+import { wallpaper } from "./wallpaper";
+
+import { version } from "../package.json";
+export const homeVersion = "v" + version;
+
+const sections = [
+  [
+    [
+      "settings",
+      "通用",
+      Cog,
+      "#78818f",
+      "桌面 每日一言 内网地址 搜索引擎 管理后台 密码 公开访问 记住密码 登录 闲置 渐隐 自动隐藏",
+    ],
+    [
+      "library",
+      "导航与分组",
+      Bookmark,
+      "#2689f8",
+      "收藏 书签 分类 网址 文件夹 导入",
+    ],
+    ["icons", "图标外观", Settings2, "#9160ed", "图案 毛玻璃 底板"],
+    [
+      "look",
+      "壁纸与天气",
+      CloudSun,
+      "#149ddc",
+      "背景 城市 定位 地点 位置 壁纸分类 光影 季节 蒙版 模糊 透明度 银河",
+    ],
+    ["background", "背景预览", Sunset, "#fc8b29", "壁纸 天气 时间 雨雪 风"],
+  ],
+  [
+    [
+      "add",
+      "添加小组件",
+      Layers,
+      "#5272df",
+      "桌面 卡片 日历 时钟 照片 计时 待办",
+    ],
+    ["music", "音乐与曲库", Music2, "#fc4463", "歌单 音频 播放"],
+  ],
+];
+export const isSetting = (key) =>
+  sections.some((group) => group.some(([id]) => id === key));
+
+export default function SettingsWindow({
+  type,
+  title,
+  section,
+  config,
+  open,
+  busy,
+  blocked,
+  children,
+}) {
+  const [query, filter] = useState("");
+  const [expanded, expand] = useState(false);
+  const [peek, showDesktop] = useState(false);
+  const heading = useRef(null),
+    search = useRef(null),
+    restore = useRef(null);
+  const nested = type !== section;
+  const needle = query.trim().toLowerCase();
+  const results = sections.map((group) =>
+    group.filter(
+      ([id, label, , , terms]) =>
+        (label + " " + terms).toLowerCase().includes(needle),
+    ),
+  );
+  const name = type === "settings" ? "通用" : title;
+  function visit(id) {
+    if (!id || busy) return;
+    filter("");
+    if (id === type) return;
+    open(
+      id === "icons" ? { type: id, icons: iconGlass(config.iconGlass) } : id,
+    );
+  }
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
+    return () => opener?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    if (peek) restore.current.focus();
+    else if (!document.activeElement.closest(".settingsPage"))
+      heading.current.focus({ preventScroll: true });
+  }, [type, peek]);
+
+  function keys(event) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      event.preventDefault();
+      if (peek) showDesktop(false);
+      else if (query) filter("");
+      else if (!busy) open(nested ? section : "");
+    } else if (
+      (event.metaKey || event.ctrlKey) &&
+      ["k", "f"].includes(event.key.toLowerCase())
+    ) {
+      event.preventDefault();
+      search.current?.select();
+    } else if (event.key === "Tab") {
+      const controls = Array.from(
+        event.currentTarget.querySelectorAll(
+          "button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], summary",
+        ),
+      ).filter((el) => el.tabIndex >= 0 && el.getClientRects().length);
+      const first = controls[0],
+        last = controls.at(-1);
+      if (
+        event.shiftKey
+          ? event.target === first || event.target === heading.current
+          : event.target === last
+      ) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+  }
+
+  const appearance = type === "look" || type === "icons" || peek;
+  return (
+    <div
+      className={"scrim settingsScrim" + (appearance ? " appearanceScrim" : "")}
+      inert={blocked}
+      aria-hidden={blocked || undefined}
+      onKeyDown={keys}
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        if (peek) showDesktop(false);
+        else if (!busy) open(nested ? section : "");
+      }}
+    >
+      {peek && (
+        <button
+          className="restoreSettings"
+          ref={restore}
+          onClick={() => showDesktop(false)}
+        >
+          <Settings2 size={16} /> 返回设置 · {name}
+        </button>
+      )}
+      <section
+        className="panel settingsWindow"
+        role="dialog"
+        aria-label={title}
+        aria-modal="true"
+        hidden={peek}
+        data-zoom={expanded}
+        data-page={type}
+      >
+        <aside className="settingsSide" aria-label="设置分类">
+          <div className="windowLights">
+            <button
+              title="关闭"
+              aria-label="关闭"
+              disabled={busy}
+              onClick={() => open("")}
+            >
+              <X />
+            </button>
+            <button
+              title="暂时查看桌面"
+              aria-label="暂时查看桌面"
+              onClick={() => showDesktop(true)}
+            >
+              <Minus />
+            </button>
+            <button
+              title={expanded ? "恢复窗口大小" : "放大窗口"}
+              onClick={() => expand(!expanded)}
+            >
+              <Maximize2 />
+            </button>
+          </div>
+          <div className="settingsSearch">
+            <Search size={15} />
+            <input
+              aria-label="搜索设置"
+              ref={search}
+              placeholder="搜索"
+              value={query}
+              onChange={(e) => filter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && needle && !e.nativeEvent.isComposing)
+                  visit(results.flat()[0]?.[0]);
+              }}
+            />
+            {query && (
+              <button
+                aria-label="清空搜索"
+                onClick={() => {
+                  filter("");
+                  search.current.focus();
+                }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <div className="settingsList">
+            {!needle && (
+              <div className="settingsIdentity">
+                <img src="/mark.svg?v=cuesky" alt="" />
+                <div>
+                  <b>CueSky</b>
+                  <small>{homeVersion}</small>
+                </div>
+              </div>
+            )}
+            {results.map(
+              (group, index) =>
+                group.length > 0 && (
+                  <div className="settingSection" key={index}>
+                    {group.map(([id, label, Icon, color]) => (
+                      <button
+                        key={id}
+                        disabled={busy}
+                        onClick={() => visit(id)}
+                        aria-current={id === section ? "page" : undefined}
+                      >
+                        <span
+                          className="settingGlyph"
+                          style={{ backgroundColor: color }}
+                        >
+                          <Icon size={16} />
+                        </span>
+                        {label}
+                        {id === "background" && (
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ),
+            )}
+            {!results.some((g) => g.length) && (
+              <p role="status">没有匹配的设置</p>
+            )}
+          </div>
+        </aside>
+        <div className="settingsDetail">
+          <div className="settingsBar">
+            {type !== "settings" && (
+              <button
+                title={nested ? "返回上一级" : "返回通用"}
+                disabled={busy}
+                onClick={() => visit(nested ? section : "settings")}
+              >
+                <ChevronLeft size={21} />
+              </button>
+            )}
+            <h2 tabIndex={-1} ref={heading}>
+              {name}
+            </h2>
+          </div>
+          {children}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function IdleSetting({ config, settings, busy, mobile }) {
+  return (
+    <label className={mobile ? "row spread line phoneIdle" : "prefRow"}>
+      <span>
+        闲置时隐藏桌面
+        <small>
+          {mobile
+            ? "轻触空白处即可恢复"
+            : "保留时间、天气和搜索框，移动鼠标即可恢复。"}
+        </small>
+      </span>
+      <select
+        aria-label="闲置时隐藏桌面"
+        disabled={busy}
+        value={idleSeconds(config.idleSeconds)}
+        onChange={(e) =>
+          settings({ idleSeconds: Number(e.target.value) }, false)
+        }
+      >
+        {idleOptions.map(([seconds, label]) => (
+          <option key={seconds} value={seconds}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function GeneralSettings({
+  d,
+  wallpapers,
+  open,
+  settings,
+  patch,
+  busy,
+}) {
+  const c = d.config || {};
+  const title = !c.wall
+    ? (c.title || "内置壁纸")
+    : wallpapers?.find((item) => item.wall === c.wall)?.title || "自定义壁纸";
+  return (
+    <>
+      <div className="settingsGroup currentWall">
+        <img src={wallpaper(c, false, 960).src} alt="当前壁纸" />
+        <div>
+          <strong>{title}</strong>
+          <small>
+            <MapPin size={13} />
+            {c.city || "成都"}
+          </small>
+        </div>
+        <button className="pill" disabled={busy} onClick={() => open("look")}>
+          更换壁纸…
+        </button>
+      </div>
+      <AccessSettings busy={busy} />
+      <h3>桌面与搜索</h3>
+      <div className="settingsGroup">
+        <label className="prefRow">
+          默认搜索引擎
+          <select
+            disabled={busy}
+            value={d.engine || "Google"}
+            onChange={(e) => patch({ engine: e.target.value }, false)}
+          >
+            {Object.keys(engines).map((key) => (
+              <option key={key}>{key}</option>
+            ))}
+          </select>
+        </label>
+        <IdleSetting config={c} settings={settings} busy={busy} />
+        <label className="prefRow">
+          显示每日一言
+          <input
+            type="checkbox"
+            role="switch"
+            checked={c.showDailyQuote !== false}
+            disabled={busy}
+            onChange={(e) =>
+              settings({ showDailyQuote: e.target.checked }, false)
+            }
+          />
+        </label>
+      </div>
+      <h3>访问方式 · 仅本浏览器</h3>
+      <div className="settingsGroup" style={{ paddingInline: 15 }}>
+        <LanSettings />
+      </div>
+      <h3>桌面内容</h3>
+      <div className="settingsGroup">
+        <button
+          className="prefRow"
+          disabled={busy}
+          onClick={() => open("library")}
+        >
+          桌面导航
+          <span>
+            {d.items.length} 个图标 · {d.groups.length} 个分类{" "}
+            <ChevronRight size={16} />
+          </span>
+        </button>
+        <button className="prefRow" disabled={busy} onClick={() => open("add")}>
+          小组件
+          <span>
+            已添加 {d.widgets.length} 个 <ChevronRight size={16} />
+          </span>
+        </button>
+      </div>
+
+    </>
+  );
+}

@@ -1,0 +1,120 @@
+import media from "./takram/media.glsl?raw";
+import march from "./cloud-march.glsl?raw";
+
+// Only the cloud prepass uses 3D textures on units 0/1. The atlas shares
+// unit 13 with the wave FFT, which finishes before clouds are evaluated.
+let data;
+export function loadCloudVolume() {
+  return (data ??= import("./takram/data.js")
+    .then((m) => m.decodeClouds())
+    .catch(() => {
+      data = null;
+      return null;
+    }));
+}
+export function cloudVolume(gl, own, program, inputs) {
+  const render = program(media + "\n" + march);
+  const atlas = own("Texture"),
+    field = own("Texture"),
+    fb = own("Framebuffer");
+  const dst = gl.FRAMEBUFFER,
+    tx = gl.TEXTURE_2D;
+  const width = 1536,
+    height = 1536;
+  function bind(texture = atlas) {
+    gl.activeTexture(gl.TEXTURE0 + 13);
+    gl.bindTexture(tx, texture);
+  }
+  function prepare() {
+    for (const [unit, bytes, size] of [
+      [0, inputs.body, 128],
+      [1, inputs.detail, 32],
+    ]) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_3D, own("Texture"));
+      gl.texImage3D(
+        gl.TEXTURE_3D,
+        0,
+        gl.R8,
+        size,
+        size,
+        size,
+        0,
+        gl.RED,
+        gl.UNSIGNED_BYTE,
+        bytes,
+      );
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
+    bind(field);
+    gl.texImage2D(tx, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, inputs.weather);
+    gl.generateMipmap(tx);
+    gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    bind();
+    gl.texStorage2D(tx, 1, gl.RGBA8, width, height);
+    gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(tx, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(tx, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(dst, fb);
+    gl.framebufferTexture2D(dst, gl.COLOR_ATTACHMENT0, tx, atlas, 0);
+    if (gl.checkFramebufferStatus(dst) !== gl.FRAMEBUFFER_COMPLETE)
+      throw Error("Cloud cache unavailable");
+    gl.bindFramebuffer(dst, null);
+  }
+  // One scanline only when a strike is due. Select within the original
+  // sky openings, after converting the cropped viewport to source UV.
+  let span = 0;
+  function stormCells(zones, crop, w, h) {
+    if (!span || !zones.length) return [];
+    const start = zones[Math.floor(zones.length / 2)];
+    const y = start.y + 0.12 * start.length;
+    const v = (crop[1] + (crop[3] * y) / h + 0.036) / span;
+    if (v < 0 || v >= 1) return [];
+    const line = new Uint8Array(width * 4);
+    const prev = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+    try {
+      gl.readPixels(
+        0,
+        Math.floor((v * height) / 3),
+        width,
+        1,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        line,
+      );
+    } finally {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prev);
+    }
+    return zones.flatMap((b) => {
+      if (y < b.y || y > b.y + 0.3 * b.length) return [];
+      const col = Math.floor(width * (crop[0] + (b.x / w) * crop[2]));
+      return line[4 * col + 1] >= 128
+        ? [{ x: b.x, y, length: b.length + b.y - y }]
+        : [];
+    });
+  }
+  function draw(u) {
+    const [, low, mid, high] = u.cover;
+    span = low > 0.001 ? Math.max(0.15, u.skyLens[0] + 0.067) : 0;
+    if (
+      u.cloudLayout[0] &&
+      Math.max(
+        low,
+        mid,
+        high,
+        u.valley[0],
+        u.valley[1],
+        u.cloudLayout[3],
+        u.climate[0],
+      ) > 0.001
+    ) {
+      bind(field);
+      gl.bindFramebuffer(dst, fb);
+      gl.viewport(0, 0, width, height);
+      render(u);
+    }
+    bind();
+  }
+  return { prepare, draw, bind, stormCells };
+}

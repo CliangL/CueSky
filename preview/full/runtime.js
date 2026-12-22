@@ -1,0 +1,331 @@
+let catalog = {wallpapers: []};
+let loading;
+async function loadCatalog(){
+  loading ??= fetch("/catalog.json",{cache:"no-store"}).then(r=>{
+    if(!r.ok)throw Error("无法读取壁纸目录");
+    return r.json();
+  }).catch(e=>{loading=undefined;throw e});
+  catalog=await loading;
+}
+import { publicConfig } from "./catalog.js";
+import { localCities } from "../../cities.js";
+import { initialWidgets } from "../../web/layout.js";
+
+const stateKey = "cuesky.desktop.v1";
+const oldKey = "cuesky.preview.bookmarks.v1";
+const mediaPrefix = "cuesky-local:";
+const slots = new Map();
+const reverse = new Map();
+let storage, temporary;
+
+// On a NAS reached over LAN HTTP, getRandomValues is available even when
+// randomUUID is not. These IDs are local storage keys, never credentials.
+export function localId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const defaults = {
+  version: 1,
+  groups: ["工具", "阅读", "娱乐"],
+  items: [
+    ["GitHub", "https://github.com/", "工具"],
+    ["高德地图", "https://www.amap.com/", "工具"],
+    ["腾讯文档", "https://docs.qq.com/", "工具"],
+    ["知乎", "https://www.zhihu.com/", "阅读"],
+    ["豆瓣读书", "https://book.douban.com/", "阅读"],
+    ["哔哩哔哩", "https://www.bilibili.com/", "娱乐"],
+    ["网易云音乐", "https://music.163.com/", "娱乐"],
+  ].map(([name, url, group], i) => ({
+    id: "demo-" + i,
+    name,
+    url,
+    group,
+    pin: true,
+  })),
+  widgets: [],
+  tracks: [],
+  feeds: [],
+  engine: "百度",
+  config: {
+    city: "杭州",
+    region: "浙江省 · 中国",
+    lat: 30.27,
+    lon: 120.16,
+    landscape: true,
+    weatherFx: true,
+    opacity: 100,
+    shade: 0,
+    idleSeconds: 0,
+  },
+};
+
+// Only replace the untouched legacy samples, never a visitor's own arrangement.
+let starter;
+function loadStarter() {
+  return starter ??= fetch("/api/desktop-starter", { cache: "no-store" })
+    .then((r) => r.status === 200 ? r.json() : null)
+    .catch(() => null)
+    .then((items) => {
+      if (!items?.length) starter = undefined;
+      return items;
+    });
+}
+
+export function withStarter(state, items) {
+  if (!Array.isArray(items) || !items.length || !Array.isArray(state.items))
+    return state;
+  const original = state.items.length === defaults.items.length &&
+    state.items.every((item, n) => {
+      const demo = defaults.items[n];
+      return Object.keys(item).length === Object.keys(demo).length &&
+        Object.keys(demo).every((k) => item[k] === demo[k]);
+    });
+  if (original && !state.grids && !state.locks && !state.widgets?.length &&
+      JSON.stringify(state.groups) === JSON.stringify(defaults.groups)) {
+    return {
+      ...state,
+      groups: [...new Set(items.map((item) => item.group))],
+      items: structuredClone(items),
+      // Use the layout engine's responsive placements. Never copy a saved grid.
+      widgets: initialWidgets
+        .filter(({ id }) => ["headlines", "player", "month"].includes(id))
+        .map((widget) => ({ ...widget })),
+      config: {
+        iconGlass: { enabled: true, transparency: 29, frost: 0.5, tone: "color" },
+        ...state.config,
+      },
+    };
+  }
+  // Allow a previously edited desktop to inherit matching artwork, without
+  // re-adding deleted entries or changing any user-entered address.
+  const byURL = new Map(items.filter(i => i.url && i.icon).map(i => [i.url, i.icon]));
+  return { ...state, items: state.items.map(item => {
+    if (item.icon || item.serviceIcon || !byURL.has(item.url) ||
+        !defaults.items.some(i => i.id === item.id && i.url === item.url && i.name === item.name))
+      return item;
+    return { ...item, icon: byURL.get(item.url) };
+  }) };
+}
+
+function bookmark(input) {
+  try {
+    const url = new URL(input);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+function legacyState() {
+  const result = structuredClone(defaults);
+  try {
+    const old = JSON.parse(localStorage.getItem(oldKey));
+    if (!Array.isArray(old?.groups) || !Array.isArray(old.items)) return result;
+    result.groups = [
+      ...new Set(
+        old.groups.filter(
+          (g) => typeof g === "string" && g && !["常用", "全部"].includes(g),
+        ),
+      ),
+    ];
+    if (!result.groups.length) result.groups = defaults.groups;
+    result.items = old.items
+      .filter((i) => typeof i.title === "string" && bookmark(i.url))
+      .map((i, n) => ({
+        id: "import-" + n,
+        url: i.url,
+        name: i.title,
+        group: result.groups.includes(i.group) ? i.group : result.groups[0],
+        pin: i.group === "常用",
+      }));
+    if (["百度", "Bing", "Google", "站内"].includes(old.engine))
+      result.engine = old.engine;
+  } catch {}
+  return result;
+}
+
+function savedState() {
+  try {
+    return (
+      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? legacyState()
+    );
+  } catch {
+    return temporary ?? legacyState();
+  }
+}
+
+function openStorage() {
+  return (storage ??= new Promise((ok, fail) => {
+    const r = indexedDB.open("cuesky.media", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("files");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  }));
+}
+
+async function getMedia(ref, value) {
+  if (slots.has(ref)) return slots.get(ref);
+  const pending = (async () => {
+    const db = await openStorage();
+    const blob = await new Promise((ok, fail) => {
+      const tx = db.transaction("files", value ? "readwrite" : "readonly");
+      const store = tx.objectStore("files");
+      const r = value ? store.put(value, ref) : store.get(ref);
+      tx.oncomplete = () => ok(value || r.result);
+      tx.onerror = () => fail(tx.error);
+      tx.onabort = () => fail(tx.error);
+    });
+    if (!blob) return "";
+    const url = URL.createObjectURL(blob);
+    reverse.set(url, ref);
+    return url;
+  })().catch((error) => {
+    slots.delete(ref);
+    throw error;
+  });
+  slots.set(ref, pending);
+  return pending;
+}
+
+async function restoreMedia(value) {
+  if (typeof value === "string" && value.startsWith(mediaPrefix))
+    return getMedia(value).catch(() => "");
+  if (Array.isArray(value)) return Promise.all(value.map(restoreMedia));
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      await Promise.all(
+        Object.entries(value).map(async ([key, entry]) => [
+          key,
+          await restoreMedia(entry),
+        ]),
+      ),
+    );
+  return value;
+}
+
+async function addImage(body) {
+  if (
+    !(body instanceof Blob) ||
+    body.size > 48 * 1024 ** 2 ||
+    !/^image\/(png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(
+      body.type,
+    )
+  )
+    throw Error("请选择 48 MB 以内的图片");
+  const path = await getMedia(mediaPrefix + localId(), body);
+  const image = new Image();
+  image.src = path;
+  await image.decode();
+  return {
+    path,
+    size: { path, width: image.naturalWidth, height: image.naturalHeight },
+  };
+}
+
+async function weather(params, signal) {
+  const response = await fetch("/api/weather?" + params.toString(), { signal });
+  if (!response.ok)
+    throw Object.assign(Error("城市天气暂未获取"), {
+      status: response.status,
+      reason: response.headers.get("X-CueSky-Weather"),
+      retryAfter: Number(response.headers.get("Retry-After")) * 1000,
+    });
+  const data = await response.json();
+  if (data.source !== "met-norway") throw Error("城市天气数据无效");
+  return data;
+}
+
+// A package change replaces only the scene catalogue. Keep the editor,
+// local media, and unsaved appearance controls alive.
+export async function refreshCatalogue() {
+  loading = undefined;
+  await loadCatalog();
+  const current = savedState();
+  const wall = current.config?.wall;
+  let version;
+  if (wall?.startsWith("/api/files/") && !catalog.wallpapers.some(w => w.wall === wall)) {
+    const config = {...current.config};
+    delete config.wall;
+    delete config.wallSky;
+    delete config.wallSize;
+    const saved = await demoApi("state", {...current, config}, "PUT");
+    version = saved.version;
+  }
+  return {catalog, version};
+}
+
+export function sceneTitle(wall) {
+  if (!wall) return catalog.title ?? "内置壁纸";
+  return (
+    catalog.wallpapers.find((scene) => scene.wall === wall)?.title ??
+    "自定义壁纸"
+  );
+}
+
+export async function demoApi(route, body, method=body===undefined?"GET":"POST", signal) {
+  signal?.throwIfAborted();
+  const url = new URL(route, "https://preview.invalid/");
+  switch (url.pathname.slice(1)) {
+    case "state": {
+      if (method === "GET") {
+        const [, items] = await Promise.all([loadCatalog(), loadStarter()]);
+        const state = await restoreMedia(withStarter(savedState(), items));
+        state.config = publicConfig(state.config, catalog);
+        return state;
+      }
+      const current = savedState();
+      if (current.version !== body.version)
+        throw Error("布局已在另一个标签页保存，请刷新");
+      const config = { ...body.config };
+      delete config.alpine;
+      delete config.wallpapers;
+      delete config.title;
+      if (config.wall?.startsWith("/api/files/")) delete config.wallSky;
+      const saved = {
+        ...body,
+        config,
+        features: undefined,
+        version: current.version + 1,
+      };
+      const json = JSON.stringify(
+        saved,
+        (_, value) => reverse.get(value) ?? value,
+      );
+      try {
+        localStorage.setItem(stateKey, json);
+      } catch {
+        throw Error("浏览器无法保存这次修改，请检查站点存储权限或空间");
+      }
+      temporary = JSON.parse(json);
+      return { version: saved.version };
+    }
+    case "weather":
+      return weather(url.searchParams, signal);
+    case "cities":
+      return { cities: localCities(url.searchParams.get("q")) };
+    case "image":
+      return addImage(body);
+    case "audio":
+      if (!(body instanceof Blob) || body.size > 100 * 1024 ** 2)
+        throw Error("请选择 100 MB 以内的音频");
+      {
+        const id = localId();
+        const src = await getMedia(mediaPrefix + id, body);
+        return { id, src, url: src, title: body.name?.replace(/\.[^.]+$/, "") };
+      }
+    case "news":
+    case "music/search":
+      return [];
+    case "icon":
+      throw Error("公开预览可使用内置图标或从本机上传");
+    default:
+      if (route.startsWith("music/lyrics/")) return [];
+      throw Error("此功能需要个人站服务");
+  }
+}

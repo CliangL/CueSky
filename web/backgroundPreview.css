@@ -1,0 +1,318 @@
+/* Share the desktop's full-screen wallpaper view and navigation mask. */
+body:has(> .scenePreview[open]) {
+  overflow: hidden;
+}
+body:has(> .scenePreview[open]) #root > :not(.atmos) {
+  opacity: 0;
+  pointer-events: none;
+}
+dialog.scenePreview[open] {
+  padding: 12px max(12px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  touch-action: auto;
+}
+.sceneDock {
+  width: min(650px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 17px 20px 19px;
+  border-radius: 26px;
+  border: 1px solid #e2f3ff47;
+  background: linear-gradient(118deg, #273f58cf, #101f32df);
+  backdrop-filter: blur(28px) saturate(130%);
+  -webkit-backdrop-filter: blur(28px) saturate(130%);
+  box-shadow:
+    inset 0 1px #ffffff10,
+    0 16px 42px #00101f40;
+  color: #f2f9ff;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.sceneDock[data-folded] {
+  width: min(450px, 100%);
+  padding: 10px 14px;
+  border-radius: 34px;
+}
+.sceneDock button {
+  min-height: 34px;
+  gap: 5px;
+  color: #e3effb;
+  border-radius: 12px;
+  transition:
+    color 0.15s,
+    background-color 0.15s;
+}
+@media (hover: hover) {
+  .sceneDock button:enabled:hover {
+    background-color: #ffffff25;
+    color: white;
+  }
+}
+.sceneBar,
+.sceneFooter,
+.sceneWind,
+.sceneChoice {
+  display: flex;
+  align-items: center;
+}
+.sceneBar {
+  gap: 12px;
+}
+.sceneBar strong {
+  font-size: 28px;
+  letter-spacing: -0.6px;
+  font-weight: 550;
+}
+.sceneContext {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  font-size: 13px;
+  margin-right: auto;
+}
+.sceneContext span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sceneContext span + span {
+  color: #c5d8e9;
+  font-size: 11px;
+}
+.sceneBar button {
+  flex-shrink: 0;
+  min-width: 36px;
+  padding: 0 9px;
+  font-size: 13px;
+  border-radius: 20px;
+}
+.sceneBar .sceneExit {
+  background: #ffffff18;
+  padding: 0 13px;
+}
+.sceneBar .scenePlay,
+.sceneDock button[aria-pressed="true"] {
+  background: #d4edff;
+  color: #103352;
+  font-weight: 600;
+}
+.sceneBar .scenePlay {
+  width: 38px;
+  height: 38px;
+}
+.sceneDock .scenePlay:enabled:hover,
+.sceneDock button[aria-pressed="true"]:enabled:hover {
+  background: #eaf7ff;
+  color: #082a48;
+}
+.sceneDock input[type="range"] {
+  display: block;
+  padding: 0;
+  border: 0;
+  height: 26px;
+  margin: 0;
+  appearance: none;
+  background: var(--track, linear-gradient(#accce1a1, #accce1a1)) center / 100%
+    5px no-repeat;
+  cursor: pointer;
+}
+.sceneDock input:focus-visible {
+  outline: 2px solid #c5edff;
+}
+.sceneDock input.sceneTime {
+  margin: 9px 0 0;
+  --track: linear-gradient(
+    to right,
+    #697fb7,
+    #c291aa calc(var(--rise, 25%) - 4%),
+    #ffca88 var(--rise, 25%),
+    #97dbff calc(var(--rise, 25%) + 10%),
+    #9cdeff calc(var(--set, 75%) - 12%),
+    #ffbb75 var(--set, 75%),
+    #d68892 calc(var(--set, 75%) + 4%),
+    #647aba
+  );
+}
+.sceneDock input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 6px #0a254f88;
+}
+.sceneDock input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+}
+.sceneTimes,
+.sceneWeather,
+.sceneSeasons {
+  display: grid;
+  gap: 5px;
+}
+.sceneTimes {
+  grid-template-columns: repeat(6, 1fr);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.sceneTimes button {
+  min-height: 29px;
+}
+.sceneTimes button[aria-pressed="true"] {
+  color: #fff1cc;
+  background: #ffc26f29;
+}
+.sceneWeather {
+  grid-template-columns: repeat(var(--weather-count), 1fr);
+  gap: 7px;
+}
+.sceneWeather button {
+  flex-direction: column;
+  gap: 6px;
+  height: 60px;
+  background: #ffffff12;
+  font-size: 13px;
+}
+.sceneFooter {
+  margin-top: 14px;
+  gap: 22px;
+}
+.sceneSeasons {
+  flex: 1.15;
+  grid-template-columns: repeat(4, 1fr);
+  background: #06182c4a;
+  border-radius: 14px;
+  padding: 3px;
+}
+.sceneWind {
+  flex: 1;
+  gap: 8px;
+  white-space: nowrap;
+}
+.sceneWind input {
+  margin-inline: 4px;
+}
+.sceneWind span {
+  width: 57px;
+  text-align: right;
+  font-size: 13px;
+}
+.sceneResetWind {
+  margin-left: -14px;
+  width: 34px;
+  background: #ffffff12;
+}
+.sceneResetWind:disabled {
+  opacity: 0.45;
+}
+.sceneChoice {
+  justify-content: space-between;
+  border-top: 1px solid #fff2;
+  margin-top: 10px;
+  padding-top: 8px;
+  font-size: 12px;
+}
+.sceneChoice button {
+  color: #b3dfff;
+}
+.sceneClouds {
+  font-size: 13px;
+  color: #d4e7fa;
+}
+.sceneClouds [role="group"] {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 14px;
+  background: #06182c4a;
+}
+.sceneClouds button {
+  padding: 0 14px;
+  color: inherit;
+}
+@media (max-width: 590px) {
+  dialog.scenePreview[open] {
+    padding: 9px 9px max(12px, env(safe-area-inset-bottom));
+  }
+  .sceneDock,
+  .sceneDock[data-folded] {
+    padding: 13px;
+    font-size: 13px;
+  }
+  .sceneBar {
+    gap: 8px;
+  }
+  .sceneBar strong {
+    font-size: 23px;
+  }
+  .sceneBar button span {
+    display: none;
+  }
+  .sceneBar .sceneExit,
+  .sceneBar button {
+    min-width: 34px;
+    padding: 0;
+  }
+  .sceneContext {
+    font-size: 12px;
+  }
+  .sceneContext span + span {
+    font-size: 10px;
+  }
+  .sceneTimes {
+    gap: 2px;
+    margin-bottom: 9px;
+    font-size: 12px;
+  }
+  .sceneTimes button {
+    min-height: 33px;
+  }
+  .sceneWeather {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .sceneWeather button {
+    height: 39px;
+    flex-direction: row;
+    gap: 4px;
+  }
+  .sceneWeather svg {
+    width: 16px;
+  }
+  .sceneFooter {
+    display: grid;
+    gap: 9px;
+    margin-top: 11px;
+  }
+  .sceneWind {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 355px) {
+  .sceneBar {
+    gap: 5px;
+  }
+  .sceneBar strong {
+    font-size: 20px;
+  }
+  .sceneContext {
+    font-size: 11px;
+  }
+  .sceneDock,
+  .sceneDock[data-folded] {
+    padding-inline: 9px;
+  }
+}
+@media (max-height: 500px) {
+  dialog.scenePreview[open] {
+    padding-block: 6px max(6px, env(safe-area-inset-bottom));
+  }
+  .sceneDock {
+    padding-block: 10px;
+  }
+}

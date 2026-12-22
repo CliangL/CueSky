@@ -1,0 +1,18 @@
+# Optional read-only imports. Ordinary web installs only need the data volume.
+services:
+  cuesky:
+    environment:
+      CUESKY_PACKS: /wallpapers
+    volumes:
+      - type: bind
+        source: ../wallpapers
+        target: /wallpapers
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../library
+        target: /app/library
+        read_only: true
+        bind:
+          create_host_path: false

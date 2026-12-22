@@ -1,0 +1,16 @@
+import { smooth } from "./climate.js";
+
+// Irradiance is continuous through the handoff at -1° in directLight.
+// Cloud transmittance already accounts for reported visibility. Per-pixel
+// occlusion by the relief and the moving cloud shadow follow on the GPU.
+export function winterLight(enabled, c) {
+  const sun = c.sun.alt;
+  const night = 1 - smooth(-9, -1, sun);
+  const lunar = smooth(-1, 19, c.moon.alt) * c.moon.lit ** 1.6;
+  return [
+    Number(enabled),
+    night * lunar * c.direct,
+    night,
+    c.direct * smooth(-1, 5, sun),
+  ];
+}

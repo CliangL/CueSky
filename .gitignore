@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+.env*
+*.pem
+*.key
+*.cuesky
+*.license
+.DS_Store
+library/

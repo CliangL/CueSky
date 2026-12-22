@@ -1,0 +1,51 @@
+import { checkPacket } from "../sky/manifest.js";
+
+// Resolve compatibility before the renderer or map downloader can see a
+// packet. Existing descriptors without a manifest use the legacy path.
+function select(map, hash) {
+  try {
+    if (map?.manifest !== undefined && map.hash !== hash)
+      throw Error("Wrong original");
+    checkPacket(map);
+    if (map?.sceneIssue && !map.v) return { sky: null, issue: map.sceneIssue };
+    return { sky: map, issue: map?.sceneIssue };
+  } catch (error) {
+    return { sky: null, issue: error.sceneIssue ?? "incompatible-scene" };
+  }
+}
+
+function aspectOf(size) {
+  return Number.isInteger(size?.width) &&
+    size.width > 0 &&
+    Number.isInteger(size.height) &&
+    size.height > 0
+    ? size.width / size.height
+    : null;
+}
+export function wallpaper(config, mobile, width = 1600) {
+  const key = mobile && config.mobileWall ? "mobileWall" : "wall";
+  const path = config[key];
+  if(!path){
+    const map=config.alpine;
+    const {sky,issue}=select(map,map?.hash);
+    const src="/lake.png"+(sky?.hash?"?v="+sky.hash:"");
+    return {src,original:src,sky,sceneIssue:issue,aspect:aspectOf(sky)??1.6};
+  }
+  const saved = config[key + "Sky"];
+  const installed =
+    saved?.path === path && ["vision", "template"].includes(saved.source)
+      ? saved
+      : null;
+  const size = config[key + "Size"];
+  const local = /^\/api\/files\/([0-9a-f]{64}\.(jpg|png|webp|gif))$/.exec(path);
+  const selected=select(installed,local?.[1].slice(0,64));
+  const sky = selected.sky;
+  return {
+    src: local ? "/runtime/thumb/" + local[1] + "/" + width + ".webp" : path,
+    original: path,
+    sky,
+    sceneIssue: selected.issue,
+    aspect:
+      aspectOf(sky) ?? (size?.path === path ? aspectOf(size) : null) ?? 1.6,
+  };
+}

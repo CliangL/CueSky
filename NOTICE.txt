@@ -1,0 +1,33 @@
+CueSky standalone runtime
+SPDX-License-Identifier: MPL-2.0
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Scope of the notice
+The notice above applies to CueSky's own program code in cities.js,
+web/, sky/, preview/full/ and community/ in this standalone distribution,
+including the server, renderer, gallery, build and test code and container
+recipes. This central notice identifies the covered sources without
+changing shader text or embedded upstream notices.
+
+Independent materials
+Upstream software, data and adapted portions retain their applicable
+licenses and notices. See community/rights/credits.txt, the adjacent
+upstream licenses and the assembled /credits.txt. These include the MIT
+materials in web/landscape/ (Takram, tsParticles, PSRDnoise and three.js),
+the Inter Numeric outlines in web/clockDigits.js under the SIL Open Font
+License, and HYG, GeoNames and astronomical imagery under their own terms.
+
+This code license does not grant rights to CueSky names, marks, logos,
+characters, artwork, photographs, wallpaper collections or separately
+provided .cuesky content. It does not apply to data files, web/public/
+assets, the web/sample/ fixture or the separate authoring system. See
+each item's terms. No additional rights in those materials are implied.
+
+Source availability
+The source for CueSky 0.1.0-beta.1 is available free of charge at
+https://github.com/CliangL/CueSky/tree/v0.1.0-beta.1
+For official wallpaper terms see CONTENT.md in that source tree.
+See /credits.txt for third-party notices and applicable license texts.

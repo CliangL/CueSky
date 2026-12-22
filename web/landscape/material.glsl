@@ -1,0 +1,524 @@
+#if defined(LAKE_SPLIT) || defined(LAKE_MIST)
+uniform sampler2D surfaceData, responseData, irradiance;
+// The resolve stages temporarily borrow the albedo unit for float data.
+uniform highp sampler2D neutralColor;
+#else
+uniform sampler2D surfaceData, responseData, irradiance, neutralColor;
+#endif
+#ifdef FIELD_WIND
+// Move only registered stems. Geometry, unlike the sampled blade colour,
+// stays fixed at a boundary. The offline margin limits travel near a dike.
+vec2 fieldSource(vec2 p,vec4 zone,float shelter,inout float roll){
+  if(fieldStage.x<=0. || canopyWave.z<=.0001 || any(greaterThan(zone.rgb,vec3(0.))))return p;
+  vec2 size=vec2(textureSize(responseData,0));
+  vec2 at=p*size;
+  vec2 local=at-fieldRect.xy;
+  if(any(lessThan(local,vec2(0.))) || any(greaterThanEqual(local,fieldRect.zw)))return p;
+  float flex=texelFetch(responseData,ivec2(at),0).a;
+  if(flex<=0.)return p;
+  // A gust travels much farther than a rooted plant can lean. Sample its
+  // upstream history by looking downwind in the moving pressure field.
+  // Heavier heads relax more slowly. Keep this local to the crop, leaving
+  // the surface wind seen by the river and trees unchanged.
+  vec2 wind=canopyBend.xy;
+  vec2 travel=wind*vec2(358.,-131.);
+  float variety=field(at*vec2(.00086,.00115));
+  float lag=.16+.17*(1.-fieldStage.y)+.10*(variety-.5);
+  vec2 front=fieldFront(at);
+  vec2 tail=fieldFront(at+travel*lag);
+  float load=mix(front.x,tail.x,.38);
+  float change=front.x-tail.x;
+  float press=smoothstep(.11,.97,load);
+  // Short, asynchronous tip motion grows as a clump springs back.
+  // A steady breeze must not set every ear swinging at the same rate.
+  float phase=5.1*variety+.8*tail.y;
+  float ripple=sin(at.x*.046+phase-air.x*4.4)
+              +.56*sin(at.y*.052-.031*at.x-1.8*phase-air.x*6.7);
+  float flutter=fieldStage.y*ripple*(.19+.58*abs(change)+.18*load);
+  float weight=fieldStage.x*flex*(1.-.8*shelter);
+  float power=weight*canopyWave.z;
+  // Windward lean, shortening under load, then a smaller returning lift.
+  // Keep the near bases still and let the moving highlights travel on.
+  float reach=smoothstep(0.,.33,1.-local.y/fieldRect.w);
+  vec2 bend=mix(wind,canopyBend.zw,.5*fieldStage.y);
+  float lean=.16+.74*load+.26*change;
+  vec2 offset=weight*vec2(6.2*bend.x,-4.3*bend.y)*lean;
+  offset+=power*vec2(.95*flutter+.85*tail.y,8.6*press+2.2*change+.94*flutter);
+  offset*=reach;
+  // Anchor the cropped ends gradually instead of snapping them to the
+  // original position as the inverse footprint runs out of the image.
+  vec2 clearance=min(local,fieldRect.zw-local);
+  float scale=size.x/3840.;
+  vec2 src=at-offset*scale*smoothstep(vec2(0.),scale*vec2(44.,32.),clearance);
+  if(any(lessThan(src,fieldRect.xy+.5)) || any(greaterThan(src,fieldRect.xy+fieldRect.zw-.5)))return p;
+  if(texelFetch(responseData,ivec2(src),0).a<=0.)return p;
+  // Bent ears expose different sides to skylight even in diffuse weather.
+  // This scales the lit material before the fog pass. No emissive streaks.
+  // A narrow catching edge leads a darker trough. Its contrast follows
+  // the incident direction, with much less variation at a fixed base.
+  float face=dot(bend,lightDir.xy);
+  float relief=(.28-.11*face)*(press-.46)+(.41+.14*face)*change;
+  roll=power*mix(.18,1.,reach)*clamp(relief+.036*flutter,-.34,.39);
+  return src/size;
+}
+#endif
+#if defined(SEASON_PHOTO) && !defined(CANOPY_MOTION)
+uniform highp sampler2D seasonPivots;
+uniform vec4 seasonRect;
+#endif
+#ifndef PHOTO_LIGHTING
+uniform sampler2D depthData;
+#endif
+
+// Five-tap Catmull-Rom reconstruction, merging the two positive lobes per
+// axis. Drop the four tiny corner terms, preserve DC and bound overshoot.
+vec4 crownSample(sampler2D src,vec2 center,vec4 sides,vec4 weights){
+  vec4 c=textureLod(src,center,0.);
+  vec4 l=textureLod(src,vec2(sides.x,center.y),0.);
+  vec4 t=textureLod(src,vec2(center.x,sides.y),0.);
+  vec4 r=textureLod(src,vec2(sides.z,center.y),0.);
+  vec4 b=textureLod(src,vec2(center.x,sides.w),0.);
+  vec4 diff=weights.x*(l-c)+weights.y*(t-c)+weights.z*(r-c)+weights.w*(b-c);
+  return clamp(c+clamp(diff,-.055,.055),0.,1.);
+}
+
+// The clear master already contains scattered blue light, with additional
+// white vapour pooled in the valley. Estimate that second contribution at
+// the scale of a stand of trees, not individual needles. Invert only part
+// of the airlight, so successive ridges keep their natural separation.
+vec3 clearSlope(vec3 base,vec2 q,float distance0,float amount){
+  float y=lum(base);
+  vec3 stand=textureLod(neutralColor,q,4.).rgb;
+  float level=lum(stand);
+  float relief=y-level;
+  float hollow=(1.-smoothstep(.81,.91,distance0))*smoothstep(.32,.57,level);
+  // A dark treetop silhouetted against a bright fog bank is in front
+  // of it. Do not let the wider sample paint a dark rim on the crown.
+  hollow*=smoothstep(.04,.11,stand.b-stand.g)*smoothstep(-.21,-.02,relief);
+  float strength=amount*smoothstep(.09,.28,y)*(1.-smoothstep(.54,.77,y));
+  vec3 airlight=vec3(.43,.63,.92);
+  vec3 recovered=.17*(base-airlight)+.32*hollow*(base-vec3(.74,.83,.94));
+  // Limit contrast expansion on strong edges, particularly at the
+  // snowline. The detail comes exclusively from this patch of the master.
+  recovered+=.29*relief/(1.+sq(relief/.072));
+  return max(vec3(0.),base+strength*recovered);
+}
+
+// Extinction through the valley between the foreground and the next
+// ridge. Work in the registered source so land and reflection sample
+// the same parcel. A nearby crown cuts the ray short before the mist.
+float valleyDepth(vec2 p,float path){
+#ifdef PHOTO_LIGHTING
+  float h=skyHorizon()-p.y;
+#else
+  float h=camera.y-p.y;
+#endif
+  float reach=smoothstep(.53,.78,path)*smoothstep(.012,.057,h)
+             *(1.-smoothstep(.145,.223,h));
+  if(max(valley.x,valley.y)*reach<.001)return 0.;
+
+  // Both components of drift are integrated, never time * current wind.
+  // Mild shear between layers rolls thin streamers around larger banks.
+  vec2 drift=vec2(air.y,.14*lensWarp.z);
+  vec2 origin=vec2(p.x,-h)+valley.w*vec2(.87,.34);
+  float t=air.x*.001;
+  float roll=field((origin-.91*drift)*vec2(1.28,2.96)+vec2(.55*t,1.3*t))-.5;
+  float cloud=field((origin-1.35*drift)*vec2(1.86,5.8)+.23*roll+vec2(0.,2.6*t));
+  float curl=field((origin-1.74*drift)*vec2(4.2,13.6)+.12*cloud+vec2(-t,1.4*t));
+  float filament=field((origin-1.58*drift)*vec2(6.47,29.8)+
+      vec2(.12*cloud,.22*curl+.19*roll)+vec2(-.8*t,1.86*t))-.5;
+  // The authored valley is a source of moisture, not a static alpha
+  // silhouette. Mist can rise through its boundaries and dissipate.
+  float hollow=textureLod(details,p,4.).g;
+  float height=.073+.026*valley.z+.064*roll+.028*(curl-.5)+.009*filament;
+  float band=1.-smoothstep(.009,.056,abs(h-height));
+  float eddies=.68*cloud+.32*curl+.26*roll+.135*filament;
+  float pool=valley.x*band*smoothstep(.36,.69,eddies+.056*hollow);
+  // A hanging bank is coupled to the low wind above and slowed by the
+  // sheltered valley below. The dawn pool stays in the surface wind.
+  float bank=0.;
+  if(valley.y>.001){
+    vec2 shear=mix(drift,cloudDrift.xy*vec2(1.10,.31),.52);
+    vec2 lifted=(origin-shear)*vec2(1.77,5.63);
+    float shoulder=field(lifted+vec2(.075*curl,.23*roll))-.5;
+    float wisps=field(lifted*vec2(2.8,4.1)+vec2(0.,.41*shoulder)+.18*curl)-.5;
+    float crest=.113+.068*shoulder+.029*roll-.28*lowerAir.x;
+    float band0=1.-smoothstep(.015,.087,abs(h-crest-.015*wisps));
+    float gaps=.42+.69*shoulder+.24*wisps+.19*(cloud-.5)+.17*filament;
+    bank=valley.y*band0*smoothstep(.25,.68,gaps+.09*hollow);
+  }
+  float tendrils=1.+(.31+.28*lowerAir.w)*filament;
+  float depth=2.61*pool+2.12*bank*(1.-.62*pool);
+#ifdef VOLUME_CLOUDS
+  tendrils*=mix(.31,1.79,suspended(p,path));
+#endif
+  return reach*depth*tendrils;
+}
+
+// Work in linear light. The optional neutral colour plate has already had
+// directional lighting removed by the author. The photo remains the fallback.
+vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
+  vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
+  vec4 response=textureGrad(responseData,p,dx,dy);
+  vec4 space=textureGrad(depthData,p,dx,dy);
+#ifdef PHOTO_LIGHTING
+  // An optical atlas does not opt a new scene into alpine snow or tint.
+  const bool registered=false;
+#else
+  bool registered=skyLens.z>.5;
+#endif
+  float canopy=zone.b*features.w;
+#ifdef CANOPY_MOTION
+  vec4 rear;
+  float reveal,roll;
+  vec2 q=crownSource(p,vec2(textureSize(neutralColor,0)),space,rear,reveal,roll);
+#ifdef FIELD_WIND
+  if(all(equal(q,p)))q=fieldSource(p,zone,space.b,roll);
+#endif
+  if(any(notEqual(p,q))){
+    response=textureGrad(responseData,q,dx,dy);
+    space=textureGrad(depthData,q,dx,dy);
+    space.r=mix(space.r,rear.w,reveal);
+  }
+#else
+  float sway=response.a*canopy*sat(air.w/43.)*(1.-space.b);
+#ifdef SEASON_PHOTO
+  vec2 plateSize=vec2(textureSize(responseData,0));
+  vec2 localPoint=p*plateSize-seasonRect.xy;
+  bool inCrop=all(greaterThanEqual(localPoint,vec2(0.))) && all(lessThan(localPoint,seasonRect.zw));
+  // A mip or a bilinear footprint may include a moving neighbour. Only
+  // the exact registered pixel can authorize motion in a seasonal crop.
+  if(inCrop) sway=texelFetch(responseData,ivec2(p*plateSize),0).a*canopy*sat(air.w/43.)*(1.-space.b);
+#endif
+  vec2 q=p;
+  if(sway>.001){
+    // Integrated crosswind carries gusts across stands. The flexibility
+    // map anchors every trunk, and shields the lower, denser branches.
+    vec2 flow=p*vec2(2.63,1.29)-vec2(air.y*5.8,.007*air.x);
+    float drift=field(flow)-.5;
+    float eddy=field(flow*vec2(2.17,1.43)-vec2(air.y*2.1,.003*air.x))-.5;
+    float gust=clamp(air.z/24.,-1.,1.)*(.5+1.36*drift+.5*eddy);
+    vec2 probe=p+vec2(.0012*gust,.00014*abs(gust))*sway;
+#ifdef SEASON_PHOTO
+    if(inCrop){
+      ivec4 bytes=ivec4(texelFetch(seasonPivots,ivec2(localPoint),0)*255.+.5);
+      vec2 pivot=vec2(bytes.xy+256*ivec2(bytes.z>>4,bytes.z&15));
+      vec2 limit=vec2(bytes.w>>4,bytes.w&15);
+      float reach=smoothstep(0.,76.,length(localPoint-pivot));
+      vec2 bow=vec2(gust,abs(gust)*.36+drift*.25);
+      if(bytes.w>0 || any(notEqual(bytes.xyz,ivec3(255))))
+        probe=p+limit*clamp(bow*reach*sway,-1.,1.)/plateSize;
+    }
+#endif
+    q=mix(p,probe,smoothstep(.65,.98,textureLod(zones,probe,0.).b));
+    if(registered)response=textureGrad(responseData,q,dx,dy);
+  }
+#endif
+  // At enlargement, reconstruct the substrate, shoots and deposition
+  // in the same footprint. Keep bilinear coverage on the outer contour.
+  vec3 base=textureGrad(neutralColor,q,dx,dy).rgb;
+#ifdef CANOPY_MOTION
+  base=mix(base,rear.rgb,reveal);
+#endif
+  float imprint=registered?textureGrad(opticsData,q,dx,dy).a:0.;
+  float footprint=pixel.y*float(textureSize(neutralColor,0).y);
+  float zoom=(1.-smoothstep(.56,1.,footprint))*smoothstep(.7,.99,canopy);
+  if(registered && zoom>.001){
+    vec2 size=vec2(textureSize(neutralColor,0));
+    vec2 grid=q*size-.5;
+    vec2 f=fract(grid);
+    vec2 lo=-.5*f*(1.-f)*(1.-f);
+    vec2 hi=-.5*f*f*(1.-f);
+    vec2 mid=1.-lo-hi;
+    vec2 pos=floor(grid)+.5;
+    vec2 center=(pos+(.5+f*(2.-1.5*f))*f/mid)/size;
+    vec4 sides=vec4((pos-1.)/size,(pos+2.)/size);
+    vec4 weights=vec4(lo,hi)*mid.yxyx;
+    base=mix(base,crownSample(neutralColor,center,sides,weights).rgb,zoom);
+    response.gb=mix(response.gb,crownSample(responseData,center,sides,weights).gb,zoom);
+    imprint=mix(imprint,crownSample(opticsData,center,sides,weights).a,zoom);
+  }
+  vec4 geom=textureGrad(irradiance,q,dx,dy);
+#ifdef PHOTO_LIGHTING
+  float rough=response.r;
+  float wet=space.a*state.x*space.g;
+#else
+  // Snow mass, roughness, and slope are independent of the seasonal tint.
+  // A daily thaw sees static sky exposure and slope, never the current
+  // cloud shadow or the change of light direction at moonrise.
+  float exposure=geom.b*geom.a;
+  float retention=response.g*smoothstep(.1,.98,geom.a);
+  retention*=1.-.48*state.z*exposure;
+  retention*=1.-.55*canopy*response.a;
+  float mass=space.a*climate.z*(.72+.14*state.y+.14*state.w);
+  float dust=1.-exp(-2.35*mass*retention);
+  // The crown intercepts snow in clusters on exposed boughs. Preserve
+  // dark gaps between branches even when the ground is fully covered.
+  if(!registered && canopy>.001 && dust>.0001){
+    vec2 a=weatherUV(q);
+    float bough=field(a*vec2(7.4,4.3))*.61+field(a*vec2(24.,18.))*.39;
+    float catchment=bough+.27*(geom.a-.5)+.4*(geom.b-.75);
+    float patches=smoothstep(.665-.32*dust,.855-.32*dust,catchment);
+    dust=mix(dust,dust*(.085+1.18*patches),canopy);
+  }
+  // The snow mask follows the authored treetop or rock edge. Pixels
+  // without a material assignment and protected areas cannot collect snow.
+  float chill=sat(.72*state.y+.45*climate.w)*(1.-.75*state.z)*(1.-.71*state.x);
+  // Distant timberline and stony beach share the opaque rock channel.
+  // Blue in the depth map encodes tree cover on the far slopes.
+  float bank=zone.a*smoothstep(.004,.016,.020-(camera.y-p.y));
+  float farTree=max(0.,zone.a-bank)*space.b*features.w;
+  float wood=sat(canopy+farTree);
+  float blanket=smoothstep(.14,.57,climate.z)*(1.-.72*state.z);
+  if(registered) {
+    // Frost follows individual exposed needles and the bank. It cannot
+    // accumulate as snow mass in a prolonged dry freeze.
+    float rime=chill*response.b;
+    float fall=(1.-exp(-climate.z*(2.6+1.72*state.w)))*(1.-.63*state.z);
+    float load=response.g*fall*(1.-.22*state.z*exposure);
+    float crystal=1.-(1.-.47*rime)*(1.-sat(load*(1.18+.19*state.w)));
+    float thick=smoothstep(.22,.89,crystal);
+    float mantle=mix(sq(sat(crystal))*.72,mix(.70*thick,.78*crystal,.42),blanket);
+    float rock=dust*(.17+.91*smoothstep(.44,.91,response.g));
+    // Keep the blue aerial perspective. On the shore wind redistributes
+    // snow between stones, with a little white rime even on dry cold days.
+    float distant=(.23+.18*smoothstep(.26,.87,response.g))*fall+.08*rime;
+    float ledge=smoothstep(.15,.76,response.g);
+    float beach=fall*(.27+.66*ledge)+chill*(.12+.36*ledge)*(1.-.83*fall);
+    dust=mix(rock,mantle,canopy);
+    dust=mix(dust,distant,farTree);
+    dust=mix(dust,beach,bank);
+  }
+  float support=sat(zone.a+canopy);
+  float snow=support*sat(max(dust,detail.r*space.a*.48));
+  float rough=mix(response.r,.87,snow);
+  float wet=space.a*state.x*(1.-snow)*space.g;
+  float sheen=wet*(1.-rough)*(.035+.1*(1.-geom.a));
+  if(registered){
+    // High cirrus can shade a slope without adding mist to the valley.
+    // Rain, falling snow, reduced visibility and low ceilings obscure it.
+    float damp=max(max(climate.x,skyLens.w),max(.85*cover.y,max(climate.y,.76*focus.w)));
+    float clearAir=1.-smoothstep(.04,.95,damp);
+    float ridge=clearAir*max(.0,zone.a-bank)*(1.-detail.r);
+    if(ridge>.001)base=clearSlope(base,q,space.r,ridge);
+    // Relight the same daylight exposure in every season. The master
+    // already resolves highlights on individual needles and stones.
+    // Attenuate skylight and direct light separately, keeping local
+    // colour ratios and contact shadows even under a closed sky.
+    float angle=warmth();
+    float directSky=localSun(cloud);
+    float sunFace=geom.g*geom.r;
+    float leaf=wood*(1.-snow);
+    float patchLight=field(weatherUV(q)*vec2(1.78,2.9)+.16*lightDir.xy);
+    float bounce=.88+.12*space.g;
+    // Meter the sky and diffuse ground together. Do not extinguish the
+    // ambient fill when the stars fade or when direct light changes side.
+    vec3 tint=mix(vec3(.465,.829,1.30),vec3(.754,.829,.91),lightCurve.y);
+    tint+=angle*vec3(.041,.002,-.034);
+    vec3 skylight=tint*lightCurve.x*bounce*(1.-.16*cover.x-.12*climate.y);
+#ifdef SCENE_LIGHTING
+    // This registered plate is display-encoded, unlike linear albedo.
+    skylight=mix(skylight,.92*sqrt(sceneDiffuse(geom.a))*bounce,sceneLight.x);
+#endif
+    // Cool conifer shadows, warm rock faces. Bank, forest and slopes
+    // have one moving cloud shadow, with no independently shifted RGB.
+    vec3 sunColor=mix(vec3(.258,.181,.093),vec3(.58,.212,.036),angle);
+#ifdef SCENE_LIGHTING
+    sunColor=mix(sunColor,vec3(.258,.204,.134)*sunTint.rgb,sceneLight.x);
+#endif
+    float slope=mix(.30+1.05*sunFace,.22+.45*patchLight+.85*sunFace,wood);
+#ifdef SCENE_LIGHTING
+    slope=mix(slope,sunFace*(1.22+.25*wood*(patchLight-.5)),sceneLight.x);
+#endif
+    // A diffuse blue fill remains on the shadow side of an exposed ridge.
+#ifdef SCENE_LIGHTING
+    skylight*=1.-.13*directSky*(1.-sunFace)*(.32+.68*geom.g)*(1.-sceneLight.x);
+#else
+    skylight*=1.-.13*directSky*(1.-sunFace)*(.32+.68*geom.g);
+#endif
+    vec3 lit=skylight+sunColor*slope*directSky;
+    float silver=localMoon(cloud);
+    lit+=vec3(.055,.074,.11)*silver*(.16+.84*sunFace);
+    vec3 daylight=base*lit*(1.-(.17-.04*night())*wet);
+    daylight+=vec3(.012,.016,.021)*cover.x*day();
+    daylight+=vec3(.005,.010,.018)*(1.-lightCurve.y);
+    float sap=smoothstep(.008,.07,base.g-base.b)*smoothstep(-.014,.055,base.g-base.r);
+    daylight*=mix(vec3(1.),vec3(.946,1.035,1.08),leaf*sap*season.y);
+    daylight+=vec3(.002,.027,.012)*leaf*imprint*season.y*directSky;
+    // Small clusters of new growth catch spring light. The evergreen
+    // canopy keeps its shaded green in autumn. Exclude stones, pale
+    // deadwood and blue distant haze, even at the snow line.
+    float tips=canopy*sap*imprint*(1.-snow)*day();
+    daylight*=1.+tips*(season.x*vec3(.115,.155,.046)
+                      +season.z*vec3(.145,.012,-.075));
+    // Neutralize chlorophyll in a prolonged freeze. Exposure and dry
+    // deadwood still come from the same branch, not an alternate view.
+    vec3 dormant=lum(daylight)*vec3(.786,.985,1.19);
+    // Wet needles lose surface rime immediately. Their underlying colour
+    // recovers over the multi-day freeze/thaw, not in a single shower.
+    float dormancy=sat(.66*state.y+.57*climate.w);
+    float winter=max(max(.89*chill,.94*blanket),.80*dormancy);
+    daylight=mix(daylight,dormant,sat(wood+bank)*winter);
+    daylight*=1.-.15*blanket*canopy*(1.-imprint);
+    daylight+=sheen*vec3(.045,.085,.113)*(.20+.8*day());
+    float settled=sat(dust*support*(1.-.84*detail.r));
+    vec3 iceSky=mix(lit,vec3(.86,.94,1.02),day()*(.58+.21*cover.x));
+    vec3 powder=vec3(.93,.979,1.)*iceSky*(.79+.21*lum(base));
+    vec3 rgb=mix(daylight,powder,settled);
+    rgb+=vec3(.05,.067,.096)*chill*imprint*canopy*day();
+    if(detail.r>.002){
+      vec2 xy=textureGrad(surfaceData,q,dx,dy).rg*2.-1.;
+      float facing=smoothstep(-.02,.53,dot(xy,lightDir.xy))*(.52+.48*geom.g);
+      // At -1 degree lightDir transfers between sun and moon. Fade the
+      // last solar colour before that change of direction.
+      float snowbeam=angle*smoothstep(-1.,.8,sun.z)*detail.r*facing*(1.-.94*cloud);
+      vec3 summit=vec3(1.39,.74,.47)*base+vec3(.055,.012,.036);
+      rgb=mix(rgb,min(summit,vec3(1.)),sat(snowbeam*1.32));
+      rgb+=vec3(.09,.13,.18)*silver*facing*detail.r*base.g;
+    }
+    // The exposed rock on a near bank shares the forest's depth,
+    // even where the tree mask stops at the last row of trunks.
+    float margin=smoothstep(.0,.027,camera.y-p.y);
+    float bankDepth=.105+.56*(1.-abs(2.*p.x-1.));
+    float path=mix(min(space.r,bankDepth),space.r,margin);
+    if(winterLight.x>.5 && max(chill,climate.z)>.0){
+      vec4 deposit=textureGrad(winterData,q,dx,dy);
+      rgb=snowRelief(rgb,base,deposit,geom,cloud,canopy,bank,farTree,
+                     detail.r,chill,path,detail.g);
+    }
+    return alpineAir(rgb,p,path,valleyDepth(p,path),cloud);
+  }
+#endif
+  vec3 albedo=pow(max(base,vec3(0.)),vec3(2.2));
+#ifndef PHOTO_LIGHTING
+  if(canopy>.001 && habitat.x>.0){
+    // Phase varies with shelter and exposure. The species gate prevents
+    // an evergreen skyline from turning into a uniform orange strip.
+    float leafPhase=field(weatherUV(q)*vec2(1.8,.91));
+    float turn=smoothstep(.14,.86,season.z+.39*(leafPhase-.5)+.17*(geom.a-.5));
+    vec3 autumn=mix(vec3(1.53,.66,.32),vec3(2.3,.93,.4),leafPhase);
+    vec3 leaf=mix(vec3(1.),autumn,turn);
+    leaf*=mix(vec3(1.),vec3(.9,1.13,.89),season.x);
+    albedo*=mix(vec3(1.),leaf,habitat.x*canopy);
+  }
+#endif
+  albedo*=1.-.26*wet;
+#ifndef PHOTO_LIGHTING
+  // Preserve substrate contrast under a thin snow layer. Never treat
+  // overcast snow as a flat replacement colour.
+  float scatter=(.64+.36*geom.b)*(.61+.39*lum(base));
+  albedo=mix(albedo,vec3(.78,.84,.92)*scatter,snow);
+#endif
+  float sunlit=localSun(cloud);
+  float moonlit=.035*localMoon(cloud);
+  float beam=mix(sunlit,moonlit,lightDir.w)*geom.r*geom.g;
+  // Author-supplied linear-albedo materials use the same sky meter.
+#ifdef PHOTO_LIGHTING
+#ifdef SCENE_LIGHTING
+  vec3 ambient=mix(photoAmbient()*(.68+.32*geom.a),sceneDiffuse(geom.a),sceneLight.x);
+  ambient*=mix(.24,1.,space.g)*mix(.33,1.,geom.b);
+#else
+  vec3 ambient=photoAmbient()*mix(.24,1.,space.g)*mix(.33,1.,geom.b)*(.68+.32*geom.a);
+#endif
+  // Distant colour in a daylight photograph already includes airlight.
+  // Do not relight it as exposed rock. Feather optical distance across
+  // estimated ridges without filtering colour, silhouettes or normals.
+  float path=space.r;
+  if(path>.51 && features.y>.5){
+    float optical=textureLod(depthData,p,2.).r;
+    path=mix(path,optical,smoothstep(.51,.66,path));
+  }
+  float column=features.y*smoothstep(.53,.98,path);
+  float blueAir=column*smoothstep(.04,.40,base.b-base.r);
+  albedo=mix(albedo,vec3(lum(albedo)),.16*blueAir);
+  ambient*=1.-.18*blueAir;
+  // Treat the glow as diffuse sky irradiance, leaving the original direct
+  // and shadow terms alone. Exposed slopes receive more than the forest floor.
+  float arch=photoTwilight();
+  if(arch>.0){
+    float toward=.5+.5*cos((p.x-sun.x)*skyFov());
+    float openSky=geom.b*space.g*(.44+.56*geom.a);
+    vec3 bounce=mix(vec3(.49,.015,.09),vec3(.85,.15,-.16),toward);
+    ambient*=1.+arch*openSky*bounce;
+  }
+  beam*=1.-.80*column;
+#else
+  vec3 ambient=mix(vec3(.265,.53,1.18),vec3(.54,.65,.78),lightCurve.y);
+  ambient*=pow(lightCurve.x,2.2);
+  ambient*=mix(.24,1.,space.g)*mix(.33,1.,geom.b)*(.68+.32*geom.a)*(1.-cover.x*.25);
+#endif
+  vec3 tint=mix(mix(vec3(1.,.93,.79),vec3(1.,.49,.24),dusk()),vec3(.53,.69,1.),lightDir.w);
+#ifdef SCENE_LIGHTING
+  tint=sceneBeamColour(tint);
+#endif
+  vec3 result=albedo*(ambient+beam*tint*1.14);
+#ifdef CANOPY_MOTION
+  result*=1.+roll*(1.-reveal);
+#endif
+  if(beam>.0001 && rough<.94){
+    vec2 xy=textureGrad(surfaceData,q,dx,dy).rg*2.-1.;
+    vec3 normal=normalize(vec3(xy,geom.a));
+    vec3 halfway=normalize(lightDir.xyz+vec3(0.,.84,.54));
+    float gloss=clamp(1.-rough+.35*wet,.05,.96);
+    float sparkle=pow(max(0.,dot(normal,halfway)),8.+gloss*105.);
+    result+=beam*tint*gloss*sparkle*(.055+.27*wet);
+  }
+#ifdef PHOTO_LIGHTING
+  // A wet surface reflects the available sky, even when neither luminary
+  // is above the horizon. The shadow ray changes source at twilight and
+  // must not switch this diffuse reflection on or off.
+  float skyView=geom.b*(.25+.75*geom.a);
+  result+=ambient*skyView*wet*(1.-rough)*(.035+.1*(1.-geom.a));
+  if(column>.0){
+    // Replace a fraction of the long path with this instant's diffuse
+    // sky radiance before fog and the one shared exposure operation.
+    float altitude=max(0.,skyAltitude(p.y));
+    vec3 airlight=skyGradient(p,altitude,length(weatherUV(p-sun.xy)),length(weatherUV(p-moon.xy)));
+    float extinction=night()*smoothstep(.53,.85,path);
+    result=mix(result*(1.-.80*extinction),pow(max(airlight,vec3(0.)),vec3(2.2)),.14*column);
+  }
+  // Roll off bright petals and plaster before display encoding. Scale
+  // all channels together to preserve hue and leave midtones unchanged.
+  float peak=max(result.r,max(result.g,result.b));
+  float excess=max(0.,peak-.80);
+  result*=1.-excess*excess/(max(.80,peak)*(.20+excess));
+#else
+  result+=sheen*mix(vec3(.06,.09,.15),vec3(.54,.66,.78),day())*(.35+.65*cloud);
+#endif
+  vec3 rgb=pow(clamp(result,0.,1.),vec3(1./2.2));
+#ifdef PHOTO_LIGHTING
+  vec4 layers=vec4(path,0.,0.,0.);
+  if(climate.x>.001){
+    // Distance estimates can change abruptly at a segmentation boundary.
+    // Integrate the extinction footprint, never blur colour or the sky mask.
+    vec2 size=vec2(textureSize(depthData,0));
+    float lod=max(0.,log2(size.y/2160.));
+    float local=textureLod(depthData,q,lod+3.25).r;
+    float broad=textureLod(depthData,q,lod+5.1).r;
+    float support=mix(local,broad,.60);
+    float confidence=1.-smoothstep(.005,.065,abs(space.r-support));
+    layers.x=mix(support,space.r,.11+.53*confidence);
+    layers.w=textureGrad(surfaceData,q,dx,dy).b;
+#ifdef CANOPY_MOTION
+    vec2 coord=q*size-seasonRect.xy;
+    if(all(greaterThanEqual(coord,vec2(0.)))&&all(lessThan(coord,seasonRect.zw))){
+      vec4 gate=crownData(ivec2(coord),1);
+      // A confirmed opening must retain the distant foliage it exposes.
+      if(gate.r>.5 && gate.b<.5 && gate.g<.5)
+        layers.x=mix(space.r,layers.x,smoothstep(.08,.5,gate.g));
+    }
+    if(reveal>0.){
+      layers.x=min(layers.x,textureGrad(depthData,q,dx,dy).r);
+      layers.yz=vec2(rear.w,reveal);
+    }
+#endif
+  }
+  return photoAir(rgb,p,path,valleyDepth(p,path),cloud,layers);
+#else
+  return alpineAir(rgb,p,space.r,valleyDepth(p,space.r),cloud);
+#endif
+}
+
+vec3 preserve(vec2 p,vec2 pixel){
+ return textureGrad(photo,p,vec2(pixel.x,0.),vec2(0.,pixel.y)).rgb;
+}

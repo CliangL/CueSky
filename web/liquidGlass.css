@@ -1,0 +1,454 @@
+/* The wallpaper supplies the colour. Keep blur local to each control and
+   paint the highlights inside its bounds, including during a rail resize. */
+.deskTop,
+.deviceHeader {
+  --nav-x: max(env(safe-area-inset-left), clamp(16px, 2.1vw, 36px));
+  --nav-y: max(env(safe-area-inset-top), clamp(14px, 2.4svh, 30px));
+  display: flex;
+  height: auto;
+  padding: 0;
+}
+.deskTop {
+  position: absolute;
+  top: var(--nav-y);
+  left: var(--nav-x);
+  right: max(var(--nav-x), env(safe-area-inset-right));
+  width: auto;
+  max-width: none;
+  justify-content: space-between;
+  gap: 4px;
+  pointer-events: none;
+  margin: 0;
+  z-index: 81;
+}
+.deviceHeader {
+  width: auto;
+  max-width: none;
+  justify-content: space-between;
+  margin: var(--nav-y) max(env(safe-area-inset-right), var(--nav-x))
+    var(--nav-y) var(--nav-x);
+}
+.deviceNav.glass {
+  position: relative;
+  width: fit-content;
+  padding: 4px;
+  gap: 0;
+  --frost: 15px;
+  --tint: #102d4766;
+}
+.deviceNav button {
+  flex: none;
+  position: relative;
+  width: 42px;
+  height: 38px;
+  padding: 0;
+  color: white;
+  filter: drop-shadow(0 1px 2px #04132a35);
+}
+.deviceNav button + button::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  height: 15px;
+  width: 1px;
+  background: #ffffff40;
+}
+.deviceNav button:is(.on, :hover, :focus-visible) {
+  background: linear-gradient(#ffffff46, #ecf6ff1c);
+  box-shadow:
+    inset 0 1px #fffa,
+    0 2px 6px #0d27411f;
+  border-color: transparent;
+}
+.deviceNav :is(.on, :hover, :focus-visible) + button::before,
+.deviceNav button:is(.on, :hover, :focus-visible)::before {
+  opacity: 0;
+}
+.deskTop :is(nav, .actions) {
+  pointer-events: auto;
+}
+body[data-desk-idle] .deskTop :is(nav, .actions) {
+  pointer-events: none;
+}
+.deskTop .actions {
+  gap: clamp(4px, 1.2vw, 10px);
+}
+:is(.deskTop, .deviceHeader) .actions .pill {
+  --tint: #102d4766;
+  --frost: 15px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  position: relative;
+  border-radius: 50%;
+}
+.deskTop .actions button:last-child:focus-visible::after {
+  right: 0;
+}
+/* Only the glyphs catch light. The hit area stays clear, including in
+   high-contrast mode. A soft shadow separates them from bright clouds. */
+.homeDesk .when {
+  justify-self: center;
+  min-width: 0;
+  text-align: left;
+  max-width: 100%;
+  padding: 8px 0;
+}
+.when .clock {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 1.95vw, 36px);
+  min-width: 0;
+}
+/* The filter shades a static shape. Only the clipped backdrop samples
+   the live scene. Keep the clock selectable and readable to AT. */
+.glassTime {
+  position: relative;
+  flex: none;
+  display: block;
+  height: clamp(62px, min(9svh, 6.5vw), 110px);
+}
+.glassTime > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.glassTime::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: var(--time-mask);
+  -webkit-backdrop-filter: blur(5px) saturate(107%) brightness(1.58);
+  backdrop-filter: blur(5px) saturate(107%) brightness(1.58);
+}
+.glassTime svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.when .clock > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  filter: drop-shadow(0 1px 2px #00153080);
+}
+.clockDate {
+  letter-spacing: 0.035em;
+  font-size: clamp(14px, 1.03vw, 18px);
+  font-weight: 500;
+  word-spacing: 0.2em;
+  line-height: 1.4;
+}
+.when .clockWeather {
+  display: flex;
+  align-items: center;
+  font-size: clamp(16px, 1.24vw, 22px);
+  line-height: 1.4;
+  font-weight: 540;
+  gap: 0.38em;
+  color: #fff;
+}
+.clockWeather b {
+  font-weight: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 9em;
+}
+/* Small glyphs need a narrower lip and more transmission contrast. */
+.homeDesk ~ .dailyQuote .quoteText {
+  text-align: right;
+  justify-content: flex-end;
+  text-shadow: none;
+  filter: drop-shadow(0 1px 1px #020f24a3) drop-shadow(0 2px 5px #00132257);
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .when :is(.clockDate, .clockWeather),
+  .dailyQuote .quoteText :is(span, cite) {
+    color: transparent;
+    background-image: linear-gradient(
+      179deg,
+      white 12%,
+      #f6fbfff5 30%,
+      #e6f4ffcf 46%,
+      #d4eaffa8 61%,
+      #ffffffef 84%
+    );
+    background-clip: text;
+    -webkit-background-clip: text;
+    text-shadow:
+      0 -0.5px 0 #ffffff48,
+      0 0.7px 1.2px #06203d36;
+  }
+  .quoteText cite::before {
+    background: #ffffffa1;
+  }
+}
+.clockWeather svg {
+  color: #f4faff;
+}
+.clockWeather svg:first-child {
+  width: 1.22em;
+  height: 1.22em;
+  filter: drop-shadow(0 1px 2px #05274f38);
+}
+.clockWeather .daySun {
+  color: #ffe593;
+  fill: #ffce5a;
+}
+.clockWeather svg:last-child {
+  opacity: 0.75;
+}
+.when[aria-expanded="true"] .clockWeather svg:last-child {
+  transform: rotate(180deg);
+}
+.homeDesk .finder .search {
+  position: relative;
+  --frost: 15px;
+  --tint: rgb(22 42 65 / 0.14);
+  --rim: inset 0 -1px 3px #d2ecff42;
+  transition:
+    background-color 160ms,
+    box-shadow 160ms;
+}
+.homeDesk .finder .search:focus-within {
+  --tint: rgb(22 42 65 / 0.1);
+  --rim: inset 0 -1px 5px #c5e7ff88, inset 0 2px 10px #f4fcff38;
+}
+.homeDesk .finder .search:has(input:focus-visible) {
+  outline: 2px solid #d5edff85;
+  outline-offset: -2px;
+}
+
+/* Specular light at opposing corners, with no flat white outline.
+   The controls use a thinner sheet than the cards containing small text. */
+:is(
+  .deviceNav.glass,
+  .deviceHeader .pill,
+  .homeDesk .search,
+  .categoryDock .tabs.glass,
+  .deskTop .actions .pill,
+  .homeDesk .bloc .widget.glass:not(:where(.photoAlbum)),
+  .homeDesk .results,
+  .cityPopup.weatherCities,
+  .lanCard,
+  .wallPreview .pill,
+  .servers .server.glass,
+  .netCount.glass,
+  .networkPanels details.glass
+) {
+  --reflection:
+    radial-gradient(ellipse 85% 95% at 82% 128%, #d1edff1e, transparent 85%),
+    radial-gradient(ellipse 76% 95% at 9% -15%, #ffffff32, transparent 88%),
+    linear-gradient(135deg, #e0f3ff11 5%, #f5fbff03 48%, #ecfaff18);
+  background: var(--reflection), var(--tint, #0e223f73);
+  border-color: transparent;
+  box-shadow:
+    inset 1px 1px 1px #fff4,
+    inset -1px -1px 1px #e4f6ff30,
+    inset 0 1px 5px #f3faff24,
+    inset 0 -2px 7px #eaf7ff19,
+    var(--rim, inset 0 -1px 2px #2139561c);
+  -webkit-backdrop-filter: blur(var(--frost, 22px)) saturate(155%);
+  backdrop-filter: blur(var(--frost, 22px)) saturate(155%);
+}
+:is(
+  .deviceNav.glass,
+  .homeDesk .search,
+  .categoryDock .tabs.glass,
+  .deskTop .actions .pill,
+  .homeDesk .bloc .widget.glass
+)::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  z-index: 2;
+  background: linear-gradient(
+    135deg,
+    #fffe,
+    #ffffff30 20%,
+    transparent 47%,
+    #c8e6ff10 74%,
+    #ffffffb8
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.categoryDock .tabs.glass {
+  --tint: #0a213c57;
+  --frost: 16px;
+}
+/* Confine contrast to the card and its lettering, never the wallpaper. */
+.homeDesk .bloc .widget.glass:not(.photoAlbum) {
+  --tint: rgb(12 24 39 / 0.14);
+  --quiet: #ffffffcb;
+  --thin: 1px solid #ffffff29;
+  --frost: 18px;
+  -webkit-backdrop-filter: blur(var(--frost)) saturate(118%) brightness(0.9);
+  backdrop-filter: blur(var(--frost)) saturate(118%) brightness(0.9);
+  text-shadow: 0 1px 3px #10233870;
+}
+.homeDesk .bloc .widget.glass.photoAlbum {
+  box-shadow: none;
+}
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .homeDesk .bloc .widget.glass:not(.photoAlbum) {
+    --tint: rgb(8 12 18 / 0.68);
+  }
+}
+.homeDesk .results,
+.cityPopup.weatherCities,
+.lanCard,
+.servers .server.glass,
+.netCount.glass,
+.networkPanels details.glass {
+  --tint: #091f39ba;
+  --frost: 26px;
+  --rim: 0 2px 5px #07183414, 0 9px 26px #0317321c;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .deviceNav button {
+    transition:
+      transform 150ms,
+      background-color 150ms;
+  }
+  .deskTop .actions button:hover {
+    --tint: #33567894;
+    color: white;
+  }
+  .homeDesk .search::before {
+    transition: opacity 200ms;
+    opacity: 0.74;
+  }
+  .homeDesk .search:is(:hover, :focus-within)::before {
+    opacity: 1;
+  }
+  .when .clock {
+    transition: filter 180ms;
+  }
+  .when:hover .clock {
+    filter: brightness(1.1);
+  }
+  .clockWeather svg:last-child {
+    transition: transform 190ms ease;
+  }
+  .deskTop .actions button:active,
+  .deviceNav button:active {
+    transform: scale(0.95);
+  }
+}
+@media (max-width: 1080px) {
+  .deskTop ~ .homeDesk:not(.phoneDesk) {
+    margin-top: max(86px, 9svh);
+  }
+}
+@media (max-height: 740px) {
+  .glassTime {
+    height: 54px;
+  }
+}
+.phoneDesk .when {
+  padding: 6px 0;
+}
+.phoneDesk .when .clock {
+  gap: clamp(12px, 4.5vw, 24px);
+}
+.phoneDesk .glassTime {
+  height: clamp(38px, min(12.6vw, 7svh), 62px);
+}
+.phoneDesk .when .clock > div {
+  gap: 3px;
+}
+.phoneDesk .clockDate {
+  font-size: clamp(12px, 3.25vw, 15px);
+}
+.phoneDesk .when .clockWeather {
+  font-size: clamp(13px, 3.6vw, 16px);
+  gap: 0.26em;
+}
+@media (max-width: 700px), (pointer: coarse) {
+  :is(.deskTop, .deviceHeader) .actions .pill,
+  .deviceNav button {
+    height: 44px;
+    width: 44px;
+  }
+  .deviceNav.glass {
+    padding: 2px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .phoneDesk .when {
+    padding: 4px 0;
+    max-width: 46vw;
+  }
+  .phoneDesk .glassTime {
+    height: clamp(26px, 5.6vw, 34px);
+  }
+  .phoneDesk .when .clock > div {
+    gap: 0;
+  }
+  .phoneDesk .when :is(.clockWeather, .clockDate) {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :is(
+    .deviceNav.glass,
+    .deviceHeader .pill,
+    .homeDesk .search,
+    .categoryDock .tabs.glass,
+    .deskTop .actions .pill,
+    .homeDesk .bloc .widget.glass:not(.photoAlbum),
+    .homeDesk .results,
+    .cityPopup.weatherCities,
+    .lanCard,
+    .wallPreview .pill,
+    .servers .server.glass,
+    .netCount.glass,
+    .networkPanels details.glass
+  ) {
+    background: #142c44;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce),
+  (prefers-contrast: more),
+  (forced-colors: active) {
+  .when :is(.clockDate, .clockWeather),
+  .dailyQuote .quoteText :is(span, cite) {
+    background-image: none;
+    color: white;
+  }
+  .glassTime::before {
+    display: none;
+  }
+  .glassTime svg {
+    filter: drop-shadow(0 1px 2px #001739a8);
+  }
+  .glassTime svg g {
+    filter: none;
+    fill: white;
+    stroke: none;
+  }
+}
+@media (forced-colors: active) {
+  .glassTime svg g {
+    fill: ButtonText;
+  }
+  .when :is(.clockDate, .clockWeather),
+  .dailyQuote .quoteText :is(span, cite) {
+    color: ButtonText;
+  }
+}

@@ -1,0 +1,184 @@
+/* Follow the same mobile viewport rule as the layout, including a phone
+   rotated into landscape. The column widths still come from phoneGrid. */
+/* Contain the top margin after removing the Dock. Otherwise scroll
+   anchoring moves the grid when the edit toolbar replaces the search. */
+#root:has(> .phoneDesk.editing) {
+  display: flow-root;
+}
+.homeDesk.phoneDesk {
+  --side: max(
+    var(--edge),
+    env(safe-area-inset-left),
+    env(safe-area-inset-right)
+  );
+  width: min(100% - 2 * var(--side), 920px);
+  /* Preserve the same space for the top buttons when editing. */
+  margin-top: calc(max(12px, env(safe-area-inset-top)) + 80px);
+  padding-bottom: 24px;
+}
+.phoneDesk .homeTop {
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(16px, 2.25svh, 26px);
+  margin-bottom: clamp(20px, 3svh, 32px);
+}
+.phoneDesk .finder {
+  width: min(100%, 540px);
+  height: 48px;
+}
+.phoneDesk .search {
+  gap: 9px;
+  padding-inline: 14px;
+}
+.phoneDesk .search kbd {
+  display: none;
+}
+.phoneDesk .search input,
+.phoneDesk .search select,
+.phoneIdle select,
+body:has(.phoneDesk) .linkFields :is(input:not([type="checkbox"]), select) {
+  font-size: 16px;
+}
+.phoneDesk .search select {
+  padding-inline: 10px 17px;
+  max-width: 33%;
+}
+.phoneDesk .engineChevron {
+  margin-left: -24px;
+}
+.phoneDesk .finder .results {
+  max-height: min(42dvh, 316px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.phoneDesk ~ .dailyQuote {
+  padding: 12px var(--edge) 16px;
+}
+.phoneDesk ~ .dailyQuote .quoteText {
+  align-items: flex-end;
+}
+.phoneDesk .desktopBody {
+  grid-template-columns: var(--inset) minmax(0, 1fr);
+  margin-inline: 0;
+}
+.phoneDesk .bloc .shortcut,
+.phoneDesk .gridAdd {
+  gap: 4px;
+  font-size: clamp(11px, 3cqw, 13px);
+  -webkit-touch-callout: none;
+}
+.phoneDesk .categoryDock {
+  --icon-col: 44px;
+  --rail-space: min(54svh, 100svh - 340px);
+  --rail: 54px;
+  --expanded: min(204px, 76cqw);
+  top: max(10px, env(safe-area-inset-top));
+  margin-right: clamp(8px, 3cqw, 16px);
+}
+@media (orientation: portrait) {
+  .phoneDesk:has(+ .dailyQuote) .categoryDock {
+    --rail-space: min(54svh, max(222px, 100svh - 442px), 100svh - 328px);
+  }
+}
+.phoneDesk .categoryDock[data-open] {
+  --rail: var(--expanded);
+  /* Keep the left edge fixed while the menu opens into the page. */
+  width: 54px;
+}
+.categoryShield {
+  position: fixed;
+  inset: 0;
+  background: #08193640;
+}
+.phoneDesk .categoryDock .tabs.glass {
+  max-height: max(
+    120px,
+    var(--rail-space) - env(safe-area-inset-bottom) - env(safe-area-inset-top)
+  );
+  padding: 4px;
+  gap: 4px;
+  border-radius: 20px;
+}
+.phoneDesk .categoryDock[data-open] .tabs {
+  background-color: #142b45ed;
+}
+.phoneDesk .categoryDock .tabs.glass > div button {
+  flex-direction: row;
+  border-radius: 15px;
+}
+.phoneDesk .categoryDock .tabs.glass > div button span {
+  font-size: 14px;
+  padding-inline: 9px;
+}
+.phoneDesk .categoryDock .tabs.glass .categoryActions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 0 0 44px;
+  gap: 0;
+  min-height: 49px;
+}
+.phoneDesk .categoryDock .categoryHandle {
+  inset: auto auto 5px 5px;
+  height: 44px;
+}
+.phoneDesk .categoryDock:not([data-open]) .tabs.glass .categoryActions button {
+  display: none;
+}
+.phoneDesk .categoryDock .tabs.glass .categoryActions button {
+  height: 44px;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+.phoneDesk .categoryDock .categoryActions button span {
+  display: inline;
+  font-size: 10px;
+}
+.phoneDesk:not(.editing) .bloc {
+  transition: none;
+}
+.phoneEdit {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  text-shadow: 0 1px 4px #102c5080;
+}
+.phoneEdit .actions button,
+body:has(.phoneDesk) .linkFooter button,
+body:has(.phoneDesk) .linkSheet summary {
+  min-height: 44px;
+}
+.phoneDesk.editing .editbar {
+  bottom: max(14px, env(safe-area-inset-bottom));
+  max-width: calc(100vw - 20px);
+}
+.phoneDesk.editing .editbtn {
+  width: 32px;
+  height: 32px;
+}
+.phoneIdle small {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .phoneDesk .categoryDock {
+    --rail-space: calc(100svh - 150px);
+  }
+  .homeDesk.phoneDesk {
+    margin-top: calc(74px + env(safe-area-inset-top));
+  }
+  .phoneDesk .homeTop {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 20px;
+    margin-bottom: 18px;
+  }
+  .phoneDesk .search select {
+    max-width: 40%;
+  }
+  .phoneDesk .finder {
+    justify-self: end;
+    width: min(100%, 440px);
+  }
+}

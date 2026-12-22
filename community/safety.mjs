@@ -1,0 +1,334 @@
+// Offline release boundary. Keep the approved binary inventory independent
+// from the exporter's copy list. Never auto-approve a new export or emit
+// matched content. Requires a clean standalone staging directory.
+import { lstat, readdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { publicKey, sha } from "./gallery/store.mjs";
+
+// SHA256 of the sorted paths under web (except sample), sky, preview, cities,
+// separated by LF. Update only after reviewing a changed public module list.
+const clientList =
+  "829d81b616e73edbe2866064d03d78666add9e0725675efd6e0b2a4b8adb24bf";
+const pins = {
+  "community/public-icons.json":
+    "2828418f1c4d1d13245fced3ad4803bc2b295a8d1c9fd1365634eb4876e7cd45",
+  "cities-cn.json":
+    "e96766e22053f2fd99e2e63c3993309333cb94ab0e88767dfd2e20daa2727687",
+  "web/cuesky.svg":
+    "15eda7369d7c485e9fdda9a0697a88a289858bc453ea4c3310ed83a27dbfdbf4",
+  "web/landscape/hyg-faint.txt":
+    "6c4b58f854fd76f401b330b62161300da03838d5ce2fcf2d71561fed4fb26392",
+  "web/landscape/hyg.txt":
+    "f1f8c6849829aad853191eaad3420ba66e1809080f96a98f298b4fa1716cc717",
+  "web/landscape/milkyway.jpg":
+    "1ebe95804f5f0e6e23f77488aaa33fdb4aaef3fd336821fb41b261ddeaee2df0",
+  "web/landscape/storm-deck.webp":
+    "08bf8a4e4d35a9827a7feec48b2c29ce95c73153e50a570d25f798bcdb3dd4f1",
+  "web/landscape/takram/local_weather.png":
+    "b84daef855dc5eebcc9b174fe832ba75a98e44b846dde201bce354417cc08031",
+  "web/landscape/takram/shape.bin":
+    "ef65cf6156894720c00bf572c49e3e254f8899c4b5158246e5a35a1922e2519c",
+  "web/landscape/takram/shape_detail.bin":
+    "c09112199c6e0281b74ff5283c11c2943ae082650b9b67978cf5d59ed2956e4f",
+  "web/public/album.svg":
+    "7adfb202c54a53aa1af67e210416b73937c8ccbaaa2e17c9c8e87de1b577f94b",
+  "web/public/apple-touch-icon.png":
+    "f96f11b063074ca336e98c8233297abfce1beeec90c80cc2fbff91095496526e",
+  "web/public/cuesky-share.png":
+    "d206a6f3c67fc11aa7d46d46c75e4511958e3c699d4191415309a086320932a7",
+  "web/public/favicon.ico":
+    "db9d13fd06ba31b98cb8a4453ed53f8fc7f29e6039265ede64f4f68ac29ca7d8",
+  "web/public/inter-numeric/OFL.txt":
+    "25bfe67509d04770616da95137b1baf7d39d56511ff5f68f110c77be41b891f2",
+  "web/public/mark.svg":
+    "c95b8d6a01a2f9732015fddc52da8c1ebb8ccee00d0719c1aba782c1cd726b72",
+  "web/sample/catalog.json":
+    "4018bd415af8ca2e51f74b343b1b44c67856ff241107c18e17c2229ef2533d24",
+  "web/sample/lake.png":
+    "c6a8cd091382f0ea3a65c64ef772e2c8bed13e682ad5f8fba4598e150a777b33",
+  "web/sample/runtime/map/5f2da921752a8333a0933270240ec1f73cff22ef5357628932ca136e8b66d5d6.png":
+    "5f2da921752a8333a0933270240ec1f73cff22ef5357628932ca136e8b66d5d6",
+  "web/sample/runtime/map/61273ff1e8cece5c9414d8ca47b575b9da962bbade34ec09eb7a1b5e4d1d0a6f.png":
+    "61273ff1e8cece5c9414d8ca47b575b9da962bbade34ec09eb7a1b5e4d1d0a6f",
+  "web/sample/runtime/map/77651dbd988beef9967a81033e485b4d7087d1aed936b01848bfd04574226f32.png":
+    "77651dbd988beef9967a81033e485b4d7087d1aed936b01848bfd04574226f32",
+  "web/sample/runtime/map/904954ced5ffd9def9971d85a1fbc553c6e04ba7024446b91bf2c73ab22a507c.png":
+    "904954ced5ffd9def9971d85a1fbc553c6e04ba7024446b91bf2c73ab22a507c",
+  "web/sample/runtime/map/9dee57ce71288b00bf77539c5d1623a97279413ad875f4fde544b10aa503930d.png":
+    "9dee57ce71288b00bf77539c5d1623a97279413ad875f4fde544b10aa503930d",
+  "web/sample/runtime/map/d32f5d20101560cf2105d35e316275873bc5d634e6de92969839e5108c26049e.png":
+    "d32f5d20101560cf2105d35e316275873bc5d634e6de92969839e5108c26049e",
+};
+const inline = new Set(
+  Object.entries(pins)
+    .filter(
+      ([name]) => name.startsWith("web/landscape/") && !name.endsWith(".txt"),
+    )
+    .map(([, hash]) => hash),
+);
+const folders = new Set([
+  ".github",
+  ".github/workflows",
+  "community",
+  "community/gallery",
+  "community/rights",
+  "preview",
+  "preview/full",
+  "sky",
+  "web",
+  "web/landscape",
+  "web/landscape/takram",
+  "web/landscape/tsparticles",
+  "web/public",
+  "web/public/inter-numeric",
+  "web/sample",
+  "web/sample/runtime",
+  "web/sample/runtime/map",
+  "dist",
+  "dist/assets",
+  "dist/catalog",
+  "dist/inter-numeric",
+  "dist/runtime",
+  "dist/runtime/map",
+  "wallpapers",
+  "library",
+]);
+const permitted = [
+  /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
+  /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release))?\.yaml|UPGRADE\.md|upgrade\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
+  /^community\/(?:accounts|build|mount|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
+  /^community\/(?:assets|playback-cache|weather-edge)\.test\.mjs$/,
+  /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
+  /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
+  /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
+  /^dist\/assets\/(?:assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
+];
+// Only origins explicitly reviewed for public services, libraries and credits.
+// The check does not make requests or retain a list of encountered values.
+const hosts = new Set(
+  `
+127.0.0.1 localhost example.invalid example.com preview.invalid invalid.example
+aa.usno.navy.mil aaron212.top api.met.no beneb.info book.douban.com
+chatgpt.com cloud.tencent.com www.aliyun.com www.cloudflare.com www.feishu.cn www.youtube.com
+creativecommons.org sources.debian.org docs.docker.com docs.qq.com fpsunflower.github.io
+github.com release-assets.githubusercontent.com jquery.org lucide.dev lukeed.com mathiasbynens.be music.163.com
+open-meteo.com opencollective.com openfontlicense.org opensource.org
+paulmillr.com power.larc.nasa.gov react.dev registry.npmjs.org
+science.nasa.gov sindresorhus.com svs.gsfc.nasa.gov tidelift.com
+underscorejs.org www.amap.com www.apache.org www.baidu.com www.bilibili.com
+www.bing.com www.geonames.org www.google.com www.mozilla.org mozilla.org www.nasa.gov
+www.w3.org www.zhihu.com
+`
+    .trim()
+    .split(/\s+/),
+);
+
+function check(ok, reason) {
+  if (!ok) throw Error(reason);
+}
+
+function scanText(text) {
+  const clean = text.replace(
+    /data:[^\s;,]{1,48};base64,([A-Za-z0-9+/=]+)/g,
+    (_, encoded) => {
+      const data = Buffer.from(encoded, "base64");
+      check(
+        data.toString("base64") === encoded && inline.has(sha(data)),
+        "未登记的内联素材",
+      );
+      return "";
+    },
+  );
+  check(
+    !/[\x00-\x08\x0b\x0c\x0e-\x1f]|[\w+/-]{400,}|sourceMappingURL\s*=/u.test(
+      clean,
+    ),
+    "未知二进制、嵌入数据或源码映射",
+  );
+  check(
+    !/-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/]|\b(?:gh[pousr]_|github_pat_|sk-[a-z]*-?|AKIA)[\w-]{16,}|\b(?:api[_-]?key|password|secret|access[_-]?token)\s*[:=]\s*["'][^"']{8,}["']/i.test(
+      clean,
+    ),
+    "密钥或访问凭证",
+  );
+  check(
+    !/(?:^|[^\d.])(?:192\.168|172\.(?:1[6-9]|2\d|3[01])|10\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?![\d.])|\.(?:fun|pages\.dev)\b|["'\x60][a-z0-9.-]+\.(?:lan|internal|local)["'\x60]/im.test(
+      clean,
+    ),
+    "私有网络或站点标识",
+  );
+  check(
+    !/(?:\/Users\/|\/Volumes\/|\/home\/|\/srv\/|[A-Za-z]:\\+Users\\+|\/api\/(?:vps|auth|login|topology|password)|-home[:]quote-index|globalThis\.__\w+Slots|\.scene-map\.png|\b(?:lakeSky|sceneFiles|wallpaperLibrary)\b(?=[\s(.;])|generated\/wallpapers)/.test(
+      clean,
+    ),
+    "制作端、私有账户或部署路径",
+  );
+  for (const match of clean.matchAll(
+    /(?:https?|wss?|ssh|ftp):\/\/([^\s\x22\x27\x60\\/<>?#]+)/gi,
+  )) {
+    const authority = match[1]
+      .replace(/[),]+$/, "")
+      .replace(/:\d*$/, "")
+      .toLowerCase();
+    check(
+      hosts.has(authority) || authority === "name@invalid.example",
+      "出现未经审核的地址",
+    );
+  }
+}
+
+function alias(name) {
+  if (!name.startsWith("dist/")) return name;
+  const path = name.slice(5);
+  if (["catalog/hyg.txt", "catalog/hyg-faint.txt"].includes(path))
+    return "web/landscape/" + path.slice(8);
+  if (
+    ["catalog.json", "lake.png"].includes(path) ||
+    path.startsWith("runtime/")
+  )
+    return "web/sample/" + path;
+  return "web/public/" + path;
+}
+
+async function scanFile(name, absolute, info, frontend) {
+  check(
+    info.isFile() &&
+      info.nlink === 1 &&
+      info.size > 0 &&
+      info.size < 16 * 1024 ** 2,
+    "链接、文件类型或大小异常",
+  );
+  const source =
+    /^(?:web\/(?!sample\/)|sky\/|preview\/|cities(?:\.js|-cn\.json)$)/.test(
+      name,
+    );
+  if (source) frontend.push(name);
+  const key = alias(name);
+  const pin = Object.hasOwn(pins, key) && pins[key];
+  check(
+    pin ||
+      (source && /(?:\.(?:jsx?|glsl|css|html)|LICENSE|_headers)$/.test(name)) ||
+      permitted.some((re) => re.test(name)),
+    "文件不在交付清单",
+  );
+  const bytes = await readFile(absolute);
+  if (pin) {
+    check(sha(bytes) === pin, "静态资产与已核验样例不一致");
+    return;
+  }
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (name === "community/publisher.pub") {
+    const normalized = publicKey(text).export({ type: "spki", format: "pem" });
+    check(normalized === text, "发行公钥必须是唯一、规范的 Ed25519 公钥");
+  } else scanText(text);
+}
+
+export async function checkSafety(root, { sourceOnly = false } = {}) {
+  const base = resolve(root),
+    frontend = [],
+    seen = new Set();
+  check((await lstat(base)).isDirectory(), "请使用独立交付目录");
+  async function visit(dir, prefix) {
+    for (const item of await readdir(dir, { withFileTypes: true })) {
+      const element = item.name,
+        file = join(dir, element),
+        name = prefix + element;
+      check(
+        /^[a-zA-Z0-9_.-]+$/.test(element) &&
+          !element.includes("..") &&
+          !element.endsWith("."),
+        "不安全的目录项",
+      );
+      const info = await lstat(file);
+      check(!info.isSymbolicLink(), "禁止符号链接");
+      if (info.isDirectory()) {
+        if (
+          [".git", "node_modules"].includes(name) ||
+          (sourceOnly && name === "dist")
+        )
+          continue;
+        check(folders.has(name), "禁止非交付目录");
+        await visit(file, name + "/");
+      } else {
+        try {
+          await scanFile(name, file, info, frontend);
+        } catch (error) {
+          // Never print unknown paths, input data, filesystem diagnostics or private keys.
+          const id = sha(name).slice(0, 8);
+          throw Error(
+            "文件 " +
+              id +
+              " 未通过检查，" +
+              (error.code ? "读取或格式错误" : error.message),
+          );
+        }
+        seen.add(name);
+      }
+    }
+  }
+  await visit(base, "");
+  check(
+    sha(frontend.sort().join("\n")) === clientList,
+    "前端模块清单已改变，请先复核",
+  );
+  for (const name of [
+    "package.json",
+    "package-lock.json",
+    "LICENSE",
+    "NOTICE.txt",
+    "community/server.mjs",
+    "community/starter.mjs",
+    "community/gallery/manager.mjs",
+    "community/gallery/transfer.mjs",
+    "community/gallery/notices.mjs",
+    "community/gallery/channel.mjs",
+    "community/validate.mjs",
+    "community/safety.mjs",
+    ...Object.keys(pins),
+  ]) {
+    check(seen.has(name), "缺少必需源码或已登记素材");
+  }
+  if (!sourceOnly) {
+    for (const name of [
+      "dist/index.html",
+      "dist/_worker.js",
+      "dist/credits.txt",
+      "dist/LICENSE.txt",
+      "dist/NOTICE.txt",
+      ...Object.keys(pins)
+        .filter(
+          (s) => s.startsWith("web/sample/") || s.startsWith("web/public/"),
+        )
+        .map((s) => s.replace(/^web\/(sample|public)\//, "dist/")),
+      "dist/catalog/hyg.txt",
+      "dist/catalog/hyg-faint.txt",
+    ]) {
+      check(seen.has(name), "缺少构建产物或样例");
+    }
+    check(
+      [...seen].some((name) => /^dist\/assets\/index-[\w-]+\.js$/.test(name)),
+      "缺少客户端入口",
+    );
+  }
+  return {
+    files: seen.size,
+    client: frontend.length,
+    pinned: Object.keys(pins).length,
+    dist: !sourceOnly,
+  };
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { source: { type: "boolean" } } });
+  try {
+    console.log(
+      await checkSafety(resolve(import.meta.dirname, ".."), {
+        sourceOnly: values.source,
+      }),
+    );
+  } catch (error) {
+    console.error(error.code ? "交付检查无法读取文件" : error.message);
+    process.exitCode = 1;
+  }
+}

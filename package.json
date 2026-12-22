@@ -1,0 +1,26 @@
+{
+  "name": "cuesky",
+  "version": "0.1.0-beta.1",
+  "type": "module",
+  "private": true,
+  "license": "MPL-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "node community/safety.mjs && npm run check:rights",
+    "build": "node community/build.mjs",
+    "start": "node community/server.mjs",
+    "test": "node --test \"community/**/*.test.mjs\"",
+    "check:rights": "node community/rights/audit.mjs",
+    "prepublishOnly": "node community/rights/audit.mjs --release --channel source"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "1.91.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.2"
+  }
+}

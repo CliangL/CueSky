@@ -1,0 +1,63 @@
+.wcCenter {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.wcAuth,
+.wcConfirm > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wcAuth input {
+  min-width: 0;
+  flex: 1;
+}
+.wcAuth {
+  color: var(--muted);
+}
+.wcConfirm {
+  background: var(--group);
+  color: var(--ink);
+  width: min(310px, 90vw);
+  border: 1px solid var(--line-soft);
+  border-radius: 18px;
+  box-shadow: 0 15px 48px #08132735;
+  padding: 21px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.wcConfirm::backdrop {
+  background: #0c162734;
+}
+.wcConfirm strong {
+  font-size: 16px;
+}
+.wcConfirm p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 20px;
+}
+.wcConfirm > div {
+  justify-content: flex-end;
+}
+.wcConfirm button {
+  min-width: 66px;
+}
+.wcConfirm .wcDanger,
+.wcConfirm .wcDanger:not(:disabled):hover {
+  background: #de3c36;
+  color: white;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-weight: 550;
+  font-size: 13px;
+}
+@keyframes wcSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.wcSpin {
+  animation: wcSpin 0.9s linear infinite;
+}

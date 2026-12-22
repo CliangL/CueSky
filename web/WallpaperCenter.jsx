@@ -1,0 +1,384 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  FolderOpen,
+  ImagePlus,
+  LoaderCircle,
+  RefreshCw,
+  Undo2,
+  LockKeyhole,
+} from "lucide-react";
+import WallpaperGallery from "./WallpaperGallery";
+import { readAccount } from "./lib";
+import "./wallpaperCenter.css";
+
+function bytes(size) {
+  if (size < 1024) return size + " B";
+  const unit = size < 1024 ** 2 ? 1 : size < 1024 ** 3 ? 2 : 3;
+  return (size / 1024 ** unit).toFixed(1) + ["", " KiB", " MiB", " GiB"][unit];
+}
+
+function entry(data) {
+  return (
+    typeof data?.id === "string" &&
+    typeof data.title === "string" &&
+    Number.isSafeInteger(data.revision) &&
+    Number.isSafeInteger(data.bytes)
+  );
+}
+
+function status(data) {
+  return (
+    ["local", "token", "readonly", "mounted"].includes(data?.mode) &&
+    Array.isArray(data.installed) &&
+    data.installed.every(entry)
+  );
+}
+
+function canAuthenticate() {
+  return (
+    location.protocol === "https:" ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+  );
+}
+
+async function request(action, payload, token, signal) {
+  const file = action === "import";
+  const headers = {
+    "Content-Type": file ? "application/octet-stream" : "application/json",
+    "X-CueSky-Action": "gallery",
+  };
+  if (token) headers.Authorization = "Bearer " + token;
+  const response = await fetch("/api/gallery/" + action, {
+    method: "POST",
+    signal,
+    headers,
+    mode: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    // Sending the File itself lets the browser stream large 4K packages.
+    body: file ? payload : JSON.stringify(payload),
+  });
+  if (action === "cover" && response.ok) return response.blob();
+  if (!token && [401, 403].includes(response.status)) {
+    const account = await readAccount(signal);
+    if (account && !account.admin)
+      throw new DOMException("管理员登录已失效", "NotAllowedError");
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok)
+    throw Error(
+      typeof result?.error === "string"
+        ? result.error
+        : "这次操作未完成，请检查服务后重试。",
+    );
+  if (
+    action === "check"
+      ? !Array.isArray(result?.files) ||
+        !result.files.every(
+          (item) => entry(item) && /^[a-f0-9]{64}$/.test(item.hash),
+        )
+      : !status(result)
+  )
+    throw Error("壁纸服务返回的清单不完整，请刷新后重试。");
+  return result;
+}
+
+function Tool({ name, children, ...props }) {
+  return (
+    <button type="button" title={name} aria-label={name} {...props}>
+      {children}
+    </button>
+  );
+}
+
+function Confirmation({ choice, close, confirm }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  const { action, item, label } = choice;
+  return (
+    <dialog
+      className="wcConfirm"
+      ref={dialog}
+      aria-labelledby="wc-question"
+      onCancel={close}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <strong id="wc-question">
+        {label}
+        {item ? "「" + item.title + "」" : ""}？
+      </strong>
+      <p>
+        {action === "remove"
+          ? "将删除此服务上的该壁纸及其历史版本，所有使用者都会受影响。"
+          : action === "rollback"
+            ? "恢复上一次安装列表。"
+            : bytes(item.bytes)}
+      </p>
+      <div>
+        <button type="button" className="pill" onClick={close}>
+          取消
+        </button>
+        <button
+          type="button"
+          className={action === "remove" ? "wcDanger" : "primary"}
+          data-gallery-confirm={action}
+          onClick={confirm}
+        >
+          {label}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+export default function WallpaperCenter({
+  options,
+  value,
+  disabled,
+  change,
+  picker,
+  upload,
+  onChanged,
+}) {
+  const [library, setLibrary] = useState(null);
+  const [offers, setOffers] = useState([]);
+  const [token, setToken] = useState("");
+  const [authenticated, unlock] = useState(false);
+  const [pending, setPending] = useState(null);
+  const [error, setError] = useState("");
+  const [expired, setExpired] = useState(false);
+  const [choice, ask] = useState(null);
+  const [stale, markStale] = useState(false);
+  const input = useRef(null);
+  const { mode, installed = [], configured, rollback } = library || {};
+  const protectedMode = mode === "token";
+  const writable = mode === "local" || (protectedMode && authenticated);
+  const busy = disabled || !!pending;
+  useEffect(() => {
+    if (mode !== "local") return;
+    const restore = (event) => {
+      if (event.persisted) location.reload();
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, [mode]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function open() {
+      const res = await fetch("/api/gallery", {
+        signal,
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!status(data) || signal.aborted) return;
+      setLibrary(data);
+      // Browsing is explicit. Never fetch wallpaper bytes when opening Settings.
+      if (data.mode === "local" && data.configured)
+        await run("check", null, signal);
+    }
+    open().catch(() => {}); // Static exports have no package service.
+    return () => controller.abort();
+  }, []);
+  async function run(action, item, signal) {
+    setError("");
+    setPending({ action, id: item?.id });
+    const payload =
+      action === "import" ? item : item ? { hash: item.hash } : {};
+    try {
+      const result = await request(action, payload, token.trim(), signal);
+      if (signal?.aborted) return;
+      if (action === "check") {
+        setOffers(result.files);
+        unlock(true);
+      } else {
+        setLibrary(result);
+        try {
+          await onChanged();
+          markStale(false);
+        } catch {
+          markStale(true);
+          return;
+        }
+        if (result.cleanupPending) setError("壁纸已移除，部分旧文件未能清理。");
+      }
+    } catch (e) {
+      if (signal?.aborted) return;
+      if (e.name === "NotAllowedError") {
+        setLibrary((current) => ({ ...current, mode: "readonly" }));
+        setOffers([]);
+        setExpired(true);
+        return;
+      }
+      if (protectedMode && e.message.includes("管理码")) unlock(false);
+      setError(
+        action === "check" && !protectedMode
+          ? "暂时无法刷新壁纸"
+          : e instanceof TypeError
+            ? "连接中断，请重试"
+            : e.message,
+      );
+    } finally {
+      if (!signal?.aborted) setPending(null);
+    }
+  }
+  const choices = new Map(options.map((item) => [item.id, { ...item }]));
+  for (const item of installed) {
+    const row = choices.get(item.id);
+    if (row) row.installed = item;
+  }
+  if (writable)
+    for (const offer of offers) {
+      const row = choices.get(offer.id);
+      if (row?.installed?.builtin || row?.installed?.revision >= offer.revision)
+        continue;
+      if (row?.installed) row.update = offer;
+      else
+        choices.set(offer.id, {
+          ...offer,
+          available: true,
+          category: offer.id === "alpine" ? "山川湖泊" : undefined,
+        });
+    }
+  const actions = (
+    <>
+      <Tool name="上传图片" disabled={busy} onClick={upload}>
+        <ImagePlus size={17} />
+      </Tool>
+      {writable && (
+        <>
+          <input
+            hidden
+            type="file"
+            accept=".cuesky"
+            ref={input}
+            aria-label="选择壁纸包"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) run("import", file);
+            }}
+          />
+          <Tool
+            name="导入 .cuesky"
+            data-gallery="import"
+            disabled={busy}
+            onClick={() => input.current.click()}
+          >
+            <FolderOpen size={17} />
+          </Tool>
+          {configured && (
+            <Tool
+              name="检查更新"
+              disabled={busy}
+              data-gallery="check"
+              onClick={() => run("check")}
+            >
+              {pending?.action === "check" ? (
+                <LoaderCircle className="wcSpin" size={16} />
+              ) : (
+                <RefreshCw size={15} />
+              )}
+            </Tool>
+          )}
+          {rollback && (
+            <Tool
+              name="恢复上一版清单"
+              data-gallery="rollback"
+              disabled={busy}
+              onClick={() =>
+                ask({ action: "rollback", label: "恢复上一版清单" })
+              }
+            >
+              <Undo2 size={17} />
+            </Tool>
+          )}
+        </>
+      )}
+    </>
+  );
+  return (
+    <section className="wcCenter" aria-label="壁纸中心">
+      <WallpaperGallery
+        options={[...choices.values()]}
+        value={value}
+        change={change}
+        disabled={
+          disabled || stale || (!!pending && pending.action !== "check")
+        }
+        writable={writable}
+        ask={ask}
+        pending={pending}
+        picker={picker}
+        actions={actions}
+        token={token.trim()}
+        loadCover={request}
+      />
+      {protectedMode &&
+        !authenticated &&
+        (canAuthenticate() ? (
+          <form
+            className="wcAuth"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (configured) run("check");
+              else unlock(true);
+            }}
+          >
+            <LockKeyhole size={15} />
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              aria-label="管理码"
+              placeholder="管理码"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+            />
+            <button className="pill" disabled={busy || !token.trim()}>
+              管理壁纸
+            </button>
+          </form>
+        ) : (
+          <small>请通过 HTTPS 管理壁纸</small>
+        ))}
+      {pending && !pending.id && pending.action !== "check" && (
+        <small role="status">
+          {pending.action === "import" ? "正在导入…" : "正在恢复…"}
+        </small>
+      )}
+      {expired && (
+        <small role="alert">
+          管理员登录已失效，<a href="/admin?manage=1">重新登录</a>
+        </small>
+      )}
+      {error && (
+        <small role="alert" className="warn">
+          {error}
+        </small>
+      )}
+      {stale && (
+        <button className="pill" onClick={() => location.reload()}>
+          目录已变更，刷新页面
+        </button>
+      )}
+      {choice && (
+        <Confirmation
+          choice={choice}
+          close={() => ask(null)}
+          confirm={() => {
+            ask(null);
+            run(choice.action, choice.item);
+          }}
+        />
+      )}
+    </section>
+  );
+}

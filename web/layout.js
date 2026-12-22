@@ -1,0 +1,363 @@
+export const initialWidgets = [
+  { id: "headlines", kind: "资讯聚合" },
+  { id: "player", kind: "音乐" },
+  { id: "month", kind: "日历" },
+  { id: "notes", kind: "待办" },
+];
+export const kinds = [
+  "资讯聚合",
+  "音乐",
+  "照片",
+  "日历",
+  "待办",
+  "备忘录",
+  "计算器",
+  "倒计时",
+  "正计时",
+  "内嵌网页",
+  "自定义 HTML",
+  "时钟",
+  "天气",
+  "书签夹",
+  "IP 信息",
+];
+// Old backups can contain several quote cards. Retire only those IDs and
+// keep the saved coordinates of all other items, including locked ones.
+export function desktopState(initial) {
+  const widgets = initial.widgets ?? initialWidgets;
+  const retired = new Set(
+    widgets
+      .filter((w) => ["每日一句", "每日一言"].includes(w.kind))
+      .map((w) => w.id),
+  );
+  if (!retired.size) return { ...initial, widgets };
+  const clean = (entries) =>
+    Object.fromEntries(
+      Object.entries(entries).filter(([id]) => !retired.has(id)),
+    );
+  const state = {
+    ...initial,
+    widgets: widgets.filter((w) => !retired.has(w.id)),
+  };
+  if (initial.locks) state.locks = clean(initial.locks);
+  if (initial.grids)
+    state.grids = Object.fromEntries(
+      Object.entries(initial.grids).map(([key, grid]) => [
+        key,
+        grid?.cells ? { ...grid, cells: clean(grid.cells) } : grid,
+      ]),
+    );
+  return state;
+}
+// Older phone grids can have rows reserved for widgets. Reclaim those
+// spaces in reading order once, without changing an icon-only layout.
+export function phoneGrid(saved, widgets, locks = {}) {
+  const cells = saved?.cells;
+  if (
+    !Number.isInteger(saved?.cols) ||
+    saved.cols < 1 ||
+    !cells ||
+    !widgets.some((w) => cells[w.id])
+  )
+    return saved;
+  const ids = new Set(widgets.map((w) => w.id));
+  const order = (b) => b.y * saved.cols + b.x;
+  const icons = Object.entries(cells)
+    .filter(([id]) => !ids.has(id))
+    .sort((a, b) => order(a[1]) - order(b[1]));
+  const layout = packer(saved.cols);
+  for (const [id, box] of icons)
+    if (locks[id]) layout.place(id, constrain(box, saved.cols, true));
+  for (const [id] of icons)
+    if (!locks[id]) layout.place(id, { x: 0, y: 0, w: 1, h: 1 });
+  return { cols: saved.cols, cells: layout.cells };
+}
+
+export const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
+
+// Integer cells are the source of truth. Pixel rectangles only exist for rendering.
+export function dimensions(width, centered = width >= 768) {
+  const phone = width < 650,
+    compact = width < 900;
+  const rail = phone
+    ? width < 350
+      ? 53
+      : 62
+    : compact
+      ? 108
+      : Math.round(clamp(width * 0.112, 124, 164));
+  // Keep the original breakpoints for saved grids. Only the pixel size of
+  // the cells changes when the centred desktop leaves more wallpaper visible.
+  const reserved =
+    rail + (phone ? 9 : Math.round(clamp(width * 0.018, 16, 30)));
+  const available = width - reserved;
+  const baseGap = phone ? 9 : width < 1180 ? 13 : 17;
+  const pitchSpace = available + baseGap;
+  const cols = phone
+    ? clamp(Math.floor(pitchSpace / 71), 3, 6)
+    : // Keep a row of four medium cards on 1280–1440 px laptops.
+      clamp(Math.floor(pitchSpace / (width < 900 ? 97 : 86)), 6, 12);
+  // Leave at least an 80px pitch for labels and card controls where space allows.
+  const gap = centered && !phone ? 13 : baseGap;
+  const gridWidth = centered
+    ? Math.min(available, clamp(width * 0.76, cols * 80 - gap, 1160))
+    : available;
+  const pitch = (gridWidth + gap) / cols,
+    cell = pitch - gap;
+  return {
+    rail,
+    inset: width - gridWidth,
+    cols,
+    pitch,
+    cell,
+    gap,
+    sz: Math.round(clamp(cell * 0.67, Math.min(35, cell - 19), 76)),
+  };
+}
+export const intersects = (a, b) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+function constrain(r, cols, icon = false) {
+  const n = (v, min, max) => clamp(Math.round(Number(v) || 0), min, max);
+  const w = icon ? 1 : n(r.w, 1, Math.min(8, cols)),
+    h = icon ? 1 : n(r.h, 1, 8);
+  return { x: n(r.x, 0, cols - w), y: n(r.y, 0, 1000), w, h };
+}
+
+function packer(cols) {
+  const cells = {},
+    taken = new Set();
+  const available = ({ x, y, w, h }) => {
+    if (x < 0 || x + w > cols || y < 0) return false;
+    for (let j = y; j < y + h; j++)
+      for (let i = x; i < x + w; i++) if (taken.has(j * cols + i)) return false;
+    return true;
+  };
+  function occupy(id, r) {
+    const { x, y, w, h } = r;
+    for (let j = y; j < y + h; j++)
+      for (let i = x; i < x + w; i++) taken.add(j * cols + i);
+    cells[id] = r;
+  }
+  function place(id, r, start = 0) {
+    if (available(r)) return occupy(id, r);
+    for (let i = start; ; i++) {
+      const test = { ...r, x: i % cols, y: Math.floor(i / cols) };
+      if (available(test)) return occupy(id, test);
+    }
+  }
+  return { available, occupy, place, cells };
+}
+
+export const sizes = { s: "小", m: "中", l: "大" };
+export function defaultSize(kind) {
+  return ["资讯聚合", "内嵌网页", "自定义 HTML"].includes(kind) ? "l" : "m";
+}
+
+export function cardSpan(kind, size, cols = 12) {
+  if (size === "l")
+    return { w: Math.min(cols, kind === "资讯聚合" ? 3 : 4), h: 4 };
+  return { w: size === "s" ? 2 : 3, h: kind === "计算器" ? 3 : 2 };
+}
+
+// A preset has a distinct footprint even on a three-column phone. Infer it
+// from the saved cells so legacy layouts and drag operations use one format.
+export function closestSize(kind, cell, cols) {
+  let choice = defaultSize(kind),
+    distance = Infinity;
+  for (const size of [choice, ...Object.keys(sizes)]) {
+    const { w, h } = cardSpan(kind, size, cols);
+    const d = (cell.w - w) ** 2 + (cell.h - h) ** 2;
+    if (d < distance) {
+      distance = d;
+      choice = size;
+    }
+  }
+  return choice;
+}
+export function makeLayout(
+  width,
+  entries,
+  widgets,
+  saved = {},
+  locks = {},
+  { centered } = {},
+) {
+  const metrics = dimensions(width, centered),
+    { cols } = metrics;
+  const { place, cells } = packer(cols);
+  const icons = entries.map((x) => x.id),
+    cards = widgets.map((x) => x.id);
+  const existing = {},
+    spans = {},
+    cardKinds = {};
+  for (const { id, kind, size } of widgets) {
+    cardKinds[id] = kind;
+    const old = saved.cells?.[id];
+    const preset = old
+      ? closestSize(kind, old, saved.cols)
+      : Object.hasOwn(sizes, size)
+        ? size
+        : defaultSize(kind);
+    spans[id] = cardSpan(kind, preset, cols);
+  }
+  for (const id of [...cards, ...icons]) {
+    const old = saved.cells?.[id];
+    if (!old) continue;
+    const x = saved.cols ? (old.x * cols) / saved.cols : old.x;
+    existing[id] = constrain({ ...old, x, ...spans[id] }, cols, !spans[id]);
+  }
+  for (const id of Object.keys(existing))
+    if (locks[id]) place(id, existing[id]);
+  const missing = [],
+    reserve = cols >= 8;
+  // On a fresh desktop the three medium cards share the first row,
+  // with the taller feed alongside them. Never repack a saved layout.
+  const starterRow =
+    !saved.cells &&
+    cols === 12 &&
+    cards.length === initialWidgets.length &&
+    initialWidgets.every(
+      ({ id, kind }) =>
+        cardKinds[id] === kind &&
+        spans[id].w === 3 &&
+        spans[id].h === (id === "headlines" ? 4 : 2),
+    );
+  for (const item of widgets) {
+    const { id } = item;
+    if (cells[id]) continue;
+    if (existing[id]) {
+      place(id, existing[id]);
+      continue;
+    }
+    const box = { x: 0, y: 0, ...spans[id] };
+    if (starterRow) {
+      place(id, {
+        ...box,
+        x: ["month", "player", "notes", "headlines"].indexOf(id) * 3,
+      });
+    } else if (!saved.cells && reserve && id === "headlines") {
+      place(id, { ...box, x: cols - box.w });
+    } else if (
+      !saved.cells &&
+      cols >= 10 &&
+      (id === "player" || id === "month")
+    ) {
+      place(id, {
+        ...box,
+        x: cols - box.w - (cards.includes("headlines") ? 3 : 0),
+        y: id === "month" && cards.includes("player") ? 2 : 0,
+      });
+    } else missing.push([id, box]);
+  }
+  const order = (r) => r.y * cols + r.x;
+  const old = icons
+    .filter((id) => existing[id] && !cells[id])
+    .sort((a, b) => order(existing[a]) - order(existing[b]));
+  const rest = [];
+  for (const id of old) {
+    const r = existing[id];
+    if (Object.values(cells).some((x) => intersects(x, r))) rest.push(id);
+    else place(id, r);
+  }
+  for (const id of [...rest, ...icons.filter((id) => !existing[id])])
+    place(id, { x: 0, y: 0, w: 1, h: 1 });
+  for (const [id, r] of missing) place(id, r);
+  return toPixels({ ...metrics, icons, cards, cardKinds, cells });
+}
+
+// Append after the last visible shortcut in reading order. Earlier gaps
+// are deliberate, and the add control never becomes a saved layout entry.
+export function nextIconCell({ cols, cells, icons, cards }) {
+  let next = 0;
+  for (const id of icons) {
+    const { x, y } = cells[id];
+    next = Math.max(next, y * cols + x + 1);
+  }
+  for (; ; next++) {
+    const cell = { x: next % cols, y: Math.floor(next / cols), w: 1, h: 1 };
+    if (!cards.some((id) => intersects(cell, cells[id]))) return cell;
+  }
+}
+
+export function toPixels(grid) {
+  const { cells, pitch, gap } = grid;
+  const loc = {};
+  const presets = {};
+  let rows = 0;
+  for (const [id, { x, y, w, h }] of Object.entries(cells)) {
+    if (grid.cardKinds[id])
+      presets[id] = closestSize(grid.cardKinds[id], cells[id], grid.cols);
+    loc[id] = [x * pitch, y * pitch, w * pitch - gap, h * pitch - gap];
+    rows = Math.max(rows, y + h);
+  }
+  return { ...grid, loc, rows, presets };
+}
+
+export function rearrange(grid, id, request, locks = {}) {
+  const { cols, cells: base, icons, cards } = grid;
+  if (!base[id] || locks[id]) return grid;
+  const icon = icons.includes(id);
+  const candidate = { ...base[id], ...request };
+  if (!icon) {
+    const kind = grid.cardKinds[id];
+    Object.assign(
+      candidate,
+      cardSpan(kind, closestSize(kind, candidate, cols), cols),
+    );
+  }
+  const target = constrain(candidate, cols, icon);
+  const index = (r) => r.y * cols + r.x;
+  const compare = (a, b) => index(base[a]) - index(base[b]);
+  const fixed = Object.keys(base).filter((k) => locks[k]);
+  if (fixed.some((k) => intersects(target, base[k]))) return grid;
+  const { available, occupy, place, cells } = packer(cols);
+  for (const k of fixed) occupy(k, base[k]);
+  occupy(id, target);
+  // Reserve unaffected cards first. Displaced cards use the nearest free footprint.
+  const displaced = [];
+  for (const key of cards.filter((k) => k !== id && !locks[k]).sort(compare)) {
+    if (available(base[key])) occupy(key, base[key]);
+    else displaced.push(key);
+  }
+  for (const key of displaced) {
+    const r = base[key];
+    let found;
+    for (let step = 1; !found; step++) {
+      for (let offset = 0; offset <= Math.min(cols, step) && !found; offset++) {
+        for (const dx of offset ? [offset, -offset] : [0]) {
+          for (const dy of [step - offset, offset - step]) {
+            const candidate = { ...r, x: r.x + dx, y: r.y + dy };
+            if (available(candidate)) {
+              found = candidate;
+              break;
+            }
+          }
+          if (found) break;
+        }
+      }
+    }
+    occupy(key, found);
+  }
+  const movingIcons = icons.filter((k) => !locks[k]).sort(compare);
+  const other = movingIcons.filter((k) => k !== id);
+  const insert = icon && other.some((k) => index(base[k]) === index(target));
+  if (insert) {
+    // Insert, do not merge: move only the icons between the old and new slots.
+    const slots = movingIcons
+      .map((k) => base[k])
+      .filter((r) => index(r) !== index(target));
+    other.forEach((key, i) => place(key, slots[i]));
+  } else {
+    // Keep existing gaps outside the affected area and fill slots in reading order.
+    const slots = other.map((k) => base[k]).filter(available);
+    const indices = new Set(slots.map(index));
+    for (let n = 0; slots.length < other.length; n++) {
+      const r = { x: n % cols, y: Math.floor(n / cols), w: 1, h: 1 };
+      if (!indices.has(n) && available(r)) slots.push(r);
+    }
+    slots.sort((a, b) => index(a) - index(b));
+    other.forEach((key, i) => occupy(key, slots[i]));
+  }
+  return toPixels({ ...grid, cells });
+}

@@ -1,0 +1,490 @@
+// V2. The authored lens uses degrees of horizontal field of view. Both
+// view and light rays cross the same three wind-advected cloud decks.
+// World axes are camera-right, towards the camera and up, respectively.
+float skyHorizon(){return skyLens.y>0.?skyLens.x:camera.y;}
+float skyFov(){return radians(skyLens.y>0.?skyLens.y:mix(132.,154.,features.x));}
+// Inverse of regions.project(). Keep signed elevation for lake reflections.
+float skyAltitude(float y) {
+  float z=skyHorizon()-y;
+  if(lensWarp.x<=0.)return z*skyFov()/camera.x;
+  float angle=z*lensWarp.y*inversesqrt(max(1e-8,1.-sq(z/lensWarp.x)));
+  return clamp(angle,-PI*.5,PI*.5);
+}
+// Integrate the viewing ray once, back to front. The sky contains only
+// high and middle clouds. Low cloud is a nearer volume, with one common
+// base over both the sky and the terrain. This avoids doubled blue seams.
+float baseCoverage(float distance0,float altitude,vec4 deck){
+  float opacity=deck.y;
+  float reach=smoothstep(.51,.81,distance0);
+  if(reach*opacity<=.0001)return 0.;
+  // Only far terrain can enter the cloud base. A lower ceiling at high
+  // humidity and in precipitation progressively erases the distant ridge.
+  float drops=climate.y+.35*focus.w;
+#ifdef PORTABLE_CLOUDS
+  // Dry air below a broken deck clears successive ridges without
+  // clipping the skyline. Fog, precipitation and low ceilings restore
+  // the longer sightline through the clouds. Valley mist is independent.
+  float humid=max(max(climate.x,sat(drops)),max(lowerAir.z,smoothstep(.64,.91,cover.y)));
+  reach*=mix(smoothstep(.89,1.,distance0),1.,humid);
+#endif
+  float front=smoothstep(.09,.91,cover.y+.11*drops);
+  float bottom=mix(.39,.148,front)-.045*skyLens.w-.021*drops;
+#ifdef VOLUME_CLOUDS
+  {
+    if(cloudLayout.z<.5)return distance0>.999?opacity:0.;
+    bottom=atan(cloudLayout.y/max(.55,distance0))-.026*drops;
+  }
+#endif
+  // Larger rolls droop unevenly. At grazing incidence a short walk
+  // along the ray can move a treetop out of the cloud altogether.
+  bottom+=.144*deck.w-.54*lowerAir.x+.072*deck.z;
+  // An unbroken dry deck may hide the peak without touching the lake.
+  // Shorter sightlines retain some dark timber below a rainy ceiling.
+  bottom+=.043*front*(1.-sat(drops+.67*climate.x));
+  bottom+=.085*(1.-smoothstep(.66,.87,distance0));
+  float detached=0.;
+#ifdef VOLUME_CLOUDS
+  detached=cloudSky.w;
+#endif
+  // Dry sub-cloud air evaporates thin fragments below the main base.
+  float bank=smoothstep(bottom-.16+.055*detached,bottom+.127+.035*detached,altitude);
+  // Broken clouds are never replicated over a second bank. Optical
+  // depth increases on the longer path near the horizon.
+  float thick=1.-smoothstep(.12,.70,altitude);
+  float alpha=opacity+(1.-opacity)*thick*(.06+.38*front)*smoothstep(.0,.18,opacity);
+  return reach*bank*mix(alpha,opacity,detached);
+}
+#ifdef PHOTO_LIGHTING
+float photoVapor(vec2 p,out float roll){
+  vec2 v=weatherUV(p)-vec2(air.y,lensWarp.z)*.80;
+  roll=field(v*vec2(1.37,3.2)+vec2(.0,air.x*.00084));
+  return .63*roll+.37*field(v*vec2(2.85,9.1)+roll*.16);
+}
+vec3 mistLight(vec2 p,float vapor){
+  vec3 light=scatterLight(p,vec3(.672,.737,.79),deckDay.w,deckWarm.w,deckMoon.w,.37);
+  return light*(.925+.15*vapor);
+}
+// xy = front and rear paths, z = exposed fraction, w = surface height.
+vec3 photoAir(vec3 rgb,vec2 p,float distance0,float valleyDepth0,float shadow,vec4 layers){
+#else
+vec3 alpineAir(vec3 rgb,vec2 p,float distance0,float valleyDepth0,float shadow){
+#endif
+  float fog=climate.x;
+  float drops=climate.y+.35*focus.w;
+  float low=cover.y;
+  float damp=max(max(fog,skyLens.w),max(drops,max(valleyDepth0,low)));
+  if(damp<.001)return rgb;
+  float altitude=skyAltitude(p.y);
+  float horizon=1.-smoothstep(.03,.55,altitude);
+  float obscure=0.,rainSource=.5;
+  if(low>.001 && distance0>.51 && altitude>-.1){
+    float edgeLight;
+    vec4 deck=lowCloud(p,edgeLight);
+    obscure=baseCoverage(distance0,altitude,deck);
+    vec3 overcast=lowRadiance(deck,p,horizon,edgeLight);
+    rgb=mix(rgb,overcast,obscure);
+    rainSource=mix(.5,sat(1.26-deck.x+.54*deck.w),deck.y);
+  }
+  float depth=smoothstep(.43,1.,distance0);
+#ifdef PHOTO_LIGHTING
+  float roll;
+  float vapor=photoVapor(p,roll);
+#else
+  vec2 v=weatherUV(p)-vec2(air.y,lensWarp.z)*.80;
+  float roll=field(v*vec2(1.37,3.2)+vec2(.0,air.x*.00084));
+  float plume=field(v*vec2(2.85,9.1)+roll*.16);
+  float vapor=.63*roll+.37*plume;
+#endif
+#ifdef VOLUME_CLOUDS
+  if(fog>.001)vapor=mix(vapor,suspended(p,distance0),.53*depth);
+#endif
+#ifdef PHOTO_LIGHTING
+  // Mist has its own optical path below. Leave valley and rain terms here.
+  float path=max(skyLens.w*(.16+.46*drops),.16*climate.y+.12*focus.w);
+#else
+  float path=max(skyLens.w*(.16+.46*drops),max(.16*climate.y+.12*focus.w,fog*1.76));
+#endif
+  float attenuation=path*distance0*distance0*(.71+vapor)*(.21+.79*depth);
+  // Keep distant rain shafts below their source. The cloud itself is
+  // visible through less air than the terrain which it has hidden.
+  attenuation*=mix(.29,1.,horizon)*(1.-.68*obscure);
+  if(drops>.001){
+    float axis=climate.y>.001?rainOrigin(p)*5.7:p.x*5.7-air.y*6.2+.05*clamp(air.z,-12.,12.)*p.y;
+    float curtain=field(vec2(axis,p.y*.83)+.12*roll);
+    float shaft=curtain+.20*(vapor-.5)+.51*(rainSource-.5);
+    attenuation*=mix(.56,1.41,smoothstep(.34,.68,shaft));
+    if(climate.y>.001){
+      // Fine drops merge into a shaft on the long path to the mountain.
+      float source=sat(.52+.85*(rainSource-.5)+.74*(rainColumn(p)-1.)+.30*(rainPattern.x-1.));
+      // Unresolved drops form a veil well in front of the distant ridge.
+      // Suppress the veil over the upper sky and behind the low ceiling.
+      float veil=field(vec2(rainOrigin(p)*1.83,p.y*.21-air.x*.003)+.027*roll);
+      float strands=field(vec2(rainOrigin(p)*8.3,p.y*.39-air.x*.011)+.02*veil);
+      float plumeDepth=smoothstep(.18,.92,distance0)*horizon*(1.-.75*obscure);
+      float mass=smoothstep(.24,.78,.56*source+.3*veil+.14*strands);
+      attenuation*=mix(1.,.72+.88*source,climate.y*depth);
+      attenuation+=plumeDepth*sq(climate.y)*(.035+.24*mass);
+    }
+  }
+  // Mist pools in sheltered hollows. Do not reveal the ridge by printing
+  // a second fog silhouette onto the optically opaque cloud in front.
+  valleyDepth0*=1.-smoothstep(.48,.96,obscure);
+  float extinction=attenuation+valleyDepth0;
+  if(extinction<.0001 && fog<.001)return rgb;
+  float height=smoothstep(.034,.146,camera.y-p.y+.013*(vapor-.5));
+  float grain=.5+.38*(vapor-.5)+.11*height;
+  float y=.67+.16*(vapor-.5)-.12*climate.y-.08*low;
+  // Upper wisps are backlit above a cool forest floor. Shadow the
+  // suspended droplets as well as their receiving slope. Keep opaque
+  // sky and ground rays identical as the summit disappears.
+  float pool=sat(valleyDepth0)*(.62+.38*lowerAir.z);
+  float shaft=pool*(1.-shadow)*(.22+.78*height);
+  float lit=deckWarm.w*(.40+.60*height)*(1.-.64*shadow*pool+.32*shaft);
+  y+=pool*(.057*height-.049*shadow)+.057*direct()*shaft;
+  vec3 tint=mix(vec3(-.062,.0,.055),vec3(-.033,.0,.042),pool);
+  vec3 veil=scatterLight(p,vec3(y)+tint,
+      deckDay.w,lit,deckMoon.w*(1.-.70*shadow*pool),grain);
+  float alpha=1.-exp(-extinction);
+  if(fog>.001){
+#ifdef PHOTO_LIGHTING
+    float transmission=photoFog(layers.x,layers.w,fog,vapor);
+    if(layers.z>0.){
+      float rear=photoFog(layers.y,0.,fog,vapor);
+      transmission=mix(transmission,rear,layers.z);
+    }
+    return mix(mistLight(p,vapor),mix(rgb,veil,alpha),transmission);
+#else
+    float body=fog*(.84+.54*distance0+.34*(vapor-.5));
+    float bank=smoothstep(.13,1.17,body)*sat(.14+depth+distance0);
+    vec3 light=scatterLight(p,vec3(.672,.737,.79),deckDay.w,deckWarm.w,deckMoon.w,.37);
+    veil=mix(veil,light*(.925+.15*vapor),bank);
+    alpha=max(alpha,bank);
+#endif
+  }
+  return mix(rgb,veil,alpha);
+}
+#ifdef PHOTO_LIGHTING
+vec3 alpineAir(vec3 rgb,vec2 p,float distance0,float valleyDepth0,float shadow){
+  return photoAir(rgb,p,distance0,valleyDepth0,shadow,vec4(distance0,0.,0.,0.));
+}
+#endif
+vec3 alpineAir(vec3 rgb,vec2 p,float distance0){
+  return alpineAir(rgb,p,distance0,0.,0.);
+}
+vec3 lakeAir(vec3 exposed,vec2 p,float range){
+  float path=(.105+.56*(1.-abs(2.*p.x-1.)))*(1.-smoothstep(.0,.7,range));
+  return alpineAir(exposed,vec2(p.x,camera.y-range*.032),path);
+}
+vec3 cloudAt(vec2 p){
+  float low=baseCoverage(1.,skyAltitude(p.y),lowCloud(p));
+  return vec3(low,middleCloud(p).y,iceCloud(p));
+}
+float depthCloud(vec3 c){
+  return 1.-(1.-c.x)*(1.-c.y)*(1.-c.z);
+}
+float cloudShadow(vec2 p,vec3 direction){
+  if(cover.x<=.002 || direction.z<=0.)return 0.;
+  // A shadow follows the illuminated point across the ground, while the
+  // elevation of the light ray is independent of the receiving pixel.
+  vec2 ground=weatherUV(p-vec2(.5,skyHorizon()));
+  vec2 lens=mix(sun.xy,moon.xy,step(sun.z,-1.));
+  // Project the same three fields at increasing distances from the ground.
+  float elevation=max(.0,skyAltitude(lens.y));
+  // The projected footprint contracts in grazing light. Keep the
+  // variable ceiling and slant extinction from the camera-ray model.
+  ground*=.52+.48*smoothstep(.01,.68,direction.z);
+  vec2 lowFootprint=ground*vec2(.46,.52);
+#ifdef VOLUME_CLOUDS
+  // A low ceiling magnifies the separation of nearby ground receivers.
+  lowFootprint*=clamp(.29/max(.08,cloudLayout.y),.63,1.47);
+#endif
+  vec4 lower=lowCloud(lens+lowFootprint);
+  float footprint=baseCoverage(1.,elevation,lower);
+  vec2 middle=middleCloud(lens+ground*vec2(.29,.38));
+  float high=iceCloud(lens+ground*vec2(.16,.20));
+  float eclipse=depthCloud(vec3(footprint*(.99-.12*lower.x),
+        middle.y*(.98-.24*middle.x),high*.58));
+  return eclipse*smoothstep(0.,.047,direction.z);
+}
+
+// Regional transmission is averaged over clear and shaded ground.
+// Recover part of the direct beam inside actual gaps. Both banks and
+// the lake use the same local visibility, including after moonrise.
+float localSun(float cloud){
+  float broken=4.*cover.y*(1.-cover.y);
+  float gap=broken*(1.-cloud)*(1.-.8*climate.y)*(1.-.7*focus.w);
+  float beam=min(1.,direct()*(1.+.51*gap))*(1.-cloud);
+#ifdef SCENE_LIGHTING
+  // Local contrast around the regional measurement. Bound sun breaks
+  // under an almost closed deck. Diffuse skylight bypasses this path.
+  float visibility=min(2.,sat(1.-cloud)/max(.33,1.-skyBounce.w));
+  beam=mix(beam,min(1.15,sceneLight.y*visibility),sceneLight.x);
+#endif
+  return beam;
+}
+float localMoon(float cloud){
+  // Direct rays require a visible source. Keep the photographic sky's
+  // diffuse twilight independent of the terrain and water beam.
+#ifdef SCENE_LIGHTING
+  float elevation=sunTint.w;
+#elif defined(PHOTO_LIGHTING)
+  float elevation=smoothstep(0.,15.,moon.z);
+#else
+  float elevation=smoothstep(-4.,15.,moon.z);
+#endif
+  return night()*focus.y*elevation
+     *(1.-.63*cover.x)*(1.-.96*cloud)*(1.-climate.x);
+}
+
+uniform vec4 nocturne; // sky transmission, moonlight, active seconds, meteor light
+uniform vec4 meteor;   // head position, current trail vector in aspect-corrected UV
+// Combine lens height with elevation. The nonlinear lens reaches zenith
+// inside the image: using just elevation there leaves a flat band overhead.
+vec3 afterglow(vec2 p,float altitude,float moonRadius){
+  float h=max(0.,skyHorizon()-p.y);
+  // The lens reaches the zenith inside the frame. Constrain the air
+  // mass derivative there, keeping a gradual roll into the upper margin.
+  float airpath=exp(-4.2*h-.60*sin(min(altitude,PI*.5)));
+  float scatter=exp(-sq((h-.138)/.113));
+  float facing=.5+.5*cos((p.x-sun.x)*skyFov());
+  float twilight=smoothstep(-15.,.8,sun.z);
+  float glow=twilight*twilight*(.20+.80*sq(facing));
+  vec3 sky=vec3(.008,.025,.066)+vec3(.193,.280,.376)*airpath;
+  // A broad airglow layer, not a saturated strip at a fixed elevation.
+  sky+=vec3(.024,.011,.017)*scatter*(.64+.36*season.w);
+  // Calibrate transparent air separately from the broad atmospheric fill.
+  // Keep lunar scattering local instead of lifting the entire upper sky.
+  vec3 clear=vec3(.001,.016,.046)+vec3(.113,.188,.280)*airpath;
+  clear+=vec3(.012,.012,.022)*scatter*(.64+.36*season.w);
+  float starlit=smoothstep(.0,.90,nocturne.x)*(1.-.07*nocturne.y);
+  // Shorter columns at the zenith scatter less skylight. Continue the
+  // falloff in the camera beyond the altitude clamp, avoiding a second
+  // bright rim at the very top of an uncropped portrait view.
+  clear*=1.-.25*smoothstep(.30,.555,h);
+  sky=mix(sky,clear,starlit);
+  sky+=vec3(.012,.041,.104)*twilight;
+  sky+=vec3(.39,.123,.049)*glow*(.35*scatter+2.28*airpath);
+  sky+=vec3(.021,.041,.065)*nocturne.y*(.055+exp(-moonRadius*3.8));
+  float wisps=field(weatherUV(p)*vec2(.63,1.94)-air.y*.19)-.5;
+  sky+=vec3(.009,.012,.018)*wisps*(.48+airpath);
+  return sky;
+}
+// Diffuse starlight in equatorial coordinates. Invert star-vertex.glsl
+// on every sky ray so dust lanes and the star catalogue rotate together.
+uniform vec4 clocks, stellarLens;
+uniform highp sampler2D galaxyData;
+vec3 milkyWay(vec2 p,float altitude,float mr) {
+  float visible=nocturne.x*(1.-smoothstep(-16.,-7.,sun.z));
+  if(visible<=.0001)return vec3(0.);
+  float az=clocks.w+(p.x-.5)*skyFov();
+  float z=skyHorizon()-p.y;
+  float up=sin(altitude),horizontal=cos(altitude);
+  if(stellarLens.y>0. && z>stellarLens.x){
+    // Stable inverse of the C1 solid-angle mapping in star-vertex.glsl.
+    float w=sat((z-stellarLens.x)/stellarLens.y);
+    float b=stellarLens.z;
+    float v=2.*w/(b+sqrt(max(0.,b*b+4.*(1.-b)*w)));
+    up=mix(stellarLens.w,1.,v);
+    horizontal=sqrt(max(0.,1.-up*up));
+  }
+  float east=horizontal*sin(az),north=horizontal*cos(az);
+  float meridian=clocks.y*up-clocks.x*north;
+  float dec=asin(clamp(clocks.x*up+clocks.y*north,-1.,1.));
+  float ra=clocks.z+atan(east,meridian);
+  // SVS 4851, zero hours at centre, RA increasing to the left, north up.
+  vec2 at=vec2(.5-ra/(2.*PI),.5-dec/PI);
+  // The azimuthal scale grows as 1/cos(altitude). Widen the footprint
+  // before the zenith stretches individual dust lanes into dark arcs.
+  float cap=stellarLens.y>0.?smoothstep(.66,.955,up):smoothstep(.65,1.43,altitude);
+  vec3 fine=textureLod(galaxyData,at,0.).rgb;
+  vec3 diffuse=textureLod(galaxyData,at,2.5+1.95*cap).rgb;
+  vec3 map=mix(fine,diffuse,cap);
+  // Retain the core's contrast and reject the atlas background overhead.
+  float black=.045+.042*smoothstep(.52,.90,up);
+  vec3 radiance=max(vec3(0.),map*.94+diffuse*.21-black);
+  radiance=mix(radiance,vec3(lum(radiance)),.54);
+  // Filter the texture near the pole, but taper its energy only outside
+  // the visible field to avoid a dark bar in the diffuse Milky Way.
+  float pole=stellarLens.y>0.?smoothstep(.985,1.,up):cap;
+  float path=smoothstep(.025,.38,up)*sq(1.-pole);
+  float wash=1.-nocturne.y*(.83+.17*exp(-mr*6.));
+  float lunarMask=mix(1.,smoothstep(.009,.021,mr),smoothstep(-1.,1.,moon.z));
+  return radiance*vec3(.103,.118,.142)*visible*path*wash*wash*lunarMask;
+}
+float streakAt(vec2 p){
+  vec2 ray=meteor.zw;
+  vec2 d=weatherUV(meteor.xy-p);
+  float u=clamp(dot(d,ray)/max(1e-10,dot(ray,ray)),0.,1.);
+  vec2 delta=(d-u*ray)*2402.;
+  float r2=dot(delta,delta);
+  float taper=sq(1.-u);
+  float train=taper*(.31*exp(-1.2*r2)+.043*exp(-.135*r2));
+  float head=dot(d,d)*2402.*2402.;
+  return nocturne.w*(train+.31*exp(-head*.32)+.060*exp(-head*.046));
+}
+#ifdef PHOTO_LIGHTING
+// Estimate the open part of the column above the optical horizon. Broad
+// mip footprints ignore individual branches. This is a colour guide only:
+// projected lights and the original fractional silhouette never move.
+float openSkyLine(float x){
+  float horizon=clamp(skyHorizon(),.0,1.);
+  float stepY=horizon*.25;
+  float lod=log2(max(1.,stepY*float(textureSize(zones,0).y)));
+  float area=0.;
+  for(int i=0;i<4;++i)
+    area+=textureLod(zones,vec2(x,(float(i)+.5)*stepY),lod).r;
+  return clamp(area*stepY,.26*horizon,horizon);
+}
+#endif
+// View-dependent colour of the twilight arch. At a low solar elevation
+// the brightest forward scattering is near its azimuth. The antisolar
+// side stays cooler. Blend in angular space, with no fixed horizon stripe.
+vec3 twilight(vec2 p,float altitude,float variance){
+  float towards=cos((p.x-sun.x)*skyFov())*cos(altitude)*cos(radians(sun.z))
+               +sin(altitude)*camera.w;
+  float along=sat(.5+.5*towards);
+  float height=mix(1.80*(skyHorizon()-p.y),altitude,.66);
+#ifdef PHOTO_LIGHTING
+  if(skyLens.z<.5){
+    float ridge=openSkyLine(p.x);
+    float lift=smoothstep(.035,.30,skyHorizon()-ridge);
+    height=mix(height,.125+1.94*max(0.,ridge-p.y),.91*lift);
+  }
+#endif
+  float path=max(.0,height-.072-.066*(along-.5)-.092*variance);
+  float amber=exp(-2.68*path);
+  vec3 blue=mix(vec3(.222,.335,.565),vec3(.339,.452,.647),along);
+  vec3 glow=mix(vec3(.903,.589,.716),vec3(1.058,.679,.347),along);
+  vec3 tint=mix(blue,glow,amber);
+  float arch=exp(-sq((path-.162)/.279));
+  tint+=vec3(.194,.047,.069)*arch;
+  tint+=vec3(.16,.04,.007)*sq(along)*exp(-3.66*path);
+  return tint;
+}
+// The air in a distant line of sight shares the sky gradient, but not
+// stars, discs, or individual clouds. Evaluate those only on sky rays.
+vec3 skyGradient(vec2 p,float altitude,float sr,float mr){
+  float high=1.-exp(-2.38*altitude);
+  float light=day(),dark=night(),warm=warmth();
+  float evening=exp(-sr*3.);
+  vec3 zenith=mix(vec3(.013,.032,.082),vec3(.145,.385,.708),light);
+  vec3 horizon=mix(vec3(.101,.165,.243),vec3(.80,.886,.952),light);
+  horizon=mix(horizon,vec3(1.,.49,.219),warm*(.6+.4*evening));
+  zenith=mix(zenith,vec3(.263,.289,.497),warm);
+  vec3 sky=mix(horizon,zenith,pow(high,.77));
+  sky+=vec3(.32,.124,.039)*warm*evening;
+  float grey=cover.x;
+#ifdef VOLUME_CLOUDS
+  grey*=1.-.88*cloudForm.w;
+#endif
+  sky=mix(sky,vec3(.46,.56,.69)*(.14+.86*light),.33*grey);
+  if(skyLens.z>.5){
+    float a=smoothstep(.07,.57,altitude);
+    vec3 blue=mix(vec3(.78,.87,.95),vec3(.35,.58,.82),a);
+    blue+=vec3(.075,.055,.025)*evening;
+    vec3 clear=mix(vec3(.028,.087,.173)+vec3(.12,.18,.25)*(1.-a),blue,light);
+    clear+=vec3(.013,.011,.026)*dark*(.5+.5*a);
+    vec3 sunset=mix(vec3(1.,.566,.38),vec3(.872,.581,.61),smoothstep(.10,.31,altitude));
+    sunset=mix(sunset,vec3(.326,.466,.695),smoothstep(.28,.51,altitude));
+    sunset+=vec3(.12,.042,.003)*evening;
+    float variance=field(weatherUV(p)*vec2(.68,1.38)+air.y*.15)-.5;
+    clear+=variance*vec3(.021,.023,.034)*light;
+    // High cloud is composited separately. Do not print the original
+    // daylight onto the sky in addition to the weather-driven layers.
+    clear+=vec3(.071,.048,.021)*light*exp(-p.x*5.4);
+    if(hasSkyAtlas() && warm>.0) sunset=twilight(p,altitude,variance);
+    sunset+=variance*vec3(.096,.064,.04);
+    sky=mix(clear,sunset,warm);
+    sky=mix(sky,vec3(.46,.56,.69)*(.14+.86*light),.24*grey);
+  }
+#ifdef PHOTO_LIGHTING
+  float arch=photoTwilight();
+  if(arch>.0){
+    float variance=field(weatherUV(p)*vec2(.68,1.38)+air.y*.15)-.5;
+    vec3 colour=twilight(p,altitude,variance);
+    // Compress the bright forward lobe before exposure. Keep its hue
+    // and internal gradients even when the visible ridge hides the sun.
+    float peak=max(colour.r,max(colour.g,colour.b));
+    float excess=max(0.,peak-.88);
+    colour*=1.-excess*excess/(max(.88,peak)*(.15+excess));
+    sky=mix(sky,colour,min(1.,1.18*arch));
+  }
+#endif
+  float blueHour=1.-smoothstep(-6.5,2.5,sun.z);
+  if(blueHour>.0){
+    vec3 clearNight=afterglow(p,altitude,mr);
+    sky=mix(sky,clearNight,blueHour*(1.-smoothstep(.39,.95,cover.x)));
+  }
+#ifdef SCENE_LIGHTING
+  sky*=1.+sceneLight.x*(.105*sqrt(skyFill.w)-.08);
+#endif
+  return sky;
+}
+vec3 skydome(vec2 p){
+  vec2 solar=weatherUV(p-sun.xy),lunar=weatherUV(p-moon.xy);
+  float sr=length(solar),mr=length(lunar);
+  float altitude=max(0.,skyAltitude(p.y));
+  float safetyMask=1.-.82*shadeUI(p);
+  vec3 sky=skyGradient(p,altitude,sr,mr);
+  vec3 haze=sky;
+  sky+=milkyWay(p,altitude,mr)*safetyMask;
+  if(nocturne.w>.0)
+    sky+=vec3(.86,.936,1.)*safetyMask*streakAt(p)*(1.-.71*nocturne.y*exp(-mr*8.));
+  // Broad aureoles stay soft. Discs and stars sit behind all three layers,
+  // so the water highlight sees the same eclipsing cloud as the view ray.
+  vec3 sunTint=mix(vec3(1.,.577,.242),vec3(1.,.965,.866),smoothstep(0.,23.,sun.z));
+  float flare=smoothstep(-1.6,.4,sun.z)*sun.w*(1.-climate.x);
+  float aureole=flare*(.43+.57*safetyMask);
+  sky=mix(sky,sunTint,aureole*(.23*exp(-sr*6.)+.39*exp(-sr*29.)+.36*exp(-sr*143.)));
+  sky+=sunTint*aureole*(.084*exp(-sr*6.)+.19*exp(-sr*95.));
+  sky=mix(sky,vec3(1.,.994,.94),safetyMask*(1.-smoothstep(.0051,.0066,sr))*flare);
+  float moonVis=lunarContrast(sky)*safetyMask;
+  sky=moonLight(sky,lunar,moonVis);
+  if(cover.w>.001){
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+    vec3 structure;
+#else
+    vec2 structure;
+#endif
+    float opacity=iceCloud(p,structure);
+    // Broad folds block more light than the bright, wind-combed fibres.
+    // Keep the colour response tied to the high deck at dawn and sunset.
+    float bank=smoothstep(0.,1.2,veilDepth);
+    vec3 body=vec3(.84,.871,.91)+.18*structure.y-.16*min(2.15,structure.x);
+    vec3 albedo=mix(vec3(.88,.926,.986),body,bank);
+#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
+    // Scattered fill cools the dense underside. Preserve light through
+    // thin strands and let grazing ice catch dawn before the ground.
+    float face=structure.z-.53;
+    float thin=sat(.83+.37*face-.43*bank-.20*opacity);
+    albedo+=vec3(.51,.46,.36)*face-.058*opacity;
+    vec3 ice=scatterLight(p,albedo,deckDay.z,deckWarm.z,deckMoon.z,thin);
+    ice=mix(ice,haze,.33*(1.-smoothstep(.015,.29,altitude)));
+#else
+    vec3 ice=scatterLight(p,albedo,
+        deckDay.z,deckWarm.z,deckMoon.z,.95-.48*bank);
+#endif
+    sky=mix(sky,ice,opacity);
+  }
+  if(cover.z>.001){
+    vec2 mid=middleCloud(p);
+    float thin=smoothstep(.36,.93,mid.x);
+    float value=.69+(mid.x-.60)*.87;
+    float under=.13*cover.y;
+#ifdef VOLUME_CLOUDS
+    under*=1.-.9*cloudForm.w;
+    value+=cloudForm.w*.48*max(0.,.77-value);
+    thin=mix(thin,max(.6,thin),cloudForm.w);
+#endif
+    vec3 cumulus=cloudWhite(value,thin);
+    cumulus*=1.-.17*climate.y-under;
+    vec3 cloud=scatterLight(p,cumulus,deckDay.y,deckWarm.y,deckMoon.y,thin);
+#ifdef PORTABLE_CLOUDS
+    cloud=nightDeck(p,cloud,mid.x,deckMoon.y,mid.y);
+#endif
+    cloud=mix(cloud,haze,(1.-smoothstep(.02,.43,altitude))*.32);
+    sky=mix(sky,cloud,mid.y);
+  }
+  sky=alpineAir(sky,p,1.);
+  return skyDither(sky,p);
+}

@@ -1,0 +1,1079 @@
+import { publicConfig } from "../preview/full/catalog.js";
+import { refreshCatalogue, sceneTitle } from "../preview/full/runtime.js";
+import { CloudSun, Images } from "lucide-react";
+import "../preview/full/desktop.css";
+import { NetworkPreference, useLan } from "./LanSwitch";
+import cueSkyLogo from "./cuesky.svg?inline";
+import GlassTime from "./GlassTime";
+import QuoteFooter from "./QuoteFooter";
+import { Photos } from "./Photos";
+import { retryWeather, useWeather } from "./useWeather";
+import { weatherIcon } from "./WidgetKit";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { preload } from "react-dom";
+import { createRoot } from "react-dom/client";
+import {
+  House,
+  Server,
+  Network as Net,
+  Settings,
+  ChevronDown,
+  Pencil,
+  Search,
+  Plus,
+  Lock,
+  ArrowRight,
+  Check,
+  Expand,
+} from "lucide-react";
+import { api, pad, uid, valid, engines, readAccount, sessionChanges } from "./lib";
+import {
+  desktopState,
+  makeLayout,
+  nextIconCell,
+  clamp,
+  rearrange,
+  phoneGrid,
+} from "./layout";
+import { Headlines, Player, Calendar, Extra, useMusic } from "./Widgets";
+import { Ambient } from "./Atmosphere";
+import Background from "./BackgroundPreview";
+import Panels from "./Panels";
+import { CityPopover } from "./CityPicker";
+import { Categories, SizePicker } from "./GridTools";
+import { idleSeconds, useDesktopIdle } from "./desktopIdle";
+import { matchesItem } from "./categories";
+import "./style.css";
+import "./desktop.css";
+import { ItemIcon, shortcutHref, ShortcutTarget } from "./ItemIcon";
+import { iconGlassProps } from "./iconGlass";
+import "./widgets.css";
+import "./iconGlass.css";
+import WallpaperPreview from "./WallpaperPreview";
+import "./settings.css";
+import "./linkCard.css";
+import "./homeDesk.css";
+import "./phoneDesk.css";
+import "./liquidGlass.css";
+import Account, { FirstVisit } from "./Account.jsx";
+const brand = (
+  <span className="brand">
+    <img src={cueSkyLogo} alt="CueSky" width="751" height="212" />
+  </span>
+);
+function Clock({ live, notice, c }) {
+  const [date, set] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => set(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const Icon = weatherIcon(live);
+  return (
+    <div className="clock">
+      <GlassTime value={pad(date.getHours()) + ":" + pad(date.getMinutes())} />
+      <div>
+        <div className="clockDate">
+          {date.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}{" "}
+          {date.toLocaleDateString("zh-CN", { weekday: "short" })}
+        </div>
+        <span
+          className="clockWeather" data-weather-source={live?.source}
+          title={
+            notice?.detail ||
+            (live?.stale
+              ? "天气更新暂时中断，显示上次预报"
+              : live?.time && "MET Norway · " + live.time.replace("T", " "))
+          }
+        >
+          <Icon
+            size={21}
+            strokeWidth={1.9}
+            className={
+              live?.mode === "晴天" && live.is_day !== 0 ? "daySun" : undefined
+            }
+          />
+          <b title={c.city}>天气 · {c.city || "杭州"}</b> {live?.mode}{" "}
+          {live?.temperature_2m != null
+            ? Math.round(live.temperature_2m) + "°"
+            : live === undefined
+              ? "获取天气…"
+              : notice?.label || "暂不可用"}
+          {live?.stale && " · 上次"}
+          <ChevronDown size={14} />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function WeatherButton({ live, notice, current, mobile, settings, busy }) {
+  const anchor = useRef(null);
+  const [expanded, show] = useState(false);
+  return (
+    <>
+      <button
+        ref={anchor}
+        className="when"
+        title="切换城市"
+        aria-haspopup="dialog"
+        aria-expanded={expanded}
+        onClick={() => {
+          if (expanded) return show(false);
+          if (notice?.retry) retryWeather(current);
+          show(true);
+        }}
+      >
+        <Clock live={live} notice={notice} c={current} />
+      </button>
+      {expanded && (
+        <CityPopover
+          mobile={mobile}
+          anchor={anchor}
+          value={current}
+          busy={busy}
+          onDismiss={() => show(false)}
+          onSelect={({ city, region, lat, lon }) =>
+            settings({ city, region, lat, lon }, false)
+          }
+        />
+      )}
+    </>
+  );
+}
+
+// Keep keystrokes local. Rebuilding the desktop layout and weather tree
+// for each character competes with the input's next paint.
+function Finder({ ref, items, link, engine, onEngine }) {
+  const [query, search] = useState("");
+  const input = useRef(null);
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => input.current?.focus(),
+      clear: () => search(""),
+    }),
+    [],
+  );
+  const needle = query.trim().toLowerCase();
+  const matches = [];
+  if (needle) {
+    for (const i of items) {
+      if (matchesItem(i, needle)) matches.push(i);
+      if (matches.length === 6) break;
+    }
+  }
+  return (
+    <div
+      className="finder"
+      onKeyDown={(e) => {
+        if (
+          e.nativeEvent.isComposing ||
+          !matches.length ||
+          !["ArrowDown", "ArrowUp"].includes(e.key)
+        )
+          return;
+        const targets = [
+          input.current,
+          ...e.currentTarget.querySelectorAll(".results .shortcut"),
+        ];
+        const index = targets.indexOf(e.target);
+        if (index < 0) return;
+        e.preventDefault();
+        targets[
+          (index + (e.key === "ArrowDown" ? 1 : -1) + targets.length) %
+            targets.length
+        ].focus();
+      }}
+    >
+      <form
+        className="glass search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (engine === "站内") {
+            // Use the actual shortcut, including LAN preference and in-page destinations.
+            e.currentTarget.parentElement
+              .querySelector(".results .shortcut")
+              ?.click();
+            return;
+          }
+          if (query)
+            window.open(
+              valid(query)
+                ? query
+                : engines[engine] + encodeURIComponent(query),
+              "_blank",
+              "noopener",
+            );
+          search("");
+        }}
+      >
+        <Search size={20} />
+        <input
+          placeholder="搜索收藏或输入网址"
+          aria-label="搜索"
+          value={query}
+          ref={input}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select
+          aria-label="搜索引擎"
+          value={engine}
+          onChange={(e) => onEngine(e.target.value)}
+        >
+          {Object.keys(engines).map((i) => (
+            <option key={i}>{i}</option>
+          ))}
+        </select>
+        <ChevronDown className="engineChevron" aria-hidden="true" size={14} />
+        <kbd>{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
+      </form>
+      {matches.length > 0 && (
+        <div className="glass results">
+          {matches.map((i) => (
+            <div onClick={() => search("")} key={i.id}>
+              {link(i, false, true)}
+            </div>
+          ))}
+        </div>
+      )}
+      {engine === "站内" && needle && !matches.length && (
+        <div className="glass results" role="status">
+          没有匹配的收藏
+        </div>
+      )}
+    </div>
+  );
+}
+
+const phoneViewport = matchMedia(
+  "(max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)",
+);
+function Desktop({ initial, locked }) {
+  const [d, set] = useState(() => {
+      // Only the signed-in settings panel needs the server's catalog. Keep
+      // it out of editable state, previews and every subsequent PUT.
+      if (!initial.config?.wallpapers) return desktopState(initial);
+      const { wallpapers, ...config } = initial.config;
+      return desktopState({ ...initial, config });
+    }),
+    [wallpapers, listWallpapers] = useState(initial.config?.wallpapers),
+    [page, go] = useState(0),
+    [mobile, setMobile] = useState(phoneViewport.matches),
+    [modal, open] = useState(""),
+    [edit, mode] = useState(false),
+    [tab, pick] = useState("常用"),
+    [preview, previewWeather] = useState(null),
+    [msg, toast] = useState(""),
+    [busy, wait] = useState(false),
+    [width, measure] = useState(innerWidth),
+    [moving, move] = useState(null),
+    [joining, merge] = useState(""),
+    [picker, sizeMenu] = useState(null),
+    [selected, highlight] = useState(""),
+    [draft, base] = useState(null);
+  const board = useRef(null),
+    drag = useRef(null),
+    timeout = useRef(null),
+    box = useRef(null),
+    timer = useRef(null),
+    swallow = useRef(false);
+  const notify = (t) => {
+    toast(t);
+    clearTimeout(timeout.current);
+    timeout.current = setTimeout(() => toast(""), 3600);
+  };
+  const network = useLan(d);
+  const m = useMusic(d, notify),
+    c = d.config || {},
+    current = preview || c,
+    { live, notice } = useWeather(current.lat, current.lon),
+    widgets = mobile ? [] : d.widgets,
+    device = mobile ? "phone" : width <= 970 ? "tablet" : "desk",
+    key = device + "-" + tab;
+  useDesktopIdle(
+    page || edit || modal || busy || msg ? 0 : idleSeconds(c.idleSeconds),
+  );
+  useLayoutEffect(() => {
+    // Consume the shortcut only after the catalogue opened successfully.
+    const url = new URL(location.href);
+    if (url.searchParams.get("panel") !== "wallpapers") return;
+    url.searchParams.delete("panel");
+    history.replaceState(history.state, "", url);
+    open("look");
+  }, []);
+  useEffect(() => {
+    const update = () => setMobile(phoneViewport.matches);
+    phoneViewport.addEventListener("change", update);
+    return () => phoneViewport.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (mobile) open((v) => (["add", "widget"].includes(v.type || v) ? "" : v));
+  }, [mobile]);
+  useEffect(() => {
+    resetTools();
+  }, [key, page]);
+  useLayoutEffect(() => {
+    if (!board.current) return;
+    if (mobile) measure(board.current.getBoundingClientRect().width);
+    const watch = new ResizeObserver(([e]) => measure(e.contentRect.width));
+    watch.observe(board.current);
+    return () => watch.disconnect();
+  }, [page, mobile]);
+  useEffect(() => {
+    function keys(e) {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (modal) {
+        if ((e.metaKey || e.ctrlKey) && e.key === "k") e.preventDefault();
+        if (e.key === "Escape" && modal !== "background")
+          open(modal.back || "");
+        return;
+      }
+      if (e.key === "Escape") {
+        open("");
+        sizeMenu(null);
+        merge("");
+        box.current?.clear();
+      }
+      if (box.current && (e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        box.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [modal]);
+  async function save(data, done) {
+    if (busy) return false;
+    wait(true);
+    try {
+      const { version } = await api("state", data, "PUT");
+      set({ ...data, version });
+      done?.();
+      return true;
+    } catch (e) {
+      notify(e.message);
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  const patch = (p, close = true) => {
+    const next = { ...d, ...p };
+    if (edit) {
+      set(next);
+      if (close) open("");
+      return true;
+    }
+    return save(next, () => {
+      if (close) open("");
+    });
+  };
+  const settings = (part, close) => patch({ config: { ...c, ...part } }, close);
+  const start = () => {
+    box.current?.clear();
+    base({ data: d, tab });
+    mode(true);
+    highlight("");
+    open("");
+  };
+  const finish = () =>
+    save(d, () => {
+      mode(false);
+      resetTools();
+      notify("桌面布局已保存");
+    });
+  const cancel = () => {
+    set(draft.data);
+    mode(false);
+    resetTools();
+    pick(draft.tab);
+  };
+  const inCategory = (i) =>
+    tab === "全部" || (tab === "常用" ? i.pin : i.group === tab);
+  const visible = d.items.filter(inCategory);
+  const entries = [];
+  for (const item of visible)
+    if (!item.folder) entries.push(item);
+    else if (!entries.some((i) => i.id === item.folder))
+      entries.push({
+        id: item.folder,
+        name: item.folderName || "文件夹",
+        items: d.items.filter((i) => i.folder === item.folder),
+      });
+  const saved = d.grids?.[key];
+  const grid = makeLayout(
+    width,
+    entries,
+    widgets,
+    mobile ? phoneGrid(saved, d.widgets, d.locks) : saved,
+    d.locks,
+    { centered: !mobile },
+  );
+  const shown = moving
+    ? rearrange(grid, moving.id, moving.next, d.locks)
+    : grid;
+  const addCell = edit ? nextIconCell(grid) : null;
+  const selectedItem = entries.find((i) => i.id === selected);
+  const selectedWidget = widgets.find((w) => w.id === selected);
+  const selectedBox = shown.cells[selected];
+  const resetTools = () => {
+    highlight("");
+    sizeMenu(null);
+    merge("");
+    move(null);
+    drag.current = null;
+  };
+  function store(next, extra = {}) {
+    set({
+      ...d,
+      ...extra,
+      grids: { ...d.grids, [key]: { cols: next.cols, cells: next.cells } },
+    });
+  }
+  function addAtEnd(row) {
+    const items = [...d.items, row];
+    if (inCategory(row)) {
+      // Commit the previewed slot to this draft only, even on an auto layout.
+      store(
+        { cols: grid.cols, cells: { ...grid.cells, [row.id]: addCell } },
+        { items },
+      );
+      open("");
+    } else {
+      // A different category or an unpinned shortcut can leave the current view.
+      patch({ items });
+      pick(row.group);
+    }
+    resetTools();
+  }
+  function newLink() {
+    open({
+      type: "link",
+      group: tab,
+      addAtEnd: addCell ? addAtEnd : undefined,
+    });
+  }
+  function resize(span) {
+    const target = picker.id,
+      next = rearrange(grid, target, span, d.locks);
+    if (next === grid) return notify("此处有锁定项目，请先移动卡片或解锁");
+    store(next);
+    sizeMenu(null);
+  }
+  function sizeButton(e, id) {
+    e.stopPropagation();
+    sizeMenu({ id, rect: e.currentTarget.getBoundingClientRect() });
+    highlight(id);
+  }
+  function folderWith(id) {
+    const target = entries.find((i) => i.id === id);
+    if (!target || id === joining || d.locks?.[id]) return merge("");
+    if (target.items?.length >= 4) return notify("文件夹最多放四个图标");
+    const folder = target.items ? target.id : uid();
+    const items = d.items.map((i) =>
+      [joining, id].includes(i.id)
+        ? { ...i, folder, folderName: target.items ? target.name : "文件夹" }
+        : i,
+    );
+    const cells = { ...grid.cells, [folder]: grid.cells[id] };
+    delete cells[joining];
+    if (folder !== id) delete cells[id];
+    store({ ...grid, cells }, { items });
+    merge("");
+    highlight(folder);
+  }
+  function down(e, id) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    if (!edit) {
+      if (e.pointerType === "touch" && grid.icons.includes(id))
+        timer.current = setTimeout(() => {
+          start();
+          highlight(id);
+        }, 550);
+      return;
+    }
+    if (
+      e.target.closest("button.editbtn, button.scale") ||
+      joining ||
+      d.locks?.[id]
+    )
+      return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    highlight(id);
+    drag.current = {
+      id,
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY + scrollY,
+      origin: grid.cells[id],
+      cols: grid.cols,
+    };
+  }
+  function motion(e) {
+    clearTimeout(timer.current);
+    const p = drag.current;
+    if (!p || e.pointerId !== p.pointer || p.cols !== grid.cols) return;
+    const dx = e.clientX - p.x,
+      dy = e.clientY + scrollY - p.y;
+    if (!p.moved && Math.hypot(dx, dy) < 5) return;
+    p.moved = true;
+    const next = {
+      x: clamp(
+        p.origin.x + Math.round(dx / grid.pitch),
+        0,
+        grid.cols - p.origin.w,
+      ),
+      y: clamp(p.origin.y + Math.round(dy / grid.pitch), 0, grid.rows + 1),
+    };
+    if (e.clientY > innerHeight - 36) window.scrollBy(0, 16);
+    if (e.clientY < 30) window.scrollBy(0, -16);
+    if (p.next?.x === next.x && p.next?.y === next.y) return;
+    p.next = next;
+    move({ id: p.id, next });
+  }
+  function up(e) {
+    clearTimeout(timer.current);
+    const p = drag.current;
+    if (!p || p.pointer !== e.pointerId) return;
+    drag.current = null;
+    move(null);
+    if (!p.moved || p.cols !== grid.cols) return;
+    swallow.current = true;
+    setTimeout(() => (swallow.current = false), 80);
+    const next = rearrange(grid, p.id, p.next, d.locks);
+    if (next === grid) return notify("该位置有锁定项目");
+    store(next);
+  }
+  function block(id, content, options = {}) {
+    const [x, y, w, h] = shown.loc[id],
+      span = shown.cells[id];
+    const active = selected === id && edit,
+      icon = options.icon;
+    return (
+      <div
+        key={id}
+        data-box={id}
+        data-size={shown.presets[id]}
+        data-cell={[span.x, span.y, span.w, span.h].join(",")}
+        className={
+          "bloc " +
+          (icon ? "tile " : "card ") +
+          (edit ? "editable " : "") +
+          (active ? "chosen " : "") +
+          (moving?.id === id ? "held " : "") +
+          (d.locks?.[id] ? "stationary " : "") +
+          (joining && icon && id !== joining ? "target" : "")
+        }
+        style={{
+          left: x,
+          top: y,
+          width: w,
+          height: h,
+          "--sz": shown.sz + "px",
+          zIndex: moving?.id === id ? 50 : active ? 40 : undefined,
+        }}
+        onPointerDown={(e) => down(e, id)}
+        onPointerMove={motion}
+        onPointerUp={up}
+        onPointerCancel={() => {
+          drag.current = null;
+          move(null);
+          clearTimeout(timer.current);
+        }}
+        onClickCapture={(e) => {
+          if (edit && !e.target.closest(".editbtn,.scale")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (joining) return folderWith(id);
+            if (!swallow.current) highlight(id);
+          }
+        }}
+      >
+        <div className="inside" inert={edit}>
+          {content}
+        </div>
+        {edit && (
+          <>
+            {options.action && !joining && (
+              <button
+                className="editbtn"
+                aria-label="编辑项目"
+                onClick={options.action}
+              >
+                <Pencil size={13} />
+              </button>
+            )}
+            {active && !icon && !d.locks?.[id] && (
+              <button
+                type="button"
+                aria-label="调整尺寸"
+                className="scale"
+                onClick={(e) => sizeButton(e, id)}
+              >
+                <Expand size={16} />
+              </button>
+            )}
+            {d.locks?.[id] && <Lock className="pinned" size={16} />}
+          </>
+        )}
+      </div>
+    );
+  }
+  const glassProps = iconGlassProps(
+    modal?.type === "icons" ? modal.icons : c.iconGlass,
+  );
+  const configureLink = (item) => open({ type: "link", item });
+  function link(i, kid = false, searchResult = false) {
+    return (
+      <ShortcutTarget
+        key={i.id}
+        item={i}
+        className={
+          "shortcut " +
+          (kid ? "kid" : "") +
+          (searchResult ? " wide" : "")
+        }
+        href={shortcutHref(i, network.lan)}
+        onConfigure={configureLink}
+      >
+        <ItemIcon
+          item={searchResult ? { ...i, searchResult } : i}
+          desktop
+          glass={!!glassProps["data-icon-glass"]}
+        />
+        {!kid && <span>{i.name}</span>}
+      </ShortcutTarget>
+    );
+  }
+  const widget = (w, size = shown.presets[w.id]) =>
+    w.kind === "资讯聚合" ? (
+      <Headlines size={size} feeds={d.feeds} open={open} />
+    ) : w.kind === "音乐" ? (
+      <Player size={size} m={m} open={open} />
+    ) : w.kind === "日历" ? (
+      <Calendar size={size} />
+    ) : w.kind === "照片" ? (
+      <Photos w={w} size={size} open={open} />
+    ) : (
+      <Extra
+        size={size}
+        onConfigure={configureLink}
+        data={{ ...d, config: { ...c, lan: network.lan } }}
+        w={w}
+        update={(v) =>
+          patch(
+            {
+              widgets: d.widgets.map((x) =>
+                x.id === w.id ? { ...x, ...v } : x,
+              ),
+            },
+            false,
+          )
+        }
+      />
+    );
+  const panelProps = {
+    d,
+    wallpapers,
+    async libraryChanged() {
+      const { catalog, version } = await refreshCatalogue();
+      listWallpapers(catalog.wallpapers);
+      const reconcile = (config) => {
+        const { wallpapers, ...next } = publicConfig(config, catalog);
+        return next;
+      };
+      set((old) => ({
+        ...old,
+        version: version === old.version + 1 ? version : old.version,
+        config: reconcile(old.config),
+      }));
+      return reconcile;
+    },
+    cols: grid.cols,
+    previewWeather,
+    open,
+    modal,
+    notify,
+    patch,
+    m,
+    locked,
+    mobile,
+    settings,
+    edit,
+    pick,
+    tab,
+    busy,
+  };
+  // On a phone the edit controls replace the search bar, so a long
+  // press keeps the icon directly under the user's finger.
+  const phoneEdit = mobile && edit && !page;
+  const pages=["主页"];
+  const toolbar = (
+    <header
+      className={
+        page
+          ? "deviceHeader"
+          : !edit
+            ? "deskHeader deskTop"
+            : mobile
+              ? "finder phoneEdit"
+              : "deskHeader"
+      }
+    >
+      {phoneEdit ? (
+        <strong>编辑布局</strong>
+      ) : edit ? (
+        <>
+          {brand}
+          <div className="row tool">
+            <button className="pill" onClick={() => open("add")}>
+              <Plus />
+              添加组件
+            </button>
+          </div>
+        </>
+      ) : (
+        <nav className="glass deviceNav" aria-label="页面导航">
+          {pages.map((name, i) => {
+            if (!name) return null;
+            const Icon = [House, Server, Net][i];
+            return (
+              <button
+                key={i}
+                aria-label={name}
+                title={name}
+                className={page === i ? "on" : ""}
+                aria-current={page === i ? "page" : undefined}
+                onClick={() =>
+                  i === 0 && !page ? window.scrollTo(0, 0) : go(i)
+                }
+              >
+                <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      <div className="row actions">
+        {edit ? (
+          <>
+            <button className={phoneEdit ? "pill" : undefined} onClick={cancel}>
+              取消
+            </button>
+            <button className="primary" disabled={busy} onClick={finish}>
+              <Check size={17} />
+              完成
+            </button>
+          </>
+        ) : (
+          <>
+            {!page && <WallpaperPreview disabled={!!modal} />}
+            {!page && <button type="button" className="pill" title="调节天气与时刻" aria-label="调节天气与时刻" onClick={() => open("background")}>
+              <CloudSun size={19} strokeWidth={1.8} aria-hidden="true" />
+            </button>}
+            {!page && (
+              <button
+                className="pill"
+                title="编辑布局"
+                aria-label="编辑布局"
+                onClick={start}
+              >
+                <Pencil size={18} strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              className="pill"
+              title="设置"
+              aria-label="设置"
+              onClick={() => open("settings")}
+            >
+              <Settings size={20} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+    </header>
+  );
+  return (
+    <NetworkPreference value={network}>
+      <Background
+        config={current}
+        live={live}
+        mobile={mobile}
+        previewing={modal === "background"}
+        exit={() => open("")}
+      />
+      {m.player}
+      {!phoneEdit && toolbar}
+        <main
+          className={
+            "board homeDesk" +
+            (mobile ? " phoneDesk" : "") +
+            (edit ? " editing" : "")
+          }
+          ref={board}
+          style={{ "--rail": grid.rail + "px", "--inset": grid.inset + "px" }}
+        >
+          <section className="homeTop">
+            <WeatherButton
+              live={live}
+              notice={notice}
+              current={current}
+              mobile={mobile}
+              settings={settings}
+              busy={busy}
+            />
+            {phoneEdit ? (
+              toolbar
+            ) : (
+              <Finder
+                ref={box}
+                items={d.items}
+                link={link}
+                engine={d.engine || "Google"}
+                onEngine={(engine) => patch({ engine }, false)}
+              />
+            )}
+          </section>
+          <div
+            className={"desktopBody" + (addCell ? " layoutDraft" : "")}
+            {...glassProps}
+          >
+            <Categories
+              mobile={mobile}
+              data={d}
+              change={(category) => open({ type: "category", category })}
+              tab={tab}
+              choose={(g) => {
+                pick(g);
+                box.current?.clear();
+              }}
+              add={newLink}
+            />
+            <div
+              className="gridPlane"
+              style={{
+                height:
+                  Math.max(1, shown.rows + (edit ? 1 : 0)) * grid.pitch -
+                  grid.gap,
+                "--step": grid.pitch + "px",
+                "--cell": grid.cell + "px",
+                "--g": grid.gap + "px",
+              }}
+            >
+              {entries.map((i) =>
+                block(
+                  i.id,
+                  i.items ? (
+                    <div className="shortcut">
+                      <div className="folder glass">
+                        {i.items.filter(inCategory).map((v) => link(v, true))}
+                      </div>
+                      <span>{i.name}</span>
+                    </div>
+                  ) : (
+                    link(i)
+                  ),
+                  {
+                    icon: true,
+                    action: () =>
+                      open({ type: i.items ? "folder" : "link", item: i }),
+                  },
+                ),
+              )}
+              {addCell && !moving && !joining && (
+                <button
+                  className="gridAdd shortcut"
+                  aria-label="在此添加网址"
+                  aria-haspopup="dialog"
+                  data-cell={[addCell.x, addCell.y, 1, 1].join(",")}
+                  disabled={busy}
+                  onClick={newLink}
+                  style={{
+                    left: addCell.x * grid.pitch,
+                    top: addCell.y * grid.pitch,
+                    width: grid.cell,
+                    height: grid.cell,
+                    "--sz": grid.sz + "px",
+                  }}
+                >
+                  <span className="icon">
+                    <Plus strokeWidth={1.8} />
+                  </span>
+                  <span>添加网址</span>
+                </button>
+              )}
+              {widgets.map((w) =>
+                block(w.id, widget(w), {
+                  action: () => open({ type: "widget", item: w }),
+                }),
+              )}
+            </div>
+          </div>
+          {edit && (
+            <div className="editbar glass">
+              <span>
+                {joining
+                  ? "选择另一个图标"
+                  : selectedBox
+                    ? selectedBox.w + " × " + selectedBox.h
+                    : mobile
+                      ? "拖动图标排序"
+                      : "拖动排序 · 选中卡片调整尺寸"}
+              </span>
+              {selectedWidget && !d.locks?.[selected] && (
+                <button onClick={(e) => sizeButton(e, selected)}>
+                  调整尺寸
+                </button>
+              )}
+              {selectedItem && !selectedItem.items && !d.locks?.[selected] && (
+                <button onClick={() => merge(joining ? "" : selected)}>
+                  {joining ? "取消合并" : "建文件夹"}
+                </button>
+              )}
+              {selectedBox && !joining && (
+                <button
+                  onClick={() => {
+                    const id = selected;
+                    set({
+                      ...d,
+                      locks: { ...d.locks, [id]: !d.locks?.[id] },
+                      grids: {
+                        ...d.grids,
+                        [key]: { cols: grid.cols, cells: grid.cells },
+                      },
+                    });
+                  }}
+                >
+                  {d.locks?.[selected] ? "解锁" : "锁定"}
+                </button>
+              )}
+              {!joining && (
+                <button
+                  onClick={() => {
+                    const lockedCells = Object.fromEntries(
+                      Object.entries(grid.cells).filter(
+                        ([id]) => d.locks?.[id],
+                      ),
+                    );
+                    set({
+                      ...d,
+                      grids: {
+                        ...d.grids,
+                        [key]: Object.keys(lockedCells).length
+                          ? { cols: grid.cols, cells: lockedCells }
+                          : undefined,
+                      },
+                    });
+                    resetTools();
+                  }}
+                >
+                  重排
+                </button>
+              )}
+            </div>
+          )}
+          {edit && picker && selectedBox && (
+            <SizePicker
+              anchor={picker}
+              grid={grid}
+              apply={resize}
+              close={() => sizeMenu(null)}
+            />
+          )}
+        </main>
+      <QuoteFooter
+        visible={page === 0 && !edit && c.showDailyQuote !== false}
+      />
+      {!page && !edit && !modal && (
+        <div className="publicDesktopHint">
+          {!mobile && !c.wall && c.title === "山水校验样例" && !wallpapers?.length ? (
+            <button type="button" className="firstWallpaper"
+              onClick={() => open("look")} aria-label="打开壁纸中心">
+              <Images size={20} aria-hidden="true" />
+              <span>选择第一套壁纸<small>打开壁纸中心</small></span>
+            </button>
+          ) : <span>壁纸 · {sceneTitle(c.wall)}</span>}
+          <span>双击空白处隐藏桌面图标 · <a href="/credits.txt">数据与许可</a></span>
+        </div>
+      )}
+      {modal && modal !== "background" && <Panels {...panelProps} />}
+      {msg && <div className="toast">{msg}</div>}
+    </NetworkPreference>
+  );
+}
+function App() {
+  const [account,setAccount] = useState(null);
+  useEffect(()=>{
+    const abort = new AbortController();
+    function refresh() {readAccount(abort.signal).then(value=>{if(!abort.signal.aborted)setAccount(value)})}
+    refresh();
+    window.addEventListener("cuesky-account",refresh);
+    return ()=>{abort.abort();window.removeEventListener("cuesky-account",refresh)};
+  },[]);
+  const [d, load] = useState(null);
+  useLayoutEffect(() => {
+    const lock = () => load(false);
+    window.addEventListener("locked", lock);
+    api("state")
+      .then((state) => {
+        // Start the selected full-resolution still before the grid mounts and
+        // its icons compete for connections. Never hint a path before login.
+        const { wall, wallSky, wallpapers, alpine } = state.config ?? {};
+        if (!phoneViewport.matches && !wall && /^[a-f0-9]{64}$/.test(alpine?.hash)) {
+          preload("/lake.png?v=" + alpine.hash, { as: "image", fetchPriority: "high" });
+          // Overlap module loading with the full-size still. The renderer
+          // retains control of all capability checks, map downloads and GL.
+          if (alpine.resources?.version === 2)
+            void import("./landscape/material.js").catch(() => {});
+        } else if (
+          !phoneViewport.matches &&
+          wallSky?.seasonId &&
+          wallSky.path === wall &&
+          /^\/api\/files\/[a-f0-9]{64}\.(jpg|png|webp|gif)$/.test(wall) &&
+          wallpapers?.some(
+            (item) =>
+              item.wall === wall && item.wallSky?.seasonId === wallSky.seasonId,
+          )
+        )
+          preload(wall, { as: "image", fetchPriority: "high" });
+        load(state);
+      })
+      .catch(lock);
+    return () => window.removeEventListener("locked", lock);
+  }, []);
+  return d === null ? (
+    <div className="login" aria-busy="true">
+      {phoneViewport.matches && <Ambient />}
+      {brand}
+    </div>
+  ) : d ? (
+    <>
+      <Desktop initial={d} locked={() => load(false)} />
+      <FirstVisit account={account} />
+    </>
+  ) : (
+    <button onClick={()=>load()}>读取壁纸目录失败，点击重试</button>
+  );
+}
+const accountPage = /^\/login\/?$/.test(location.pathname) ||
+  (/^\/admin\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("manage")==="1");
+// Session expiry and other tabs must not restore a stale private desktop.
+async function verifySession(force=false) {
+  const state = await readAccount();
+  if (!state) return;
+  if (!state.authenticated && !state.publicHome && !accountPage)
+    location.replace("/login");
+  else if (force || accountPage) location.reload();
+}
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) verifySession(true);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !accountPage) verifySession();
+});
+if (sessionChanges) sessionChanges.onmessage = () => verifySession(true);
+createRoot(document.getElementById("root")).render(
+  accountPage ? <Account /> : <App />,
+);

@@ -1,0 +1,528 @@
+// Shared by the local gallery publisher, subscriber and single-scene reader.
+// The surrounding envelope authenticates the publisher. This layer verifies
+// the public data contract and exact payloads, never authorship or licensing.
+import { createHash } from "node:crypto";
+import { lstat, readdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { crc32 } from "node:zlib";
+import { checkPacket } from "../sky/manifest.js";
+import {
+  digest,
+  MAP_LIMIT,
+  mapParts,
+  pngSize,
+  resourcesFor,
+} from "../sky/maps.js";
+import { validateSeason } from "../sky/season.js";
+import { verifyStands } from "../sky/season-stands.js";
+import {
+  isGalleryPath,
+  manifestLimit,
+  regularBytes,
+  requireValue as check,
+  sha,
+} from "./gallery/store.mjs";
+
+const phases = ["day", "twilight", "night"];
+const maxBytes = 4 * 1024 ** 3;
+const validHash = (s) => typeof s === "string" && digest.test(s);
+const exact = (value, expected, message) =>
+  check(isDeepStrictEqual(value, expected), message);
+function allowed(obj, keys) {
+  check(
+    obj &&
+      Object.getPrototypeOf(obj) === Object.prototype &&
+      Object.keys(obj).every((k) => keys.includes(k)),
+    "发现非公开字段",
+  );
+}
+function publicData(data, depth = 0) {
+  check(depth <= 24, "清单层级过深");
+  if (typeof data === "string") {
+    check(
+      data.length <= 160 &&
+        (!/[<>:\/\\\x00-\x1f@]/u.test(data) || isGalleryPath(data)),
+      "清单含私有路径或不安全文本",
+    );
+  } else if (Array.isArray(data)) {
+    for (const value of data) publicData(value, depth + 1);
+  } else if (data && typeof data === "object") {
+    for (const [key, value] of Object.entries(data)) {
+      check(
+        /^[a-zA-Z0-9_-]{1,64}$/.test(key) &&
+          !["constructor", "prototype", "__proto__"].includes(key),
+        "清单字段非法",
+      );
+      publicData(value, depth + 1);
+    }
+  } else
+    check(
+      data === null || typeof data === "boolean" || Number.isFinite(data),
+      "清单数值非法",
+    );
+}
+
+export async function directoryFiles(dir) {
+  const files = new Map();
+  let total = 0;
+  async function visit(root, prefix, depth) {
+    check(
+      depth <= 5 && (await lstat(root)).isDirectory(),
+      "壁纸目录不能使用链接或多余层级",
+    );
+    const entries = await readdir(root, { withFileTypes: true });
+    check(entries.length > 0, "壁纸目录有空目录");
+    for (const entry of entries) {
+      const path = join(root, entry.name),
+        url = prefix + "/" + entry.name;
+      if (entry.isDirectory()) {
+        await visit(path, url, depth + 1);
+        continue;
+      }
+      check(
+        isGalleryPath(url) && entry.isFile() && files.size < 10000,
+        "存在未知路径、链接或超量文件",
+      );
+      const stat = await lstat(path);
+      check(
+        stat.nlink === 1 && (total += stat.size) <= maxBytes,
+        "存在硬链接或资源过大",
+      );
+      const bytes = await regularBytes(path, MAP_LIMIT);
+      files.set(url, { bytes: bytes.length, sha256: sha(bytes), path });
+    }
+  }
+  await visit(resolve(dir), "", 0);
+  return files;
+}
+
+function size({ width, height }, spec) {
+  check(width === spec.width && height === spec.height, "图像像素尺寸不匹配");
+}
+
+// Inspect only headers and container structure. Do not decode full 4K rasters.
+function png(buffer, spec, role) {
+  size(pngSize(buffer, role), spec);
+  if (spec.encoding)
+    check(
+      spec.encoding === (buffer[25] === 6 ? "RGBA8" : "RGB8"),
+      "贴图通道不匹配",
+    );
+  let offset = 8,
+    pixels = false;
+  while (offset + 12 <= buffer.length) {
+    const n = buffer.readUInt32BE(offset),
+      end = offset + 8 + n;
+    const tag = buffer.toString("latin1", offset + 4, offset + 8);
+    check(
+      end + 4 <= buffer.length &&
+        crc32(buffer.subarray(offset + 4, end)) === buffer.readUInt32BE(end),
+      "PNG 区块校验失败",
+    );
+    if (tag === "IEND") {
+      check(pixels && n === 0 && end + 4 === buffer.length, "PNG 末尾数据异常");
+      return;
+    }
+    check(
+      offset === 8
+        ? tag === "IHDR"
+        : ["IDAT", "pHYs", "gAMA", "cHRM", "sRGB"].includes(tag),
+      "PNG 含未登记元数据或区块",
+    );
+    if (tag === "IDAT" && n) pixels = true;
+    offset = end + 4;
+  }
+  throw Error("PNG 不完整");
+}
+
+function webp(head, bytes, spec, lossless) {
+  check(
+    head.length >= 30 &&
+      head.toString("latin1", 0, 4) === "RIFF" &&
+      head.readUInt32LE(4) + 8 === bytes &&
+      head.toString("latin1", 8, 12) === "WEBP",
+    "WebP 文件头不匹配",
+  );
+  const codec = head.toString("latin1", 12, 16),
+    n = head.readUInt32LE(16);
+  check(n + 20 + (n % 2) === bytes, "WebP 夹带额外内容或被截断");
+  if (codec === "VP8L") {
+    const d = head.readUInt32LE(21);
+    check(head[20] === 47 && d >>> 29 === 0, "无损 WebP 无效");
+    size({ width: (d & 16383) + 1, height: ((d >>> 14) & 16383) + 1 }, spec);
+  } else {
+    check(
+      !lossless && codec === "VP8 " && head.readUIntBE(23, 3) === 0x9d012a,
+      "需要无损备用图或有效的 WebP 缩略图",
+    );
+    size(
+      {
+        width: head.readUInt16LE(26) & 16383,
+        height: head.readUInt16LE(28) & 16383,
+      },
+      spec,
+    );
+  }
+}
+
+function original(url, b, spec) {
+  if (url.endsWith(".png")) return png(b, spec);
+  if (url.endsWith(".webp")) return webp(b, b.length, spec, false);
+  check(
+    url.endsWith(".jpg") &&
+      b.readUInt16BE(0) === 0xffd8 &&
+      b.readUInt16BE(b.length - 2) === 0xffd9,
+    "原图格式不支持或不完整",
+  );
+  let frame = false;
+  for (let i = 2; i + 4 < b.length && b[i] === 255;) {
+    const marker = b[i + 1],
+      n = b.readUInt16BE(i + 2);
+    check(n >= 2 && i + n + 2 <= b.length, "JPEG 区块无效");
+    check(
+      marker !== 254 && !(marker >= 225 && marker <= 239),
+      "JPEG 包含未登记元数据",
+    );
+    if ([192, 193, 194].includes(marker)) {
+      size(
+        { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) },
+        spec,
+      );
+      frame = true;
+    }
+    if (marker === 218 && frame) return;
+    i += 2 + n;
+  }
+  throw Error("JPEG 缺少尺寸或扫描数据");
+}
+
+function packet(map, version) {
+  const { width, height, hash, rows, cols } = map;
+  allowed(map, [
+    "v",
+    "source",
+    "type",
+    "width",
+    "height",
+    "rows",
+    "cols",
+    "runs",
+    "regions",
+    "vegetation",
+    "waterType",
+    "lightFrom",
+    "shore",
+    "water",
+    "smoke",
+    "foliage",
+    "hash",
+    "native",
+    "manifest",
+    "revision",
+    "resources",
+    "audit",
+    "panorama",
+    ...(version === 2 ? ["path", "seasonId"] : []),
+  ]);
+  check(
+    map.v === 1 &&
+      map.source === "template" &&
+      map.manifest?.version === version &&
+      map.native === true &&
+      validHash(hash) &&
+      validHash(map.revision) &&
+      width >= 3840 &&
+      height >= 2160,
+    "需要完整的原尺寸 4K 主包",
+  );
+  check(
+    [rows, cols].every((n) => Number.isInteger(n) && n >= 2 && n <= 1024) &&
+      rows * cols <= 262144,
+    "分区网格无效",
+  );
+  allowed(map.regions, [
+    "water",
+    "trees",
+    "mountain",
+    "window",
+    "snow",
+    "mist",
+    "protected",
+  ]);
+  for (const runs of [map.runs, ...Object.values(map.regions)]) {
+    check(Array.isArray(runs) && runs.length % 2 === 0, "分区长度无效");
+    let end = 0;
+    for (let i = 0; i < runs.length; i += 2) {
+      const start = runs[i],
+        count = runs[i + 1];
+      check(
+        Number.isInteger(start) &&
+          Number.isInteger(count) &&
+          start >= end &&
+          count > 0 &&
+          start + count <= rows * cols,
+        "分区越界",
+      );
+      end = start + count;
+    }
+  }
+  checkPacket(map);
+  exact(resourcesFor(map), map.resources, "素材描述含额外字段");
+}
+
+export async function validateCatalog(catalog, files, { single = false } = {}) {
+  await inspect(catalog, files, single, false);
+}
+
+// Author-side projection only. Never use this to validate a received pack:
+// installation always requires an exact match with the signed inventory.
+export async function selectFiles(catalog, files) {
+  const used = await inspect(catalog, files, true, true);
+  return new Map(Array.from(used, (key) => [key, files.get(key)]));
+}
+
+async function inspect(catalog, files, single, project) {
+  check(files instanceof Map && files.size <= 10000, "文件清单无效");
+  const used = new Set(),
+    names = new Set(),
+    rasters = new Map();
+  let total = 0;
+  for (const [url, entry] of files) {
+    check(
+      isGalleryPath(url) && !names.has(url.toLowerCase()),
+      "路径不安全或重复",
+    );
+    names.add(url.toLowerCase());
+    check(
+      validHash(entry.sha256) &&
+        Number.isSafeInteger(entry.bytes) &&
+        entry.bytes > 0 &&
+        entry.bytes <= MAP_LIMIT &&
+        (total += entry.bytes) <= maxBytes,
+      "资源大小或摘要无效",
+    );
+  }
+  async function read(url, expected, hash) {
+    const item = files.get(url);
+    check(
+      item &&
+        (!expected || item.bytes === expected) &&
+        (!hash || item.sha256 === hash),
+      "文件缺失、字节数或绑定摘要不符 " + url,
+    );
+    const b = item.path
+      ? await regularBytes(item.path, item.bytes)
+      : await item.read();
+    check(
+      Buffer.isBuffer(b) && b.length === item.bytes && sha(b) === item.sha256,
+      "文件内容与摘要不一致 " + url,
+    );
+    used.add(url);
+    return b;
+  }
+  async function json(url) {
+    check(files.get(url)?.bytes <= manifestLimit, "缺少清单或清单过大");
+    const data = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(await read(url)),
+    );
+    publicData(data);
+    return data;
+  }
+  // Read transfer parts in order. Reuse a single bounded scratch area for
+  // multi-part PNG checks. WebP frames need only their first 32 bytes.
+  let scratch;
+  async function raster(spec, role, still) {
+    const { hash, bytes, width, height, encoding } = spec;
+    check(validHash(hash), "像素资源摘要无效");
+    const prefix = still || "/runtime/map/" + hash;
+    if (rasters.has(prefix)) {
+      const old = rasters.get(prefix);
+      exact({ hash, bytes, width, height }, old.spec, "同一路径描述冲突");
+      if (role === "river" || encoding === "RGBA8")
+        check(old.alpha, "贴图缺透明通道");
+      if (encoding === "RGB8") check(!old.alpha, "照片通道不匹配");
+      return;
+    }
+    const aggregate = createHash("sha256");
+    let header, buffer;
+    for (const p of mapParts(bytes)) {
+      const suffix = p.query
+        ? "-part6-" + p.query.slice(-1) + ".bin"
+        : still
+          ? ".webp"
+          : ".png";
+      const b = await read(prefix + suffix, p.end - p.start + 1);
+      aggregate.update(b);
+      if (!header) header = Buffer.from(b.subarray(0, 32));
+      if (!still) {
+        if (!p.query) buffer = b;
+        else {
+          scratch ??= Buffer.allocUnsafe(MAP_LIMIT);
+          buffer ??= scratch.subarray(0, bytes);
+          b.copy(buffer, p.start);
+        }
+      }
+    }
+    check(aggregate.digest("hex") === hash, "分片重组摘要不符");
+    if (still) webp(header, bytes, spec, true);
+    else png(buffer, spec, role);
+    rasters.set(prefix, {
+      spec: { hash, bytes, width, height },
+      alpha: header[25] === 6,
+    });
+  }
+  async function maps(map) {
+    for (const [role, spec] of Object.entries(map.resources.maps))
+      await raster(spec, role);
+  }
+  async function seasonal(map) {
+    const { seasonId, width, height, revision, hash } = map;
+    const season = await json("/runtime/season/" + seasonId + ".json");
+    allowed(season, ["id", "pack", "context", "stands", "stills"]);
+    const { pack, context, stands, stills } = season;
+    allowed(context, [
+      "source",
+      "revision",
+      "version",
+      "width",
+      "height",
+      "approved",
+      "noDormancy",
+      "masterDisplay",
+    ]);
+    check(
+      season.id === seasonId &&
+        pack.source === hash &&
+        pack.revision === revision &&
+        pack.width === width &&
+        pack.height === height,
+      "季节附件与主包不符",
+    );
+    validateSeason(pack, context);
+    for (const entry of context.approved)
+      allowed(entry, ["id", "purpose", "structure", "sha256"]);
+    exact(context.noDormancy, pack.noDormancy, "全年规则与主包不符");
+    const caps = map.manifest.capabilities;
+    if (stands || caps.maxFalling) verifyStands(pack, stands);
+    check(!pack.riverOptics || caps.river, "河面附件缺少主包能力");
+    check(
+      Array.isArray(stills) &&
+        stills.length === pack.layers.length * phases.length,
+      "缺少逐季三时段备用图",
+    );
+    const prefix = "/runtime/still/" + seasonId + "/";
+    const seen = new Set(["_default"]);
+    for (const layer of pack.layers) {
+      const { id, photo, aux } = layer;
+      check(
+        /^[a-zA-Z0-9_-]{1,64}$/.test(id) && !seen.has(id.toLowerCase()),
+        "季节照片路径冲突",
+      );
+      seen.add(id.toLowerCase());
+      check(["fixed", "motion"].includes(layer.structure), "不支持的季节图层");
+      await raster(photo, "photo");
+      for (const [role, spec] of Object.entries(aux)) await raster(spec, role);
+      for (const phase of phases) {
+        const rows = stills.filter((r) => r.photo === id && r.phase === phase);
+        check(rows.length === 1, "备用图缺少绑定或重复");
+        const [row] = rows;
+        allowed(row, ["photo", "phase", "hash", "bytes"]);
+        await raster(
+          { ...row, width, height },
+          "still",
+          prefix + id + "/" + phase,
+        );
+        if (id === pack.defaultPhoto)
+          await read(
+            prefix + "_default/" + phase + ".webp",
+            row.bytes,
+            row.hash,
+          );
+      }
+    }
+  }
+
+  allowed(catalog, ["title", "alpine", "wallpapers"]);
+  publicData(catalog);
+  const { title, alpine, wallpapers } = catalog;
+  check(
+    Array.isArray(wallpapers) &&
+      (single ? Number(!!alpine) + wallpapers.length === 1 : !!alpine),
+    "壁纸数量不符",
+  );
+  if (!project && (!single || files.has("/catalog.json")))
+    exact(await json("/catalog.json"), catalog, "目录内容不一致");
+  const ids = new Set(),
+    groups = new Set();
+  if (alpine) {
+    check(typeof title === "string" && title.trim(), "缺少默认壁纸标题");
+    packet(alpine, 1);
+    original(
+      "/lake.png",
+      await read("/lake.png", undefined, alpine.hash),
+      alpine,
+    );
+    await maps(alpine);
+  }
+  for (const wallpaper of wallpapers) {
+    allowed(wallpaper, [
+      "id",
+      "title",
+      "category",
+      "wall",
+      "wallSize",
+      "wallSky",
+      "thumbnail",
+    ]);
+    const { id, wall, wallSize, wallSky: map, thumbnail } = wallpaper;
+    packet(map, 2);
+    check(
+      typeof wallpaper.title === "string" &&
+        wallpaper.title.trim() &&
+        wallpaper.title.length <= 60 &&
+        (wallpaper.category === undefined ||
+          (typeof wallpaper.category === "string" &&
+            wallpaper.category.trim() &&
+            wallpaper.category.length <= 16 &&
+            wallpaper.category.trim() !== "全部")),
+      "缺少壁纸名称或类别",
+    );
+    check(
+      id === "w-" + map.hash.slice(0, 12) &&
+        !ids.has(id) &&
+        validHash(map.seasonId) &&
+        !groups.has(map.seasonId),
+      "场景或季节编号冲突",
+    );
+    ids.add(id);
+    groups.add(map.seasonId);
+    check(
+      isGalleryPath(wall) &&
+        wall.startsWith("/api/files/" + map.hash + ".") &&
+        map.path === wall,
+      "原图路径与主包不符",
+    );
+    exact(
+      wallSize,
+      { path: wall, width: map.width, height: map.height },
+      "壁纸尺寸登记不符",
+    );
+    const thumb = "/runtime/thumb/" + wall.slice("/api/files/".length) + "/";
+    check(thumbnail === thumb + "960.webp", "缩略图路径不符");
+    original(wall, await read(wall, undefined, map.hash), map);
+    for (const width of [960, 1600, 2560, 3840]) {
+      const b = await read(thumb + width + ".webp");
+      webp(
+        b,
+        b.length,
+        { width, height: Math.round((width * map.height) / map.width) },
+        false,
+      );
+    }
+    await maps(map);
+    await seasonal(map);
+  }
+  if (!project) check(used.size === files.size, "目录有未登记文件");
+  return used;
+}

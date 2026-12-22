@@ -1,0 +1,576 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { once } from "node:events";
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  stat,
+  writeFile,
+  symlink,
+  rm,
+} from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCueServer, network } from "./server.mjs";
+import { randomBytes, X509Certificate } from "node:crypto";
+import { get as httpGet, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { checkServerIdentity } from "node:tls";
+import { sha } from "./gallery/store.mjs";
+import { blockSize } from "./gallery/sealed.mjs";
+import { releaseAddress, selectFeed } from "./gallery/sources.mjs";
+
+test("release feed is optional, HTTPS only and subordinate to operator settings", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "cuesky-feed-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = join(dir, "dist");
+  const bundle = join(dir, "bundled");
+  const file = join(bundle, "feed.json");
+  const local = join(dir, "library");
+  const url = "https://example.invalid/optional";
+  assert.equal(await selectFeed(root), undefined);
+  await mkdir(bundle);
+  await writeFile(file, JSON.stringify({ url }));
+  assert.equal(await selectFeed(root), url + "/");
+  assert.equal(await selectFeed(root, "", "self.pub"), undefined);
+  assert.equal(await selectFeed(root, "off"), undefined);
+  for (const bad of [
+    "http://127.0.0.1/",
+    "http://example.invalid/",
+    "../folder",
+    "https://name@invalid.example/",
+    url + "?q=1",
+    url + "#part",
+    url + "\n",
+  ])
+    assert.throws(() => releaseAddress(bad));
+  await writeFile(file, JSON.stringify({ url, unexpected: true }));
+  await assert.rejects(selectFeed(root));
+  await rm(file);
+  await symlink("missing", file);
+  await assert.rejects(selectFeed(root));
+  await mkdir(local);
+  await writeFile(join(local, "release.json"), "{}");
+  assert.equal(await selectFeed(root), local);
+  assert.equal(await selectFeed(root, "off"), undefined);
+  assert.equal(
+    await selectFeed(root, "http://127.0.0.1:8080"),
+    "http://127.0.0.1:8080/",
+  );
+});
+
+const name = "runtime/map/" + "8".repeat(64) + "-part6-0.bin";
+async function fixture(
+  t,
+  { weather = false, loadLibrary = async () => null, ...options } = {},
+) {
+  const work = await mkdtemp(join(tmpdir(), "cuesky-server-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const root = join(work, "public"),
+    dataDir = join(work, "data");
+  await mkdir(join(root, "runtime/map"), { recursive: true });
+  await mkdir(join(root, "assets"));
+  await writeFile(join(root, "index.html"), "CueSky");
+  await writeFile(join(root, "catalog.json"), "{}");
+  await writeFile(join(root, "lake.png"), "sample");
+  await writeFile(join(root, name), "123456");
+  await writeFile(
+    join(root, "_worker.js"),
+    'export default {fetch(req) {return Response.json(Object.fromEntries(new URL(req.url).searchParams),{headers:{"Cache-Control":"public, max-age=180"}})}}',
+  );
+  await writeFile(join(root, "package.json"), '{"type":"module"}');
+  const server = await createCueServer({
+    root,
+    dataDir,
+    weather,
+    loadLibrary,
+    ...options,
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => new Promise((ok) => server.close(ok)));
+  const get = (path, options) =>
+    fetch("http://127.0.0.1:" + server.address().port + "/" + path, options);
+  return {
+    get,
+    root,
+    work,
+    dataDir,
+    origin: "http://127.0.0.1:" + server.address().port,
+  };
+}
+
+test("home visibility never grants the installer, system or gallery write privileges", async (t) => {
+  const code = randomBytes(32).toString("hex");
+  const { get, origin } = await fixture(t, {
+    accountsEnabled: true,
+    managerToken: code,
+    localPort: 9966,
+  });
+  for (const page of ["", "admin", "setup"])
+    assert.equal((await get(page, { redirect: "manual" })).status, 200);
+  assert.equal((await get("healthz")).status, 204);
+  assert.equal((await get("catalog.json")).status, 200);
+  const fresh = await (await get("api/account")).json();
+  assert(fresh.publicHome && fresh.canSetup && !fresh.initialized);
+  const stranger = await (
+    await get("api/account", { headers: { "x-forwarded-for": "127.0.0.1" } })
+  ).json();
+  assert(!stranger.canSetup && !stranger.admin);
+  for (const headers of [
+    { host: "example.invalid" },
+    { host: "localhost:65536" },
+    ["Host", "127.0.0.1", "Host", "example.invalid"],
+  ]) {
+    const bad = await new Promise((ok, fail) =>
+      httpGet(origin + "/admin", { headers }, (r) => {
+        r.resume();
+        ok(r.statusCode);
+      }).on("error", fail),
+    );
+    assert.equal(bad, 421);
+  }
+  const setup = await get("api/account/setup", {
+    method: "POST",
+    headers: {
+      origin,
+      "Content-Type": "application/json",
+      "X-CueSky-Action": "account",
+    },
+    body: JSON.stringify({
+      password: randomBytes(20).toString("hex"),
+    }),
+  });
+  assert.equal(setup.status, 200);
+  const initial = setup.headers.get("set-cookie").split(";")[0];
+  for (const page of ["", "admin", "setup"]) {
+    assert.equal(
+      (await get(page, { redirect: "manual" })).headers.get("location"),
+      "/login",
+    );
+  }
+  for (const path of [
+    "api/system",
+    "catalog.json",
+    "lake.png",
+    "api/gallery",
+    "api/weather",
+    "account/admin.json",
+  ])
+    assert.equal((await get(path)).status, 401, path);
+  const share = await get("api/account/access", {
+    method: "POST",
+    headers: {
+      origin,
+      "Content-Type": "application/json",
+      "X-CueSky-Action": "account",
+      cookie: initial,
+    },
+    body: JSON.stringify({ publicHome: true }),
+  });
+  assert.equal(share.status, 200);
+  const cookie = share.headers.get("set-cookie").split(";")[0];
+  assert.equal((await get("")).status, 200);
+  assert.equal((await get("api/system")).status, 401);
+  assert.equal(
+    (await (await get("api/system", { headers: { cookie } })).json()).port,
+    9966,
+  );
+  assert.deepEqual(await (await get("api/gallery")).json(), {
+    mode: "readonly",
+    installed: [],
+  });
+  assert.equal(
+    (await (await get("api/gallery", { headers: { cookie } })).json()).mode,
+    "local",
+  );
+  const write = {
+    method: "POST",
+    headers: {
+      origin,
+      "X-CueSky-Action": "gallery",
+      authorization: "Bearer " + code,
+    },
+  };
+  assert.equal((await get("api/gallery/rollback", write)).status, 401);
+  assert.equal(
+    (
+      await get("api/gallery/rollback", {
+        ...write,
+        headers: {
+          ...write.headers,
+          cookie,
+          origin: "https://example.invalid",
+        },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await get("account/admin.json", { headers: { cookie } })).status,
+    404,
+  );
+});
+
+test("LAN is opt-in, requires a private IPv4 and separately maps the HTTPS port", () => {
+  assert.equal(network({}), null);
+  for (const ip of ["0.0.0.0", "127.0.0.1", "example.invalid", "1.1.1.1"])
+    assert.throws(() => network({ CUESKY_LAN_IP: ip }));
+  const ip = [192, 168, 1, 3].join(".");
+  for (const port of ["0", "-1", "65536", "1.5", "1e3"])
+    assert.throws(() => network({ CUESKY_LAN_IP: ip, CUESKY_LAN_PORT: port }));
+  const config = network({ CUESKY_LAN_IP: ip, CUESKY_LAN_PORT: "19899" });
+  assert.equal(config.host, ip);
+  assert.equal(config.url.port, "19899");
+  assert.equal(config.port, 19899);
+  assert.equal(
+    network({ CUESKY_LAN_IP: ip, CUESKY_CONTAINER: "1" }).port,
+    8443,
+  );
+});
+
+test("HTTP requires local transport even when Host claims loopback", async (t) => {
+  if (process.platform === "win32") return t.skip("Needs POSIX sockets");
+  const root = await mkdtemp(join(tmpdir(), "cuesky-http-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const server = await createCueServer({
+    root,
+    dataDir: join(root, "data"),
+    weather: false,
+    accountsEnabled: true,
+    loadLibrary: async () => null,
+  });
+  const socketPath = join(root, "test.sock");
+  await once(server.listen(socketPath), "listening");
+  t.after(() => new Promise((ok) => server.close(ok)));
+  for (const path of [
+    "/api/account",
+    "/api/account/login",
+    "/api/account/setup",
+  ]) {
+    const status = await new Promise((resolve, reject) => {
+      const method = path === "/api/account" ? "GET" : "POST";
+      httpRequest(
+        { socketPath, path, method, headers: { host: "127.0.0.1:18080" } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      )
+        .on("error", reject)
+        .end();
+    });
+    assert.equal(status, 421);
+  }
+});
+
+test("NAS HTTPS certificate, guest access, local setup and paired owner", async (t) => {
+  const script = join(import.meta.dirname, "lan-https.sh");
+  // The slim Docker build stage deliberately excludes operator scripts.
+  if (
+    process.platform === "win32" ||
+    !existsSync(script) ||
+    spawnSync("openssl", ["version"]).status !== 0
+  )
+    return t.skip("Needs the POSIX source kit and OpenSSL");
+  const home = await mkdtemp(join(tmpdir(), "cuesky-lan-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const issue = (address) =>
+    spawnSync("sh", [script, address], {
+      env: { PATH: process.env.PATH, HOME: home },
+      encoding: "utf8",
+    });
+  const ip = [172, 31, 20, 4].join(".");
+  for (const bad of [
+    "",
+    "0.0.0.0",
+    "127.0.0.1",
+    "8.8.8.8",
+    "::1",
+    ip + "\n",
+    [172, 32, 1, 2].join("."),
+    [10, 0, 1, 256].join("."),
+    ip + ":443",
+  ])
+    assert.notEqual(issue(bad).status, 0);
+  const first = issue(ip);
+  assert.equal(first.status, 0, first.stderr);
+  const folder = join(home, ".cuesky-tls-" + ip);
+  const credential = async (name) => ({
+    cert: await readFile(join(folder, name + ".crt")),
+    key: await readFile(join(folder, name + ".key")),
+  });
+  const tls = await credential("server");
+  const leaf = new X509Certificate(tls.cert);
+  assert.equal(leaf.ca, false);
+  assert.equal(leaf.checkIP(ip), ip);
+  assert(first.stdout.includes(leaf.fingerprint256));
+  assert.equal((await stat(folder)).mode & 0o077, 0);
+  assert.equal((await stat(join(folder, "server.key"))).mode & 0o077, 0);
+  assert.notEqual(issue(ip).status, 0);
+  assert((await readFile(join(folder, "server.crt"))).equals(tls.cert));
+  const lan = network({ CUESKY_LAN_IP: ip });
+  lan.tls = tls;
+  await assert.rejects(
+    createCueServer({
+      accountsEnabled: true,
+      lan: { ...lan, url: new URL("https://127.0.0.1/") },
+    }),
+    /CUESKY_LAN_IP/,
+  );
+  // Authenticate the IP and exercise TLS without binding a LAN interface.
+  const socketPath = join(home, "test.sock");
+  const ownerResult = spawnSync(
+    "openssl",
+    [
+      "req",
+      "-new",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-subj",
+      "/CN=CueSky-test",
+      "-keyout",
+      "owner.key",
+      "-out",
+      "owner.crt",
+    ],
+    { cwd: folder },
+  );
+  assert.equal(ownerResult.status, 0);
+  const owner = await credential("owner");
+  const { get, origin } = await fixture(t, {
+    accountsEnabled: true,
+    lan: { ...lan, ownerCert: owner.cert, host: undefined, port: socketPath },
+  });
+  function visit(path, { identity, host = lan.url.host, body } = {}) {
+    return new Promise((resolve, reject) => {
+      const req = httpsRequest(
+        {
+          socketPath,
+          hostname: ip,
+          ca: tls.cert,
+          agent: false,
+          path,
+          checkServerIdentity: (_, cert) => checkServerIdentity(ip, cert),
+          ...identity,
+          method: body ? "POST" : "GET",
+          headers: {
+            host,
+            origin: lan.url.origin,
+            "Content-Type": "application/json",
+            "X-CueSky-Action": "account",
+          },
+        },
+        async (response) => {
+          let data = "";
+          for await (const chunk of response) data += chunk;
+          resolve({
+            status: response.statusCode,
+            headers: response.headers,
+            data,
+          });
+        },
+      );
+      req.on("error", reject).end(body);
+    });
+  }
+  const status = async (identity) =>
+    JSON.parse((await visit("/api/account", { identity })).data);
+  assert.equal((await visit("/")).status, 200);
+  assert.equal((await visit("/api/system")).status, 401);
+  for (const host of ["localhost", "127.0.0.1", ip, ip + ":8080"])
+    assert.equal((await visit("/", { host })).status, 421);
+  const guest = await status();
+  assert(guest.secure && guest.publicHome && !guest.canSetup && !guest.admin);
+  assert((await status(owner)).canSetup);
+  const body = JSON.stringify({ password: randomBytes(16).toString("hex") });
+  assert.equal((await visit("/api/account/setup", { body })).status, 403);
+  const setup = await get("api/account/setup", {
+    method: "POST",
+    headers: {
+      origin,
+      "Content-Type": "application/json",
+      "X-CueSky-Action": "account",
+    },
+    body,
+  });
+  assert.equal(setup.status, 200);
+  assert.equal((await visit("/")).headers.location, "/login");
+  assert.equal((await status(owner)).admin, false);
+  const login = await visit("/api/account/login", { body });
+  assert.equal(login.status, 200);
+  assert.match(
+    login.headers["set-cookie"][0],
+    /^__Host-CueSky_\d+=.*; Secure$/,
+  );
+});
+
+test("standalone server serves only public UI and confines file reads", async (t) => {
+  const { get, root, work } = await fixture(t);
+  const page = await get("");
+  assert.equal(await page.text(), "CueSky");
+  assert.match(
+    page.headers.get("content-security-policy"),
+    /connect-src 'self'/,
+  );
+  assert.equal(page.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(page.headers.get("cross-origin-resource-policy"), "same-origin");
+  assert.equal((await get("healthz")).status, 204);
+  assert.equal((await get("healthz", { method: "POST" })).status, 405);
+  assert.equal((await get("api/weather")).status, 503);
+  await writeFile(join(work, "private.js"), "secret");
+  if (process.platform !== "win32")
+    await symlink(join(work, "private.js"), join(root, "assets/link.js"));
+  if (process.platform !== "win32")
+    await symlink(join(root, "_worker.js"), join(root, "assets/worker.js"));
+  for (const path of [
+    "assets/worker.js",
+    "community/publisher.pub",
+    "data/sample.cuesky",
+    "api/state",
+    "api/login",
+    "api/backup",
+    "assets/link.js",
+    "package.json",
+    "_worker.js",
+    "gallery-v1/state.json",
+    ".env",
+    "assets/%2e%2e%2fpackage.json",
+    "runtime/map/script.js",
+  ])
+    assert.equal((await get(path)).status, 404, path);
+});
+
+test("weather reaches only the packaged worker and preserves its cache policy", async (t) => {
+  const { get } = await fixture(t, { weather: true });
+  const res = await get("api/weather?lat=1&lon=2");
+  assert.deepEqual(await res.json(), { lat: "1", lon: "2" });
+  assert.equal(res.headers.get("cache-control"), "public, max-age=180");
+  assert.equal((await get("api/weather", { method: "POST" })).status, 405);
+});
+
+test("4K asset delivery supports range resume without reusing stale catalogues", async (t) => {
+  const { get } = await fixture(t);
+  for (const path of ["catalog.json", "lake.png?v=1"]) {
+    const res = await get(path, { method: "HEAD" });
+    assert.equal(res.headers.get("cache-control"), "no-cache");
+    assert.equal(
+      (
+        await get(path, {
+          headers: { "If-None-Match": res.headers.get("etag") },
+        })
+      ).status,
+      304,
+    );
+  }
+  const head = await get(name, { method: "HEAD" });
+  assert.equal(head.headers.get("content-length"), "6");
+  assert.match(head.headers.get("cache-control"), /immutable/);
+  assert.equal(await head.text(), "");
+  for (const [range, expected] of [
+    ["bytes=2-", "3456"],
+    ["bytes=2-4", "345"],
+    ["bytes=-3", "456"],
+  ]) {
+    const res = await get(name, { headers: { Range: range } });
+    assert.equal(res.status, 206);
+    assert.equal(res.headers.get("content-type"), "application/octet-stream");
+    assert.equal(res.headers.get("content-length"), String(expected.length));
+    const start = "123456".indexOf(expected);
+    assert.equal(
+      res.headers.get("content-range"),
+      "bytes " + start + "-" + (start + expected.length - 1) + "/6",
+    );
+    assert.equal(await res.text(), expected);
+  }
+  const bad = await get(name, { headers: { Range: "bytes=7-" } });
+  assert.equal(bad.status, 416);
+  assert.equal(bad.headers.get("content-range"), "bytes */6");
+  const stale = await get(name, {
+    headers: { Range: "bytes=1-", "If-Range": '"old"' },
+  });
+  assert.equal(await stale.text(), "123456");
+});
+
+test("mounted catalogue and ranges remain private, constrained and independently readable", async (t) => {
+  const bytes = Buffer.alloc(blockSize + 6, 3);
+  bytes.write("inside", blockSize);
+  const reads = [];
+  let closed = 0;
+  const asset = {
+    bytes: bytes.length,
+    sha256: sha(bytes),
+    async read(start, end) {
+      reads.push([start, end]);
+      return bytes.subarray(start, end + 1);
+    },
+  };
+  const library = {
+    catalog: { subscribed: true },
+    files: new Map([
+      ["/lake.png", asset],
+      ["/_worker.js", asset],
+      ["/index.html", asset],
+      [
+        "/" + name,
+        {
+          ...asset,
+          async read() {
+            throw Error("bad block");
+          },
+        },
+      ],
+    ]),
+    async close() {
+      closed++;
+    },
+  };
+  const { get } = await fixture(t, { loadLibrary: async () => library });
+  t.after(() => assert.equal(closed, 1));
+  const catalogue = await get("catalog.json");
+  assert.deepEqual(await catalogue.json(), library.catalog);
+  assert.equal(catalogue.headers.get("cache-control"), "private, no-store");
+  assert.equal((await get("_worker.js")).status, 404);
+  assert.equal(await (await get("")).text(), "CueSky");
+  assert.equal((await get("lake.png?v=wrong")).status, 404);
+  assert.equal((await get(name)).status, 503);
+  const head = await get("lake.png?v=" + asset.sha256, { method: "HEAD" });
+  assert.equal(head.headers.get("etag"), '"' + asset.sha256 + '"');
+  assert.equal(head.headers.get("content-length"), String(bytes.length));
+  assert.deepEqual(reads, []);
+  const range = await get("lake.png", {
+    headers: {
+      Range: "bytes=" + (blockSize - 2) + "-" + (blockSize + 3),
+      "If-Range": head.headers.get("etag"),
+    },
+  });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(
+    Buffer.from(await range.arrayBuffer()),
+    bytes.subarray(blockSize - 2, blockSize + 4),
+  );
+  assert.deepEqual(reads, [
+    [blockSize - 2, blockSize - 1],
+    [blockSize, blockSize + 3],
+  ]);
+  const whole = await get("lake.png");
+  assert.deepEqual(Buffer.from(await whole.arrayBuffer()), bytes);
+  assert.equal(whole.headers.get("cache-control"), "private, no-store");
+});
+
+test("license and scope are served as text while source directories remain private", async (t) => {
+  const { get, root } = await fixture(t);
+  for (const name of ["LICENSE.txt", "NOTICE.txt"]) {
+    await writeFile(join(root, name), "MPL-2.0");
+    const r = await get(name);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-type"), /^text\/plain/);
+    assert.equal(await r.text(), "MPL-2.0");
+  }
+  assert.equal((await get("community/rights/audit.mjs")).status, 404);
+});

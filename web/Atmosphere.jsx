@@ -1,0 +1,200 @@
+import { wallpaper } from "./wallpaper";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+const lake=undefined;
+import { homeBackground } from "./homeBackground.js";
+import { releasedLighting } from "./landscape/released-lighting.js";
+import { deliveryWidth } from "./optics.js";
+import { landscapePosition } from "./skyProjection.js";
+
+function viewport() {
+  return {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    ratio: window.devicePixelRatio || 1,
+    saveData: navigator.connection?.saveData,
+  };
+}
+
+// Match the weather canvas's CSS box, including changes to the mobile
+// browser bars. Don't wait for the debounced image delivery decision.
+function useLandscapePosition(ref, map) {
+  const [position, setPosition] = useState(() =>
+    landscapePosition(map, window.innerWidth, window.innerHeight),
+  );
+  useLayoutEffect(() => {
+    const box = ref.current;
+    const fit = () =>
+      setPosition(landscapePosition(map, box.clientWidth, box.clientHeight));
+    fit();
+    if (!landscapePosition(map)) return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [map, ref]);
+  return position;
+}
+
+export function Ambient() {
+  const ref = useRef(null);
+  const backgroundPosition = useLandscapePosition(ref, lake);
+  return <div className="ambient" ref={ref} style={{ backgroundPosition }} />;
+}
+
+export default function Atmosphere({
+  config: c,
+  live,
+  mobile,
+  preview,
+  lightTrial: overrideLighting,
+}) {
+  const layer = useRef(null),
+    canvas = useRef(null),
+    world = useRef(null),
+    backdrop = useRef(null),
+    renderer = useRef(null);
+  const [screen, measure] = useState(viewport);
+  const [error, fail] = useState(null);
+  const opacity = (c.opacity ?? 100) / 100;
+  const { aspect } = wallpaper(c, mobile);
+  const target = deliveryWidth({
+    ...screen,
+    aspect,
+    builtIn: !c.wall && !(mobile && c.mobileWall),
+    blur: c.blur,
+    opacity: c.opacity,
+  });
+  const {
+    src,
+    original,
+    texture,
+    sky: sceneMap,
+    sceneIssue,
+  } = wallpaper(c, mobile, target);
+  const position = useLandscapePosition(canvas, sceneMap);
+  // The registered 4K export has the master's exact dimensions and crop.
+  // Custom and out-of-version scenes still use the original image.
+  const native = sceneMap?.native || sceneMap?.resources?.version === 2;
+  const preferred = native ? (texture ?? original) : src;
+  const fallback = error === preferred;
+  const seasonId = !mobile && native ? sceneMap?.seasonId : undefined;
+  // A failed base image can still use the signed season and camera data.
+  const sky = native && fallback && !seasonId ? null : sceneMap;
+  const lightTrial = overrideLighting ?? releasedLighting(sky, mobile);
+  const bg = fallback
+    ? native && src !== preferred
+      ? src
+      : original
+    : preferred;
+  const [loaded, setLoaded] = useState(null);
+  const builtIn = !c.wall && !(mobile && c.mobileWall);
+  useEffect(() => {
+    let id;
+    function resize() {
+      clearTimeout(id);
+      id = setTimeout(() => measure(viewport()), 160);
+    }
+    window.addEventListener("resize", resize);
+    const scene = homeBackground(
+      layer.current,
+      canvas.current,
+      backdrop.current,
+      world.current,
+      seasonId,
+      lightTrial,
+    );
+    renderer.current = scene;
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("resize", resize);
+      scene.destroy();
+    };
+  }, [seasonId, lightTrial]);
+  useEffect(() => {
+    function sync() {
+      renderer.current.update({
+        config: c,
+        live,
+        preview,
+        map: sky,
+        bg,
+        now: Date.now(),
+        opacity,
+        blur: c.blur,
+        sceneIssue: fallback ? "wallpaper-image" : sceneIssue,
+      });
+    }
+    sync();
+    // WebGL tracks the sun independently. Refresh the lightweight renderer
+    // at twilight too, even if there has been no new weather observation.
+    if (!preview && !live && sky && c.landscape !== false && opacity > 0) {
+      const timer = setInterval(() => {
+        if (!document.hidden) sync();
+      }, 60000);
+      return () => clearInterval(timer);
+    }
+  }, [
+    live,
+    bg,
+    sky,
+    c,
+    opacity,
+    preview,
+    fallback,
+    sceneIssue,
+    seasonId,
+    lightTrial,
+  ]);
+  const filter = c.blur ? "blur(" + c.blur + "px)" : "";
+  return (
+    <div className="atmos" ref={layer} aria-hidden="true">
+      {/* Keep the original mounted for GPU upload, independently of the
+          seasonal still that covers it until the first frame has faded in. */}
+      <div
+        className="scenery"
+        data-season={
+          (seasonId && !preview && c.landscape !== false && opacity > 0) ||
+          undefined
+        }
+        style={{ opacity, filter }}
+      >
+        <div
+          className="sceneStill"
+          data-preview={builtIn || undefined}
+          style={{
+            backgroundPosition: position,
+            objectPosition: position,
+            transformOrigin: position,
+            transform: c.blur ? "scale(1.08)" : "",
+          }}
+        >
+          <img
+            onLoad={() => {
+              setLoaded(bg);
+              if (!fallback) fail(null);
+            }}
+            ref={backdrop}
+            alt=""
+            src={bg}
+            decoding="async"
+            fetchPriority="high"
+            onError={() => fail(preferred)}
+            style={{ objectPosition: position, opacity: loaded === bg ? 1 : 0 }}
+          />
+        </div>
+        <canvas
+          key={seasonId}
+          data-landscape=""
+          ref={world}
+          style={{ display: "none" }}
+        />
+      </div>
+      <div
+        style={{
+          background: c.mask || "#041328",
+          opacity: `var(--sky-shade, ${(c.shade ?? 22) / 100})`,
+        }}
+      />
+      <canvas key={seasonId} ref={canvas} />
+    </div>
+  );
+}

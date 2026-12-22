@@ -1,0 +1,147 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { loadStarter, parseStarter } from "./starter.mjs";
+import { createCueServer } from "./server.mjs";
+import { withStarter, demoApi, localId } from "../preview/full/runtime.js";
+import { makeLayout } from "../web/layout.js";
+import { iconGlassProps } from "../web/iconGlass.js";
+
+const blank = { name: "Photos", group: "Tools", pin: true };
+const index = (items) => ({ version: 1, items });
+const publicIcon = { ...blank, name: "GitHub", site: "github" };
+const items = JSON.parse(parseStarter(index([blank, publicIcon])).items);
+
+test("only the approved public homepage can become a link", () => {
+  assert.equal(items[0].url, "");
+  assert.equal(items[1].url, "https://github.com/");
+  for (const field of [
+    "url",
+    "lan",
+    "backupUrls",
+    "backupLanUrls",
+    "icon",
+    "site",
+  ]) {
+    assert.throws(() =>
+      parseStarter(index([{ ...blank, [field]: "https://example.invalid/" }])),
+    );
+  }
+  assert.throws(() => parseStarter(index([blank, blank])));
+  assert.throws(() =>
+    parseStarter(index([{ ...blank, name: "name.example" }])),
+  );
+  assert.throws(() =>
+    parseStarter(index([{ ...blank, webp: "not an image" }])),
+  );
+});
+
+test("only pristine samples are replaced, edited layouts and deleted entries survive", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) =>
+    url === "/catalog.json"
+      ? Response.json({ wallpapers: [] })
+      : new Response(null, { status: 204 }),
+  );
+  const state = await demoApi("state");
+  assert.equal(state.items.length, 7);
+  const after = withStarter(state, items);
+  assert.deepEqual(after.items, items);
+  assert.deepEqual(after.groups, ["Tools"]);
+  assert.deepEqual(after.config, {
+    ...state.config,
+    iconGlass: { enabled: true, transparency: 29, frost: 0.5, tone: "color" },
+  });
+  const disabled = { ...state.config, iconGlass: { enabled: false } };
+  assert.deepEqual(withStarter({ ...state, config: disabled }, items).config, disabled);
+  const personal = { ...state, widgets: [{ id: "custom", kind: "待办" }] };
+  assert.deepEqual(withStarter(personal, items), personal);
+  assert.deepEqual(withStarter(after, items), after);
+  const revised = items.map((i) => ({
+    ...i,
+    icon: "/starter-icons/test.webp",
+  }));
+  const custom = { ...state, items: state.items.slice(0, 2) };
+  const improved = withStarter(custom, revised);
+  assert.equal(improved.items.length, 2);
+  assert.equal(improved.items[0].icon, revised[1].icon);
+  assert.deepEqual(improved.items[1], state.items[1]);
+  custom.items[0].icon = "own";
+  assert.deepEqual(withStarter(custom, revised), custom);
+  const moved = { ...state, grids: { wide: {} } };
+  assert.deepEqual(withStarter(moved, items), moved);
+  const deleted = { ...state, items: [] };
+  assert.deepEqual(withStarter(deleted, items), deleted);
+});
+
+test("the bundled desktop matches the 12-column widget layout and respects subsequent deletions", async (t) => {
+  const stock = JSON.parse((await loadStarter()).items);
+  t.mock.method(globalThis, "fetch", async (url) => Response.json(
+    url === "/api/desktop-starter" ? stock : { wallpapers: [] },
+  ));
+  const desktop = await demoApi("state");
+  assert.equal(desktop.items.length, 9);
+  assert.ok(desktop.items.every((item) => item.pin && item.url && item.icon));
+  assert.deepEqual(desktop.widgets.map((w) => w.kind), ["资讯聚合", "音乐", "日历"]);
+  assert.deepEqual(iconGlassProps(desktop.config.iconGlass), {
+    "data-icon-glass": "color",
+    style: { "--icon-tint": 0.71, "--icon-frost": "0.5px" },
+  });
+  const { cells } = makeLayout(1500, desktop.items, desktop.widgets);
+  assert.deepEqual(cells.player, { x: 6, y: 0, w: 3, h: 2 });
+  assert.deepEqual(cells.month, { x: 6, y: 2, w: 3, h: 2 });
+  assert.deepEqual(cells.headlines, { x: 9, y: 0, w: 3, h: 4 });
+  assert.ok(desktop.items.every(({ id }) => cells[id].x < 6 && cells[id].y < 2));
+  const edited = { ...desktop, widgets: [], items: desktop.items.slice(1) };
+  assert.deepEqual(withStarter(edited, stock), edited);
+});
+
+test("local IDs for shortcuts, images and audio work over LAN HTTP without randomUUID", (t) => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto);
+  t.mock.getter(globalThis, "crypto", () => ({ getRandomValues }));
+  const id = localId();
+  assert.match(id, /^[a-f0-9]{32}$/);
+  assert.notEqual(id, localId());
+});
+
+test("the desktop starter follows home access rules and its backing file is never served", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "starter-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await writeFile(
+    join(dataDir, "desktop-icons.json"),
+    JSON.stringify(index([blank])),
+  );
+  const server = await createCueServer({
+    root: dataDir,
+    dataDir,
+    accountsEnabled: true,
+    weather: false,
+    builtinFile: null,
+    loadLibrary: async () => null,
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const path = origin + "/api/desktop-starter";
+  const response = await fetch(path);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await response.json(), [items[0]]);
+  assert.equal((await fetch(origin + "/desktop-icons.json")).status, 404);
+  const setup = await fetch(origin + "/api/account/setup", {
+    method: "POST",
+    headers: {
+      origin,
+      "Content-Type": "application/json",
+      "X-CueSky-Action": "account",
+    },
+    body: JSON.stringify({ password: randomBytes(24).toString("hex") }),
+  });
+  assert.equal(setup.status, 200);
+  assert.equal((await fetch(path)).status, 401);
+  assert.equal((await fetch(origin + "/starter-icons/test.webp")).status, 401);
+  const cookie = setup.headers.get("set-cookie").split(";")[0];
+  assert.equal((await fetch(path, { headers: { cookie } })).status, 200);
+});
