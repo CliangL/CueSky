@@ -8,7 +8,21 @@
 
 演示使用模拟天气。官方安装包带完整的动态雪山湖泊，默认启用联网天气。江南田园可在壁纸中心单独下载，约 533 MiB。纯源码只含几何样例。
 
-## 在电脑上试用
+## Docker 在线安装
+
+使用带 Compose 的 Docker（Linux 容器）。[官方镜像](https://github.com/users/CliangL/packages/container/package/cuesky) 已开放匿名拉取，固定版本 `ghcr.io/cliangl/cuesky:0.1.0-beta.1` 会自动选择 amd64 或 arm64。请在尚无 CueSky 子目录的位置执行以下命令。
+
+```sh
+git clone --depth 1 --branch v0.1.0-beta.1 https://github.com/CliangL/CueSky.git
+cd CueSky
+docker compose -f community/compose.release.yaml up -d
+```
+
+在同一台电脑上打开 [本机主页（端口 8080）](http://127.0.0.1:8080/)。想更换端口，可以在启动前将 `CUESKY_PORT=18080` 写入 `community/.env`。NAS 安装后请先按 [SSH 指南](https://github.com/CliangL/CueSky/blob/v0.1.0-beta.1/community/SERVER.md#在电脑上通过-ssh-打开-nas) 从电脑访问。已有安装请先备份，按[升级与回退指南](https://github.com/CliangL/CueSky/blob/v0.1.0-beta.1/community/UPGRADE.md)操作。
+
+如果无法访问镜像仓库，可选择下方离线安装。两种方式只选一种。实况天气和江南选装仍需要容器能访问对应的网络服务。
+
+## 离线安装
 
 1. 安装带 Compose 的 Docker，使用 Linux 容器。下载发行页中与主机对应的 `.tar` 文件。Intel 和 AMD 选 amd64，Apple 芯片和 64 位 ARM 选 arm64。对照随附的 SHA256SUMS 核实文件。
 2. 解压到空目录，进入含 `install.sh` 的文件夹，执行 `sh install.sh`。这是新装命令。首次运行无需从镜像仓库拉取。修改本机端口可改用 `CUESKY_PORT=18080 sh install.sh`。
@@ -44,4 +58,4 @@
 
 [内容许可与数据说明](CONTENT.md) · [从源码运行](community/SERVER.md#直接使用-nodejs-24)
 
-反馈时请附版本、平台、浏览器、现象和复现步骤。请先隐去个人地址、密码、令牌和私人导航信息。
+[按模板反馈问题](https://github.com/CliangL/CueSky/issues/new?title=%5BBeta%201%5D%20&body=%E8%AE%BE%E5%A4%87%E4%B8%8E%E6%9E%B6%E6%9E%84%0A%0A%E5%AE%89%E8%A3%85%E6%96%B9%E5%BC%8F%E5%92%8C%E7%89%88%E6%9C%AC%0A%0A%E6%B5%8F%E8%A7%88%E5%99%A8%E4%B8%8E%E7%89%88%E6%9C%AC%0A%0A%E5%A4%8D%E7%8E%B0%E6%AD%A5%E9%AA%A4%0A%0A%E9%A2%84%E6%9C%9F%E6%95%88%E6%9E%9C%0A%0A%E5%AE%9E%E9%99%85%E8%A1%A8%E7%8E%B0%0A%0A%E8%AF%B7%E9%9A%90%E8%97%8F%E5%9C%B0%E5%9D%80%E3%80%81%E8%B4%A6%E5%8F%B7%E5%92%8C%E5%87%AD%E6%8D%AE%E3%80%82)时请附版本、平台、浏览器、现象和复现步骤。请先隐去个人地址、密码、令牌和私人导航信息。
