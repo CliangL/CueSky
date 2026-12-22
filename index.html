@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080a10">
+  <title>CueSky · 久居城市，推开即是四季。</title>
+  <meta name="description" content="37.5 秒，从江南的第一场春雨，到雪山湖上的银河。观看 CueSky 4K 宣传片。">
+  <meta property="og:title" content="CueSky · 久居城市，推开即是四季。">
+  <meta property="og:image" content="https://cliangl.github.io/CueSky/cover.webp">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="film.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="https://github.com/CliangL/CueSky"><img src="mark.svg" alt="">CueSky</a>
+    <a class="demo" href="https://cuesky.pages.dev/"><span id="demo">在线体验</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 12.5l9-9m-7 0h7v7"/></svg></a>
+  </header>
+  <div class="stage">
+    <video id="film" controls playsinline poster="cover.webp" aria-labelledby="name" preload="metadata"></video>
+    <button id="resume" hidden></button>
+    <a class="fallback" id="fallback" hidden href="cuesky-hd.mp4">打开 1080p 视频</a>
+    <noscript><a class="fallback" href="cuesky-hd.mp4">▶ 播放 / Play</a></noscript>
+  </div>
+  <footer>
+    <h1 id="name">久居城市，推开即是四季。</h1>
+    <div class="tools">
+      <button id="sound" hidden><svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M2 7h3l5-4v14l-5-4H2ZM13 7q3 3 0 6M16 4q5 6 0 12"/></svg><span id="listen">开启声音</span></button>
+      <div role="group" id="res" aria-label="画质">
+        <button data-mode="hd">1080p</button><button data-mode="4k">4K</button>
+      </div>
+    </div>
+  </footer>
+</main>
+<script src="film.js"></script>
+</body>
+</html>
