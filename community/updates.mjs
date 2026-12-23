@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Installation-wide checks. No browser identifier, URL from a visitor or code execution.
+import { existsSync } from "node:fs";
+import { writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { sourceRoot, fetchUpdate, officialCenter } from "./gallery/sources.mjs";
 
@@ -29,11 +32,13 @@ export function summary(notices) {
   return { additions: additions.length, updates: updates.length, marker };
 }
 
-export function createUpdates({ base, version, hours = 6 }) {
+export function createUpdates({ base, version, hours = 6, dataDir }) {
   if (base && !/^https?:\/\//.test(base))
     throw Error("请配置 HTTPS 管理中心或本机演练地址");
   const url = base && sourceRoot(base);
   const control = new AbortController();
+  const flag = dataDir && join(dataDir, "program-checks.paused");
+  let paused = !!flag && existsSync(flag), checkedAt = null, failed = false;
   let program = null,
     timer,
     pending;
@@ -61,16 +66,17 @@ export function createUpdates({ base, version, hours = 6 }) {
         chunks.push(chunk);
       }
       const data = JSON.parse(Buffer.concat(chunks));
-      program =
-        data?.schema === "cuesky-updates-v1"
-          ? newerVersion(data.program?.version, version)
-          : null;
+      if (data?.schema !== "cuesky-updates-v1" ||
+          (data.program !== null && !parse(data.program?.version))) throw Error();
+      program = newerVersion(data.program?.version, version);
+      failed = false;
     } catch {
       program = null;
-    }
+      failed = true;
+    } finally { checkedAt = Date.now(); }
   }
-  function check() {
-    if (!url || control.signal.aborted || !Number(hours)) return;
+  function check(manual = false) {
+    if (!url || control.signal.aborted || (!manual && (paused || !Number(hours)))) return;
     pending ??= load().finally(() => {
       pending = undefined;
     });
@@ -90,6 +96,15 @@ export function createUpdates({ base, version, hours = 6 }) {
     start,
     stop,
     check,
+    info: () => ({enabled: !!url, auto: !!url && !paused && !!Number(hours),
+      configurable: !!url && !!flag && !!Number(hours), checkedAt, failed}),
+    async automatic(on) {
+      if (!flag || !url || !Number(hours)) throw Error("查新间隔由安装配置管理");
+      if (on) await rm(flag, {force:true});
+      else await writeFile(flag, "", {flag:"a", mode:0o600});
+      paused = !on;
+      if (on) await check();
+    },
     version: () => program,
     feed: url && url + "wallpapers/",
   };

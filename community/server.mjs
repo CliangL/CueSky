@@ -19,6 +19,7 @@ import { createGzip } from "node:zlib";
 import { isGalleryPath } from "./gallery/store.mjs";
 import { blockSize } from "./gallery/sealed.mjs";
 import { homedir } from "node:os";
+import { systemUpdate } from "./system-update.mjs";
 import { createUpdates, summary } from "./updates.mjs";
 import { createManager } from "./gallery/manager.mjs";
 import { selectFeed } from "./gallery/sources.mjs";
@@ -303,7 +304,7 @@ export async function createCueServer({
   }
   const updates = createUpdates({
     base: previewOnly ? undefined : centerUrl,
-    version, hours: updateHours,
+    version, hours: updateHours, dataDir,
   });
   const relayParts = !feed && !!updates.feed;
   if (!previewOnly) feed ??= updates.feed;
@@ -383,6 +384,7 @@ export async function createCueServer({
       builtinFile,
     }),
   );
+  const updater = systemUpdate(accounts, updates, version);
   const handler = async (req, res) => {
     security(res);
     const raw = req.url.split("?", 1)[0];
@@ -422,6 +424,7 @@ export async function createCueServer({
           if (page && !management && !login && !admin && !accounts.isPublic())
             return res.writeHead(303, { Location: "/login" }).end();
         }
+        if (raw === "/api/system-update") return await updater.handle(req, res);
         if (raw === "/api/containers") return await control(req,res,controlSocket,accounts);
         if (raw === "/api/services") {
           if (!admin || !accounts.initialized()) return res.writeHead(403).end();
@@ -620,8 +623,11 @@ export async function createCueServer({
   }
   server.once("listening", start);
   server.once("listening", updates.start);
+  if (accounts && process.env.CUESKY_CONTAINER === "1" && import.meta.main)
+    server.once("listening", () => updater.listen());
   server.once("close", () => {
     stop();
+    updater.close();
     updates.stop();
     accounts?.close();
     members?.close();

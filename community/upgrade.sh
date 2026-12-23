@@ -244,6 +244,8 @@ case "$action" in
     exit 0 ;;
   rollback)
     hex "$previous" || fail '尚无可回退的版本。'
+    [ -z "${CUESKY_EXPECT_CONTAINER:-}" ] || [ "$previous" = "${CUESKY_EXPECT_PREVIOUS:-}" ] ||
+      fail '回退目标已变化。'
     target=$prior_source next=$previous ;;
   upgrade)
     [ "$(inspect '{{.State.Health.Status}}')" = healthy ] || fail '原服务尚未健康，请先检查。' ;;

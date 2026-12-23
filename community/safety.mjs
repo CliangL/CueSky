@@ -121,7 +121,7 @@ const folders = new Set([
 const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
   /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release|config))?\.yaml|UPGRADE\.md|upgrade\.sh|migrate\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
-  /^community\/(?:accounts|profiles|metrics|inbox|broker|control|native|extensions|updates|version|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
+  /^community\/(?:accounts|profiles|metrics|inbox|broker|control|native|extensions|updates|system-update|update-host|version|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
   /^community\/(?:assets|desktop|environment|playback-cache|weather-edge)\.test\.mjs$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,

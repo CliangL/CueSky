@@ -5,6 +5,7 @@ import { LanSettings } from "./LanSwitch";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
+  RefreshCw,
   Bookmark,
   ChevronLeft,
   ChevronRight,
@@ -80,6 +81,7 @@ const sections = [
       "设置密码 更改登录密码 后台",
     ],
     ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面"],
+    ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载 回退"],
     ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
   ],
 ];
@@ -145,7 +147,7 @@ export default function SettingsWindow({
   const nested = type !== section;
   const needle = query.trim().toLowerCase();
   const results = sections.map((group) =>
-    group.filter(([id]) => !previewOnly || !["devices","password","profile"].includes(id))
+    group.filter(([id]) => !previewOnly || !["devices","password","profile","systemUpdate"].includes(id))
       .filter(([id, label, , , terms]) =>
       (label + " " + terms).toLowerCase().includes(needle),
     ),
@@ -312,6 +314,7 @@ export default function SettingsWindow({
                           <Icon size={16} />
                         </span>
                         {label}
+                        {id === "systemUpdate" && updates.program && <b className="wcUpdateCount">1</b>}
                         {id === "look" && updates.unread > 0 && (
                           <b className="wcUpdateCount" aria-hidden="true">{updates.unread}</b>
                         )}
@@ -533,4 +536,123 @@ export function GeneralSettings({
       </div>
     </>
   );
+}
+
+const updateResults = {
+  disconnected: "更新服务连接中断，请先核对当前运行版本。",
+  restored: "更新未通过检查，已恢复原版本和数据。",
+  rejected: "发行版本已变化或暂时无法核验，请重新检查。",
+  failed: "更新未完成，请检查原服务和宿主机的升级记录。",
+  manual: "自动恢复未完成。已保留备份，请检查宿主机升级锁。",
+  success: "版本切换完成，服务运行正常。",
+};
+async function updateRequest(body, signal) {
+  const res = await fetch("/api/system-update", {
+    cache:"no-store", redirect:"error", signal,
+    ...(body && {method:"POST", headers:{
+      "Content-Type":"application/json","X-CueSky-Action":"system-update",
+    },body:JSON.stringify(body)}),
+  });
+  if (res.status === 403 || res.status === 401) return {login:true};
+  if (res.status === 404) return {legacy:true};
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || "暂时无法更新");
+  return data;
+}
+
+export function SystemUpdate() {
+  const [data,setData] = useState(null);
+  const [pending,setPending] = useState(false);
+  const [error,setError] = useState("");
+  const [confirm,setConfirm] = useState(null);
+  const current = React.useContext(UpdateContext);
+  const job = useRef(null);
+  const busy = pending || !!data?.busy;
+  React.useEffect(() => {
+    if (pending) return;
+    const c = new AbortController();
+    let timer;
+    async function read() {
+      try {
+        const next = await updateRequest(null, c.signal);
+        if (c.signal.aborted) return;
+        const j = job.current;
+        if (j && (next.legacy || next.login || (next.version === j.version && !next.busy))) {
+          window.location.reload();
+          return;
+        }
+        if (j && !next.busy && !next.result && !next.connected && !next.login) {
+          // The previous UI can still be open when rolling back to an older release.
+          if (Date.now()-j.start < 90000) return;
+        }
+        if (!next.busy) job.current = null;
+        setData(next);
+      } catch {
+        if (!c.signal.aborted && (!job.current || Date.now()-job.current.start > 180000))
+          setError("暂时无法连接更新服务，请检查安装主机。");
+      } finally {
+        if (!c.signal.aborted) timer = setTimeout(read, job.current ? 1400 : 6000);
+      }
+    }
+    read();
+    return () => { c.abort(); clearTimeout(timer); };
+  },[pending]);
+  async function run(body) {
+    setPending(true); setError(""); setConfirm(null);
+    try {
+      const next = await updateRequest(body,AbortSignal.timeout(45000));
+      if (next.busy) job.current = {...next.busy,start:Date.now()};
+      if (body.action === "check") current.refresh?.();
+      setData(next);
+    } catch (e) {
+      setError(e instanceof TypeError ? "连接中断，请稍后核对版本。" : e.message);
+    } finally { setPending(false); }
+  }
+  const state = data?.busy ? "正在更新，请稍候。服务会短暂重启。"
+    : pending ? "正在检查…"
+    : data?.login ? "请先设置访问密码并以管理员身份登录。"
+    : !data ? "正在读取版本…"
+    : !data.enabled ? "更新中心已关闭"
+    : data.failed ? "未能连接更新中心，稍后可以重试。"
+    : data.latest ? "可更新至 v"+data.latest
+    : data.checkedAt ? "已是最新版本" : "尚未检查";
+  const date = at => new Date(at).toLocaleString("zh-CN",{hour12:false});
+  const manage = data && !data.login && !data.legacy;
+  return <div className="systemUpdate">
+    <div className="settingsGroup">
+      <div className="prefRow">
+        <img src="/mark.svg" width="46" height="46" alt=""/>
+        <div className="updateVersion"><strong>CueSky {homeVersion}</strong>
+          <small role="status">{state}</small></div>
+        {manage && data.enabled && <button type="button" className="pill" disabled={busy}
+          onClick={()=>run({action:"check"})}>检查更新</button>}
+      </div>
+      {manage && data.enabled && <label className="prefRow">自动检查程序更新
+        <input role="switch" type="checkbox" checked={data.auto} disabled={busy||!data.configurable}
+          onChange={e=>run({action:e.target.checked?"resume":"pause"})}/></label>}
+    </div>
+    {error && <small role="alert">{error}</small>}
+    {manage && <>
+      {data.checkedAt && <small>上次检查　{date(data.checkedAt)}</small>}
+      {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}
+        target="_blank" rel="noopener noreferrer">查看更新内容 ↗</a>}
+      {data.enabled && !data.configurable && <small>自动检查已由安装配置关闭。</small>}
+      {!data.connected && !data.busy && <small>宿主机更新服务未连接，可在安装主机上按升级指南操作。</small>}
+      {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
+        {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
+      {confirm ? <div className="settingsGroup updateConfirm">
+        <strong>{confirm.action==="install"?"更新至":"回退至"} v{confirm.version}</strong>
+        <small>将先备份数据卷，再重启服务。{confirm.action==="rollback"
+          ? "回退保留当前数据，请确认旧版能读取当前数据库。":"新版本启动失败时将尝试恢复原版本与数据。"}</small>
+        <div className="row"><button type="button" className="pill" onClick={()=>setConfirm(null)}>取消</button>
+          <button type="button" disabled={busy||!data.connected} className="primary" onClick={()=>run(confirm)}>
+            {confirm.action==="install"?"确认更新":"确认回退"}</button></div>
+      </div> : <div className="row">
+        {data.connected && data.latest && <button type="button" className="primary" disabled={busy}
+          onClick={()=>setConfirm({action:"install",version:data.latest})}>立即更新</button>}
+        {data.connected && data.previous && <button type="button" className="pill" disabled={busy}
+          onClick={()=>setConfirm({action:"rollback",version:data.previous})}>回退到 v{data.previous}</button>}
+      </div>}
+    </>}
+  </div>;
 }

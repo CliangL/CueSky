@@ -28,7 +28,7 @@ COPY --from=build /app/package.json /app/CONTENT.md /app/LICENSE /app/NOTICE.txt
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/web/layout.js /app/web/lanTarget.js /app/web/desktopBackup.js /app/web/deviceLinks.js ./web/
 COPY --from=build /app/sky ./sky
-COPY --from=build /app/community/server.mjs /app/community/extensions.mjs /app/community/updates.mjs /app/community/news.mjs /app/community/profiles.mjs /app/community/control.mjs /app/community/inbox.mjs /app/community/metrics.mjs /app/community/accounts.mjs /app/community/sessions.mjs /app/community/starter.mjs /app/community/validate.mjs /app/community/publisher.pub /app/community/mount.mjs ./community/
+COPY --from=build /app/community/server.mjs /app/community/extensions.mjs /app/community/updates.mjs /app/community/system-update.mjs /app/community/news.mjs /app/community/profiles.mjs /app/community/control.mjs /app/community/inbox.mjs /app/community/metrics.mjs /app/community/accounts.mjs /app/community/sessions.mjs /app/community/starter.mjs /app/community/validate.mjs /app/community/publisher.pub /app/community/mount.mjs ./community/
 COPY --from=build /app/community/public-icons.json ./community/
 COPY --from=build /app/community/gallery/notices.mjs /app/community/gallery/transfer.mjs /app/community/gallery/manager.mjs /app/community/gallery/sealed.mjs /app/community/gallery/store.mjs /app/community/gallery/sources.mjs /app/community/gallery/channel.mjs ./community/gallery/
 RUN chmod -R a+rX,go-w /app/community /app/dist /app/sky /app/package.json && if [ -f bundled/feed.json ]; then chmod 444 bundled/feed.json; fi

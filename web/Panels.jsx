@@ -1,8 +1,10 @@
+import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings, MemberSettings } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
   GeneralSettings,
+  SystemUpdate,
   IdleSetting,
   homeVersion,
   isSetting,
@@ -101,6 +103,7 @@ export default function Panels(props) {
     password: "访问与密码",
     profile: "账号与同步",
     backup: "备份与恢复",
+    systemUpdate: "系统更新",
     music: "我的音乐",
     library: "导航管理",
     category: modal.category === undefined ? "新建分类" : "重命名分类",
@@ -464,6 +467,7 @@ function PanelPage({
           <h3>访问方式 · 仅本浏览器</h3>
           <LanSettings />
 
+          {!previewOnly && menu("systemUpdate", "系统更新", Settings2)}
           <small>CueSky　{homeVersion}</small>
         </>
       )}
@@ -710,6 +714,7 @@ function PanelPage({
       {type === "password" && <AccessSettings busy={busy} />}
       {type === "devices" && <DeviceSettings profileId={d.profileId}/>}
       {type === "profile" && <MemberSettings d={d} />}
+      {type === "systemUpdate" && !previewOnly && <SystemUpdate />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
       {type === "feeds" && (
         <>
