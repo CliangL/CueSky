@@ -34,6 +34,62 @@ function useLandscapePosition(ref, map) {
   return position;
 }
 
+// Keep the HTML poster above the loading still, but behind every control.
+// The renderer publishes its status at the end of paint. A decoded texture
+// alone does not mean the seasonal scene has reached the screen.
+function useFirstFrame(layer, world, backdrop, animated, transparent, seasonId) {
+  useLayoutEffect(() => {
+    const root = document.getElementById("root");
+    if (root?.dataset.sunrise !== "") return;
+    const scene = layer.current, image = backdrop.current;
+    let frame, timeout, settle, deadline = false, leaving = false;
+    function check() {
+      if (leaving) return;
+      const { engineStatus: status, stillStatus } = scene.dataset;
+      const painted = world.current?.style.display === "block";
+      const still = ["ready", "retained"].includes(stillStatus);
+      const loaded = image.complete && image.naturalWidth > 0 &&
+        getComputedStyle(image).visibility !== "hidden";
+      const ready = painted && ["ready", "degraded"].includes(status);
+      // The engine can briefly report a static scene while initializing.
+      // Only expose a fallback if that state actually persists.
+      clearTimeout(settle);
+      if (!transparent && !ready) {
+        if (!still && !loaded) return;
+        if (animated && !deadline && status !== "failed") {
+          if (["static", "degraded"].includes(status))
+            settle = setTimeout(() => { deadline = true; check(); }, 1400);
+          return;
+        }
+      }
+      leaving = true;
+      observer.disconnect();
+      clearTimeout(timeout);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          root.dataset.sunrise = "leaving";
+          setTimeout(() => { delete root.dataset.sunrise; }, 950);
+        });
+      });
+    }
+    const observer = new MutationObserver(check);
+    observer.observe(scene, { attributes: true, attributeFilter: [
+      "data-engine-status", "data-still-status", "data-season-photo",
+    ] });
+    observer.observe(world.current, { attributes: true, attributeFilter: ["style"] });
+    image.addEventListener("load", check);
+    timeout = setTimeout(() => { deadline = true; check(); }, 20000);
+    check();
+    return () => {
+      clearTimeout(timeout);
+      clearTimeout(settle);
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      image.removeEventListener("load", check);
+    };
+  }, [animated, transparent, seasonId, layer, world, backdrop]);
+}
+
 export function Ambient() {
   const ref = useRef(null);
   const backgroundPosition = useLandscapePosition(ref, lake);
@@ -88,6 +144,7 @@ export default function Atmosphere({
       : original
     : preferred;
   const [loaded, setLoaded] = useState(null);
+  useFirstFrame(layer, world, backdrop, !!sky && c.landscape !== false, opacity === 0, seasonId);
   const builtIn = !c.wall && !(mobile && c.mobileWall);
   useEffect(() => {
     let id;

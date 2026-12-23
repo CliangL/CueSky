@@ -89,6 +89,8 @@ const inline = new Set(
     )
     .map(([, hash]) => hash),
 );
+// Only the pre-blurred 1920 x 1080 startup poster is inline in the document.
+inline.add("b6fb11acaa0d4f594d09db4fa0da8bb2632087e4e6ebc58f13fb390576cb839f");
 const folders = new Set([
   "docs",
   "docs/screenshots",
