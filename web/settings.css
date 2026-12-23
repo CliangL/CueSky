@@ -709,3 +709,9 @@ body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
 @media (pointer: coarse) {
   .systemUpdate :is(button.pill,button.primary) { min-height: 44px; }
 }
+.backupEntry { flex-wrap:wrap; gap:8px; }
+.backupEntry .backupDelete { color:light-dark(#ba2824,#ff8077); }
+@media (max-width:540px) {
+  .backupEntry > div:first-child { flex-basis:100% !important; }
+  .backupEntry button { min-height:44px; }
+}

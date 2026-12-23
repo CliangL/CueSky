@@ -69,18 +69,19 @@ export default function DesktopBackup({ d, patch, busy }) {
       report("删除失败");
     }
   }
-  function download() {
+  function download(row) {
     try {
-      const json = exportDesktop(d);
+      const json = row ? row.json : exportDesktop(d);
+      const saved = parseDesktop(json);
       const a = document.createElement("a");
-      a.download = "CueSky-" + new Date().toISOString().slice(0, 10) + ".json";
+      a.download = "CueSky-" + new Date(row?.at ?? Date.now()).toISOString().slice(0, 19).replaceAll(":", "-") + ".json";
       const url = URL.createObjectURL(
         new Blob([json], { type: "application/json" }),
       );
       a.href = url;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
-      const saved = parseDesktop(json);
+      if (row) return report("备份已下载");
       const skipped =
         saved.items.filter(
           (v, i) => (!v.url && d.items[i].url) || (!v.lan && d.items[i].lan),
@@ -151,7 +152,7 @@ export default function DesktopBackup({ d, patch, busy }) {
           </button>
         </form>
         {list.map((row) => (
-          <div className="prefRow" key={row.at}>
+          <div className="prefRow backupEntry" key={row.at}>
             <div style={{ overflowWrap: "anywhere", flex: 1 }}>
               {row.name}
               <small>{new Date(row.at).toLocaleString()}</small>
@@ -174,12 +175,13 @@ export default function DesktopBackup({ d, patch, busy }) {
             >
               预览
             </button>
+            <button className="pill" disabled={disabled} onClick={() => download(row)}>下载</button>
             <button
-              className="pill"
+              className="pill backupDelete"
               disabled={disabled}
               onClick={() => erase(row)}
             >
-              删除版本
+              删除
             </button>
           </div>
         ))}
@@ -191,7 +193,7 @@ export default function DesktopBackup({ d, patch, busy }) {
           <div>
             导出备份<small>{summary(d)}</small>
           </div>
-          <button className="pill" onClick={download} disabled={disabled}>
+          <button className="pill" onClick={() => download()} disabled={disabled}>
             <Download size={15} /> 导出 JSON
           </button>
         </div>
@@ -212,7 +214,7 @@ export default function DesktopBackup({ d, patch, busy }) {
             onClick={() => file.current.click()}
             disabled={disabled}
           >
-            <Upload size={15} /> 选择文件…
+            <Upload size={15} /> 从本地恢复
           </button>
         </div>
       </div>
