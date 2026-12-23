@@ -3,7 +3,7 @@
 set -eu
 umask 077
 unset CDPATH
-cd -P "$(dirname "$0")/.."
+cd -P "${CUESKY_INSTALL_DIR:-$(dirname "$0")/..}"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 hex() { case "$1" in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" = 64 ]; }
 repo=ghcr.io/cliangl/cuesky
@@ -50,6 +50,7 @@ for file in .env community/.env; do
 done
 mkdir "$lock" || fail '升级锁已存在，或安装目录不可写。请先检查是否有其他升级进程。'
 switching=no
+version=
 stopped=no
 # Keep the original data volume mounted only while the app is stopped.
 # No network, host path or Docker socket is available to these helper jobs.
@@ -136,7 +137,9 @@ compose() (
   docker compose -p cuesky -f "$base" "$@"
 )
 config_hash() {
-  result=$(compose "$1" config --hash cuesky) || return 1
+  image=$1
+  shift
+  result=$(compose "$image" "$@" config --hash cuesky) || return 1
   value=${result#cuesky }
   hex "$value" || return 1
   printf '%s' "$value"
@@ -155,7 +158,7 @@ keep() {
 }
 start() {
   [ "$(image_id "cuesky-kept:$1")" = "sha256:$1" ] &&
-    [ "$(config_hash "cuesky-kept:$1")" = "$2" ] &&
+    [ "$(config_hash "cuesky-kept:$1" -f "$selected")" = "$2" ] &&
     compose "cuesky-kept:$1" -f "$selected" up -d --no-build --pull never --wait --wait-timeout 120 cuesky &&
     container=$(container_id) && hex "$container" &&
     [ "$(inspect '{{.Image}}')" = "sha256:$1" ] &&
@@ -164,19 +167,28 @@ start() {
     [ "$(inspect '{{.State.Health.Status}}')" = healthy ]
 }
 selection() {
-  printf '# CueSky-v1 %s %s %s %s %s %s\n' "$layout" "$1" "$2" "$3" "$4" "$5"
+  printf '# %s %s %s %s %s %s %s\n' "$format" "$layout" "$1" "$2" "$3" "$4" "$5"
   printf 'services:\n  cuesky:\n    image: cuesky-kept:%s\n    pull_policy: never\n' "$1"
+  if [ "$format" = CueSky-v2 ]; then
+    # Let Compose preserve explicit choices, including an intentional zero.
+    cat <<'YAML'
+    environment:
+      CUESKY_UPDATE_HOURS: "${CUESKY_UPDATE_HOURS:-6}"
+      CUESKY_CENTER_URL: "${CUESKY_CENTER_URL:-}"
+YAML
+  fi
 }
+format=CueSky-v1
 previous=-
 prior_source=-
 if [ -f "$selected" ]; then
-  IFS=' ' read -r marker version layout current source previous prior_source saved_hash <"$selected"
-  [ "$marker" = '#' ] && [ "$version" = CueSky-v1 ] &&
+  IFS=' ' read -r marker format layout current source previous prior_source saved_hash <"$selected"
+  [ "$marker" = '#' ] && { [ "$format" = CueSky-v1 ] || [ "$format" = CueSky-v2 ]; } &&
     hex "$current" && release "$source" && hex "$saved_hash" &&
     { { [ "$previous" = - ] && [ "$prior_source" = - ]; } || { hex "$previous" && release "$prior_source"; }; } &&
     selection "$current" "$source" "$previous" "$prior_source" "$saved_hash" | cmp -s - "$selected" ||
     fail '版本记录不完整，已保留原文件。'
-  [ "$(config_hash "cuesky-kept:$current")" = "$saved_hash" ] || fail '配置已变化，请检查原有 .env、端口和挂载。'
+  [ "$(config_hash "cuesky-kept:$current" -f "$selected")" = "$saved_hash" ] || fail '配置已变化，请检查原有 .env、端口和挂载。'
 fi
 
 docker volume inspect cuesky_cuesky-data >/dev/null || fail '未找到原数据卷，已停止。'
@@ -213,7 +225,12 @@ if [ -n "$container" ]; then
     layout=$found current=${live#sha256:} source=$ref
   fi
   actual_hash=$(live_hash)
-  hex "$actual_hash" && [ "$(config_hash "$ref")" = "$actual_hash" ] ||
+  if [ -f "$selected" ]; then
+    expected=$(config_hash "$ref" -f "$selected")
+  else
+    expected=$(config_hash "$ref")
+  fi
+  hex "$actual_hash" && [ "$expected" = "$actual_hash" ] ||
     fail '运行配置与当前文件不一致。请恢复原安装时的环境变量和配置。'
 elif [ ! -f "$selected" ] || [ "$action" = upgrade ]; then
   fail '升级前请先启动原有发行版。'
@@ -231,6 +248,17 @@ case "$action" in
   upgrade)
     [ "$(inspect '{{.State.Health.Status}}')" = healthy ] || fail '原服务尚未健康，请先检查。' ;;
 esac
+if [ -n "${CUESKY_EXPECT_CONTAINER:-}" ] && [ "$container" != "$CUESKY_EXPECT_CONTAINER" ]; then
+  fail '服务已发生变化，刷新后再试。'
+fi
+if [ "${CUESKY_MIGRATE:-}" = 1 ]; then
+  installed=$(docker exec "$container" node -p 'require("./package.json").version')
+  case "$installed" in
+    0.1.0-beta.[123]|0.2.0-beta.1) ;;
+    "${target##*:}") printf '当前版本已安装。\n'; exit 0 ;;
+    *) fail '仅迁移已支持的旧版，拒绝降级。' ;;
+  esac
+fi
 keep "$current"
 if [ "$action" = upgrade ]; then
   if [ -n "${CUESKY_OFFLINE_IMAGE_ID:-}" ]; then
@@ -243,18 +271,33 @@ if [ "$action" = upgrade ]; then
   next=${pulled#sha256:}
   [ -z "${CUESKY_OFFLINE_IMAGE_ID:-}" ] || [ "$pulled" = "$CUESKY_OFFLINE_IMAGE_ID" ] || exit 1
   hex "$next" || fail '无法验证新镜像。'
+  if [ -n "${CUESKY_EXPECT_CONTAINER:-}" ] || [ "${CUESKY_MIGRATE:-}" = 1 ]; then
+    version=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$pulled")
+    [ "$version" = "${target##*:}" ] || fail '发行版本与镜像标签不一致。'
+  fi
 fi
 if [ "$current" = "$next" ]; then printf '已是同一镜像，无需切换。\n'; exit 0; fi
 keep "$next"
-restore_hash=$(config_hash "cuesky-kept:$current")
-next_hash=$(config_hash "cuesky-kept:$next")
+# Resolve each configuration independently so a failed migration restores
+# the original check interval and never rewrites the base or the dotenv file.
+selection "$current" "$source" "$previous" "$prior_source" pending >"$lock/restore"
+restore_hash=$(config_hash "cuesky-kept:$current" -f "$lock/restore")
 selection "$current" "$source" "$previous" "$prior_source" "$restore_hash" >"$lock/restore"
+if [ "${CUESKY_MIGRATE:-}" = 1 ]; then format=CueSky-v2; fi
+selection "$next" "$target" "$current" "$source" pending >"$lock/next"
+next_hash=$(config_hash "cuesky-kept:$next" -f "$lock/next")
 selection "$next" "$target" "$current" "$source" "$next_hash" >"$lock/next"
+[ "$(container_id)" = "$container" ] && [ "$(live_hash)" = "$actual_hash" ] &&
+  [ "$(inspect '{{.State.Health.Status}}')" = healthy ] || fail '运行状态已改变，未切换。'
 # Compose records the actual file list on the container. Include the stable
 # override path so NAS restarts and re-creations can reuse the same image.
 cold_backup || fail '冷备失败，取消切换。请检查数据卷、其他写入者和剩余空间。'
 switching=yes
 mv "$lock/next" "$selected" && start "$next" "$next_hash" || exit 1
+if [ -n "${version:-}" ]; then
+  [ "$(docker exec "$container" node -p 'require("./package.json").version')" = "$version" ] ||
+    fail '实际运行版本不符。'
+fi
 stopped=no
 switching=no
 printf '已切换至 %s，健康检查通过。下次可用 sh community/upgrade.sh up 启动。\n' "$target"
