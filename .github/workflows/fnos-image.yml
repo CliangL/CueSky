@@ -1,14 +1,27 @@
 name: fnOS image
 
-# Manual only. Builds the isolated fnOS image
+# Builds the isolated fnOS image
 # (ghcr.io/cliangl/cuesky-fnos) from the fnos-gateway branch.
 # The original cuesky image and its release pipeline are untouched.
 # The signed bundled wallpaper is taken from the published
 # cuesky:0.2.0-beta.5 image so it matches the official release
 # exactly; it is never committed to this repository.
 
+# workflow_dispatch would require this file on the default branch,
+# so builds trigger on pushes to fnos-gateway that touch the app
+# or this workflow instead.
 on:
-  workflow_dispatch:
+  push:
+    branches: [fnos-gateway]
+    paths:
+      - ".github/workflows/fnos-image.yml"
+      - "fnos/**"
+      - "community/**"
+      - "web/**"
+      - "sky/**"
+      - "preview/**"
+      - "package.json"
+      - "package-lock.json"
 
 permissions:
   contents: read
