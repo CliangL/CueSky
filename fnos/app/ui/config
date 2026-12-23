@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "cuesky.main": {
+      "title": "CueSky",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/cuesky",
+      "gatewaySocket": "app.sock",
+      "url": "/app/cuesky",
+      "allUsers": true
+    }
+  }
+}

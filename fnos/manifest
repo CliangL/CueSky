@@ -1,0 +1,15 @@
+appname=cuesky
+version=1.0.0
+display_name=CueSky
+desc=跟随城市天气、四季和日月星空变化的自托管浏览器主页：动态壁纸、搜索与收藏、桌面小组件，数据保存在自己的 NAS 上。通过飞牛统一网关打开，不占用独立端口。基于 CueSky 0.2.0-beta.5。
+source=thirdparty
+platform=all
+maintainer=CliangL
+maintainer_url=https://github.com/CliangL/CueSky
+desktop_uidir=ui
+desktop_applaunchname=cuesky.main
+ctl_stop=true
+checkport=false
+os_min_version=1.2.1200
+disable_authorization_path=true
+changelog=首个飞牛版：统一网关入口、飞牛管理员首次设密、数据保存在应用数据目录。基于 CueSky 0.2.0-beta.5。

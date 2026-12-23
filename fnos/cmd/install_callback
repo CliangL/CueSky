@@ -1,0 +1,6 @@
+#!/bin/bash
+# Data lives in TRIM_PKGVAR and is bind-mounted into the container as /data.
+# Keep it private to the package user; the container runs as that user.
+mkdir -p "$TRIM_PKGVAR"
+chmod 700 "$TRIM_PKGVAR" 2>/dev/null || true
+exit 0

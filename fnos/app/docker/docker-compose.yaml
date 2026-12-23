@@ -1,0 +1,28 @@
+services:
+  cuesky:
+    image: ghcr.io/cliangl/cuesky-fnos:1.0.0
+    container_name: cuesky
+    restart: unless-stopped
+    # Run as the fnOS package user so the bind-mounted data directory and
+    # the gateway socket directory stay writable without widening their
+    # permissions. Falls back to the image's node user (1000) if fnOS does
+    # not pass TRIM_UID/TRIM_GID into Compose interpolation.
+    user: "${TRIM_UID:-1000}:${TRIM_GID:-1000}"
+    environment:
+      CUESKY_CONTAINER: "1"
+      CUESKY_DATA: /data
+      CUESKY_FNOS_SOCKET: /fnos/app.sock
+      CUESKY_FNOS_PREFIX: /app/cuesky
+      HOME: /tmp
+      TZ: "${TRIM_SYS_TIMEZONE:-Asia/Shanghai}"
+    volumes:
+      - "${TRIM_PKGVAR}:/data"
+      - "${TRIM_APPDEST}:/fnos"
+    tmpfs:
+      - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
+    read_only: true
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
