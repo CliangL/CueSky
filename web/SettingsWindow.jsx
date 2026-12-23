@@ -614,6 +614,7 @@ export function SystemUpdate() {
     : pending ? "正在检查…"
     : data?.login ? "请先设置访问密码并以管理员身份登录。"
     : !data ? "正在读取版本…"
+    : data.managed ? "由飞牛应用中心更新"
     : !data.enabled ? "更新中心已关闭"
     : data.failed ? "未能连接更新中心，稍后可以重试。"
     : data.latest ? "可更新至 v"+data.latest
@@ -635,11 +636,12 @@ export function SystemUpdate() {
     </div>
     {error && <small role="alert">{error}</small>}
     {manage && <>
+      {data.managed && <small>程序更新由飞牛应用中心负责，请在飞牛的应用管理中检查更新。壁纸中心的官方壁纸更新不受影响。</small>}
       {data.checkedAt && <small>上次检查　{date(data.checkedAt)}</small>}
       {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}
         target="_blank" rel="noopener noreferrer">查看更新内容 ↗</a>}
       {data.enabled && !data.configurable && <small>自动检查已由安装配置关闭。</small>}
-      {!data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
+      {!data.managed && !data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
       {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
         {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
       {confirm ? <div className="settingsGroup updateConfirm">

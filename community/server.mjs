@@ -4,15 +4,15 @@ import { extensions } from "./extensions.mjs";
 import { createServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { isIPv4 } from "node:net";
-import { X509Certificate } from "node:crypto";
-import { chmod, lstat, open, realpath, readFile, statfs, unlink } from "node:fs/promises";
+import { randomBytes, X509Certificate } from "node:crypto";
+import { chmod, link, lstat, open, readdir, realpath, readFile, rename, stat, statfs, symlink, unlink } from "node:fs/promises";
 import { lanOrigin } from "../web/lanTarget.js";
 import { control } from "./control.mjs";
 import { monitor } from "./metrics.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { openProfiles, memberApi } from "./profiles.mjs";
 import { constants } from "node:fs";
-import { extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -287,6 +287,86 @@ export function updateDefaults(env) {
   };
 }
 
+// The fnOS gateway connects as a different user than the container. Returns
+// the resulting mode. Only the resulting mode matters: a file system that
+// refuses chmod but already created the socket as 666 is fine. Anything else
+// is logged with the published path, the actual mode and the consequence.
+// The file system calls are parameters so the failure paths can be tested
+// where chmod always succeeds.
+export async function shareSocket(path, change = chmod, info = stat, label = path) {
+  let reason = "",
+    mode = null;
+  try {
+    await change(path, 0o666);
+  } catch (e) {
+    reason = e.code || e.message;
+  }
+  try {
+    mode = (await info(path)).mode & 0o777;
+  } catch (e) {
+    reason ||= e.code || e.message;
+  }
+  if (mode !== 0o666)
+    console.error(
+      `CueSky fnOS 网关 Socket ${label} 未能设为 666（${reason || "实际权限为 " + mode.toString(8)}，当前权限 ${mode === null ? "未知" : mode.toString(8)}）。飞牛网关以其他用户连接，应用可能打不开。`,
+    );
+  return mode;
+}
+
+// A private name in the same directory, so a link to it stays on one file
+// system. Node removes the path a server was bound to when it closes, so an
+// instance must never be bound to the published path itself.
+function privateSocket(socket) {
+  return join(
+    dirname(socket),
+    "." + basename(socket) + "." + randomBytes(4).toString("hex"),
+  );
+}
+
+// Make `target` a second name for the socket bound at `own`: a hard link, or
+// a relative symbolic link where the file system refuses one. The link is
+// created under a temporary name and renamed over the target, so a request
+// through the target sees either the previous socket or this one.
+export async function publishSocket(own, target, how = "link") {
+  const pending = own + ".publish";
+  await unlink(pending).catch(() => {});
+  if (how === "link") await link(own, pending);
+  else await symlink(basename(own), pending);
+  try {
+    await rename(pending, target);
+  } catch (e) {
+    await unlink(pending).catch(() => {});
+    throw e;
+  }
+}
+
+// Names left behind by other instances: a private name that is no longer
+// published, or a half-published link. Any other private name belongs to an
+// instance this one has just replaced, or to one that died before closing.
+// The published path is a separate name for this instance's socket, and its
+// own close tolerates the missing private name.
+async function sweepSockets(socket, own) {
+  const dir = dirname(socket),
+    prefix = "." + basename(socket) + ".";
+  const names = await readdir(dir).catch(() => []);
+  for (const name of names) {
+    if (
+      name === basename(own) ||
+      !name.startsWith(prefix) ||
+      !/^\.[^/]+\.[0-9a-f]{8}(?:\.publish)?$/.test(name)
+    )
+      continue;
+    const path = join(dir, name);
+    const info = await lstat(path).catch(() => null);
+    if (!info) continue;
+    // A socket, or a link to nothing.
+    const dead =
+      info.isSocket() ||
+      (info.isSymbolicLink() && (await stat(path).catch(() => null)) === null);
+    if (dead) await unlink(path).catch(() => {});
+  }
+}
+
 export async function createCueServer({
   root = resolve(import.meta.dirname, "../dist"),
   dataDir = process.env.CUESKY_DATA || undefined,
@@ -331,6 +411,9 @@ export async function createCueServer({
   const updates = createUpdates({
     base: previewOnly ? undefined : centerUrl,
     version, hours: updateHours, dataDir,
+    // The fnOS application centre owns the program. Wallpaper updates, which
+    // share the centre address, stay active.
+    program: !fnosSocket,
   });
   const relayParts = !feed && !!updates.feed;
   if (!previewOnly) feed ??= updates.feed;
@@ -416,7 +499,9 @@ export async function createCueServer({
       builtinFile,
     }),
   );
-  const updater = systemUpdate(accounts, updates, version);
+  const updater = systemUpdate(accounts, updates, version, {
+    managed: fnosSocket ? "fnos" : undefined,
+  });
   const handler = async (req, res) => {
     security(res, req.cueskyGateway);
     const base = req.cueskyGateway ? fnosPrefix : "";
@@ -551,11 +636,21 @@ export async function createCueServer({
           }`);
       }
       if (raw === "/api/ip") {
-        const ip = req.socket.remoteAddress?.replace(/^::ffff:/i, "");
-        return res.writeHead(ip ? 200 : 503, {
-          "Content-Type": types[".json"],
-          "Cache-Control": "private, no-store",
-        }).end(JSON.stringify({ip}));
+        // A gateway request arrives over a Unix socket, which carries no peer
+        // address. Say so instead of reporting a missing value.
+        const ip = req.cueskyGateway
+          ? undefined
+          : req.socket.remoteAddress?.replace(/^::ffff:/i, "");
+        return res
+          .writeHead(ip ? 200 : 503, {
+            "Content-Type": types[".json"],
+            "Cache-Control": "private, no-store",
+          })
+          .end(
+            JSON.stringify(
+              ip ? { ip } : { error: "飞牛网关不提供来源地址" },
+            ),
+          );
       }
       if (raw === "/api/updates" && !previewOnly)
         return res.writeHead(200, {"Content-Type":types[".json"],"Cache-Control":"private, no-store"})
@@ -688,21 +783,116 @@ export async function createCueServer({
       handler(req, res);
     });
     server.gatewayServer = gatewayServer;
-    server.once("listening", async () => {
-      const stale = await lstat(fnosSocket).catch((e) => {
-        if (e.code !== "ENOENT") throw e;
-      });
-      if (stale) {
-        if (!stale.isSocket())
-          throw Error("CUESKY_FNOS_SOCKET 路径已存在且不是 Socket");
-        await unlink(fnosSocket);
-      }
-      gatewayServer.listen(fnosSocket, async () => {
-        // The fnOS gateway connects as a different user than the container.
-        await chmod(fnosSocket, 0o666).catch(() => {});
-        console.log("CueSky fnOS gateway listening on", fnosSocket);
+    let watch;
+    // Resolves with the published socket's mode once it is bound and shared,
+    // rejects when it cannot be bound. Awaiting it replaces any timing
+    // assumption.
+    const ready = new Promise((resolve, reject) => {
+      const fail = (error) => {
+        console.error("CueSky fnOS 网关启动失败：", error.message);
+        reject(error);
+      };
+      const listen = (path) =>
+        new Promise((ok, bad) => {
+          const onError = (error) => {
+            gatewayServer.off("listening", onListening);
+            bad(error);
+          };
+          const onListening = () => {
+            gatewayServer.off("error", onError);
+            ok();
+          };
+          gatewayServer.once("error", onError);
+          gatewayServer.once("listening", onListening);
+          gatewayServer.listen(path);
+        });
+      server.once("listening", async () => {
+        try {
+          const existing = await lstat(fnosSocket).catch(() => null);
+          if (
+            existing &&
+            !existing.isSocket() &&
+            !existing.isSymbolicLink()
+          )
+            throw Error("CUESKY_FNOS_SOCKET 路径已存在且不是 Socket");
+          // Bind a private name, then publish the socket under the real path
+          // as a second name for the same file. During an upgrade the instance
+          // being replaced still closes its own name only.
+          let own = privateSocket(fnosSocket);
+          let how = "";
+          try {
+            await listen(own);
+            try {
+              await publishSocket(own, fnosSocket, "link");
+              how = "link";
+            } catch (e) {
+              console.warn(
+                `CueSky fnOS 网关 Socket 不支持硬链接（${e.code || e.message}），改用符号链接。`,
+              );
+              await publishSocket(own, fnosSocket, "symlink");
+              how = "symlink";
+            }
+          } catch (e) {
+            // Neither kind of link works here. Bind the published path itself;
+            // an instance being replaced may then remove it on exit.
+            console.warn(
+              `CueSky fnOS 网关未能使用独立 Socket（${e.code || e.message}），改为直接绑定；升级时旧实例退出可能删除新实例的 Socket。`,
+            );
+            await new Promise((ok) => gatewayServer.close(ok));
+            own = fnosSocket;
+            await unlink(fnosSocket).catch(() => {});
+            await listen(fnosSocket);
+          }
+          gatewayServer.on("error", (error) =>
+            console.error("CueSky fnOS 网关出错：", error.message),
+          );
+          // The private name is the socket itself; every published name for
+          // it shares its mode.
+          const mode = await shareSocket(own, chmod, stat, fnosSocket);
+          if (mode === 0o666)
+            console.log("CueSky fnOS gateway listening on", fnosSocket);
+          await sweepSockets(fnosSocket, own);
+          // An instance of an older version is bound to the published path
+          // itself and removes that path when it exits. Publish it again.
+          let healing = false,
+            reported = false;
+          const heal = async () => {
+            if (!how || healing) return;
+            healing = true;
+            try {
+              // A newer instance has taken over: this instance's own name is
+              // gone and the published path is no longer its business.
+              if (!(await lstat(own).catch(() => null))?.isSocket()) {
+                clearInterval(watch);
+                return;
+              }
+              if (await stat(fnosSocket).catch(() => null)) return;
+              await publishSocket(own, fnosSocket, how);
+              reported = false;
+              console.warn("CueSky fnOS 网关 Socket 路径丢失，已重新发布。");
+            } catch (e) {
+              if (!reported)
+                console.error(
+                  "CueSky fnOS 网关 Socket 路径丢失且无法重新发布：",
+                  e.code || e.message,
+                );
+              reported = true;
+            } finally {
+              healing = false;
+            }
+          };
+          watch = setInterval(heal, 1000);
+          watch.unref();
+          resolve(mode);
+        } catch (e) {
+          fail(e);
+        }
       });
     });
+    // Nobody is required to await it.
+    ready.catch(() => {});
+    server.gatewayReady = ready;
+    server.once("close", () => clearInterval(watch));
   }
   if (lan) {
     // A paired launcher may initialize the service. Normal LAN browsers
@@ -722,13 +912,18 @@ export async function createCueServer({
   }
   server.once("listening", start);
   server.once("listening", updates.start);
-  if (accounts && process.env.CUESKY_CONTAINER === "1" && import.meta.main)
+  if (
+    accounts &&
+    process.env.CUESKY_CONTAINER === "1" &&
+    import.meta.main &&
+    !fnosSocket
+  )
     server.once("listening", () => updater.listen());
   server.once("close", () => {
-    if (gatewayServer) {
-      gatewayServer.close();
-      unlink(fnosSocket).catch(() => {});
-    }
+    // Closing removes only the instance's own private name. The published
+    // path stays until the next start replaces it, so an instance being
+    // replaced during an upgrade can never remove the newer one's socket.
+    gatewayServer?.close();
     stop();
     updater.close();
     updates.stop();
@@ -785,6 +980,12 @@ if (import.meta.main) {
   server.listen(port, host, () =>
     console.log("CueSky listening on", host, port),
   );
+  // Without the gateway the application cannot be reached at all, so a failed
+  // socket must not leave a half-working service behind.
+  server.gatewayReady?.catch(() => {
+    console.error("CueSky fnOS 网关不可用，服务退出。");
+    process.exit(1);
+  });
   for (const signal of ["SIGTERM", "SIGINT"])
     process.once(signal, () => server.close());
 }

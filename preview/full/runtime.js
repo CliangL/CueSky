@@ -320,8 +320,9 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
       }
     case "ip": {
       const result = await fetch(appPath("/api/ip"), { cache: "no-store", redirect: "error", signal });
-      if (!result.ok) throw Error("无法读取连接地址");
-      const {ip} = await result.json();
+      const data = await result.json().catch(() => ({}));
+      if (!result.ok) throw Error(data.error || "无法读取连接地址");
+      const {ip} = data;
       if (typeof ip !== "string" || !ip) throw Error("无地址");
       return {ip};
     }

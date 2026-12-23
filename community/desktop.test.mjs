@@ -161,3 +161,11 @@ test("phone grid keeps rail, targets, order and saved slots across folding", () 
   assert.deepEqual(saved, before);
   assert.deepEqual(layout(358, saved).cells, before.cells);
 });
+
+import { readFile } from "node:fs/promises";
+test("the control mask leaves the daily quote as plain text over the scene", async () => {
+  const code = await readFile(new URL("../web/homeBackground.js", import.meta.url), "utf8");
+  const watch = code.match(/const watch\s*=\s*([\s\S]*?);/);
+  assert.ok(watch, "the control mask selector should be found in homeBackground.js");
+  assert.doesNotMatch(watch[1], /dailyQuote|quoteText/);
+});

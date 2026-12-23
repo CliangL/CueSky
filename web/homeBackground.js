@@ -31,8 +31,10 @@ function controlMask(wake) {
   let dirty = true,
     previous = "",
     last = 0;
+  // The daily quote is deliberately absent: it stays plain text over the
+  // live scene, with no masked-out area behind the glyphs.
   const watch =
-    "header .brand,header nav,header .actions,header .tool,.when,.finder,aside.tabs,.bloc,.dailyQuote .quoteText,.dailyQuote button,.panel";
+    "header .brand,header nav,header .actions,header .tool,.when,.finder,aside.tabs,.bloc,.panel";
   const invalidate = () => {
     dirty = true;
   };

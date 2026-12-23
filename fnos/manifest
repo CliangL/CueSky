@@ -1,7 +1,7 @@
 appname=cuesky
-version=1.0.0
+version=1.0.1
 display_name=CueSky
-desc=跟随城市天气、四季和日月星空变化的自托管浏览器主页：动态壁纸、搜索与收藏、桌面小组件，数据保存在自己的 NAS 上。通过飞牛统一网关打开，不占用独立端口。基于 CueSky 0.2.0-beta.5。
+desc=打开主页，就能看到窗外此刻的季节和天气。动态壁纸随四季更替实时变化：春有新绿，夏有浓荫，秋叶渐染，冬有积雪；晴、雨、雪、雾、云量、风力与昼夜光影都取自你所在城市的实时天气，雨丝、飘雪、云雾和湖面反光跟着天气动起来。同时它也是你的个人主页导航：分组收藏常用网址和家里的服务，一键搜索，桌面小组件可放日历、待办、音乐、照片、时钟和资讯热榜。收藏与设置保存在自己的 NAS 上，通过飞牛统一网关访问，不占用独立端口。基于 CueSky 0.2.0-beta.5。
 source=thirdparty
 platform=all
 maintainer=CliangL
@@ -12,4 +12,4 @@ ctl_stop=true
 checkport=false
 os_min_version=1.2.1200
 disable_authorization_path=true
-changelog=首个飞牛版：统一网关入口、飞牛管理员首次设密、数据保存在应用数据目录。基于 CueSky 0.2.0-beta.5。
+changelog=修复网关前缀下动态风景层加载失败、微博热榜无法读取、每日一句文字后的空白蒙版；升级时旧实例不再误删新实例的 Socket；程序更新改由飞牛应用中心管理；卸载时可选择保留或删除数据。基于 CueSky 0.2.0-beta.5。

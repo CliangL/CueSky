@@ -1,2 +1,8 @@
 #!/bin/bash
+# Runs before fnOS removes the application. When the uninstall wizard asked
+# for the data to be deleted, make sure nothing is still writing to the data
+# directory. Any other value, or no choice at all, keeps the data.
+if [ "$wizard_data" = "delete" ]; then
+  docker stop cuesky >/dev/null 2>&1 || true
+fi
 exit 0

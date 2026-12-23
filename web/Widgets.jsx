@@ -1235,6 +1235,7 @@ function Frame({ w, size }) {
 }
 function IPCard({ w, size }) {
   const [ip, read] = useState(""),
+    [why, setWhy] = useState(""),
     [shown, reveal] = useState(false),
     [copied, copy] = useState(false);
   const [stamp, setStamp] = useState(null);
@@ -1245,12 +1246,15 @@ function IPCard({ w, size }) {
       .then((x) => {
         if (active) {
           read(x.ip);
+          setWhy("");
           setStamp(new Date());
         }
       })
-      .catch(() => {
+      .catch((e) => {
         if (active) {
           read("不可用");
+          // A network failure says nothing useful; keep the default caption.
+          setWhy(e instanceof TypeError ? "" : e?.message || "");
           setStamp(null);
         }
       });
@@ -1321,7 +1325,7 @@ function IPCard({ w, size }) {
           : ip || "读取中…"}
       </strong>
       <div className="ipFoot">
-        <span title="服务器看到的连接来源，经代理访问时可能是代理地址">直连来源 · {ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP"}</span>
+        <span title={why || "服务器看到的连接来源，经代理访问时可能是代理地址"}>{why || "直连来源 · " + (ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP")}</span>
         <button
           disabled={!ok}
           onClick={async () => {

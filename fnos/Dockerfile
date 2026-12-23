@@ -20,10 +20,14 @@ RUN mkdir /delivery && if [ -d bundled ]; then \
       fi && rmdir bundled; \
     fi
 ARG CUESKY_PUBLIC_RELEASE=0
+# The gateway only forwards /app/cuesky, so assets named from a script must
+# resolve relative to that script. The build fails if any root-relative asset
+# name survives. The original image keeps the default build.
+ENV CUESKY_RELATIVE_ASSETS=1
 RUN npm run build && node --check dist/_worker.js && node --test community/server.test.mjs
 
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
-LABEL org.opencontainers.image.source="https://github.com/CliangL/CueSky" org.opencontainers.image.version="1.0.0" org.opencontainers.image.title="cuesky-fnos" org.opencontainers.image.description="CueSky for fnOS unified gateway, based on CueSky 0.2.0-beta.5"
+LABEL org.opencontainers.image.source="https://github.com/CliangL/CueSky" org.opencontainers.image.version="1.0.1" org.opencontainers.image.title="cuesky-fnos" org.opencontainers.image.description="CueSky for fnOS unified gateway, based on CueSky 0.2.0-beta.5"
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 CUESKY_CONTAINER=1 CUESKY_DATA=/data
 WORKDIR /app
 RUN mkdir /data && chown node:node /data

@@ -5,6 +5,8 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  lstat,
+  readdir,
   stat,
   writeFile,
   symlink,
@@ -13,10 +15,11 @@ import {
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
-import { createCueServer, fnosGateway, network } from "./server.mjs";
+import { createCueServer, fnosGateway, network, shareSocket } from "./server.mjs";
 import { randomBytes, X509Certificate } from "node:crypto";
-import { get as httpGet, request as httpRequest } from "node:http";
+import { createServer, get as httpGet, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { checkServerIdentity } from "node:tls";
 import { sha } from "./gallery/store.mjs";
@@ -692,7 +695,8 @@ test("fnOS unified gateway serves under the prefix and only trusts fnOS admins",
   });
   await once(server.listen(0, "127.0.0.1"), "listening");
   t.after(() => new Promise((ok) => server.close(ok)));
-  await once(server.gatewayServer, "listening");
+  // The socket's mode is known once binding and chmod have both finished.
+  assert.equal(await server.gatewayReady, 0o666);
   assert.equal((await stat(socketPath)).mode & 0o777, 0o666);
 
   const via = (path, { method = "GET", headers = {}, body } = {}) =>
@@ -758,6 +762,32 @@ test("fnOS unified gateway serves under the prefix and only trusts fnOS admins",
   assert.equal(system.status, 200);
   assert.equal(JSON.parse(system.body).scope, "fnos");
 
+  // The fnOS application centre owns the program; nothing here may offer it.
+  const managed = await via("/app/cuesky/api/system-update", {
+    headers: { ...admin, cookie: cookie.split(";")[0] },
+  });
+  assert.equal(managed.status, 200);
+  assert.equal(JSON.parse(managed.body).managed, "fnos");
+  assert.equal(JSON.parse(managed.body).enabled, false);
+  assert.equal(JSON.parse(managed.body).latest, null);
+  const refused = await via("/app/cuesky/api/system-update", {
+    method: "POST",
+    headers: {
+      ...admin,
+      cookie: cookie.split(";")[0],
+      origin: "https://invalid.example",
+      "Content-Type": "application/json",
+      "X-CueSky-Action": "system-update",
+    },
+    body: JSON.stringify({ action: "check" }),
+  });
+  assert.equal(refused.status, 409);
+  const source = await via("/app/cuesky/api/ip", {
+    headers: { ...admin, cookie: cookie.split(";")[0] },
+  });
+  assert.equal(source.status, 503);
+  assert.equal(JSON.parse(source.body).error, "飞牛网关不提供来源地址");
+
   const redirect = await via("/app/cuesky/", { headers: user });
   assert.equal(redirect.status, 303);
   assert.equal(redirect.headers.location, "/app/cuesky/login");
@@ -783,4 +813,181 @@ test("fnOS unified gateway serves under the prefix and only trusts fnOS admins",
     tcp.headers.get("content-security-policy"),
     /frame-ancestors 'none'/,
   );
+});
+
+test("socket permission is judged by the resulting mode, not by whether chmod worked", async (t) => {
+  const lines = [];
+  t.mock.method(console, "error", (line) => lines.push(line));
+  const ok = { mode: 0o100666 };
+  const denied = Object.assign(new Error("bad"), { code: "EPERM" });
+  const refused = Object.assign(new Error("bad"), { code: "EINVAL" });
+  assert.equal(await shareSocket("/fnos/.app.sock.ab", async () => {}, async () => ok), 0o666);
+  // A file system that refuses chmod but created the socket as 666 is fine.
+  assert.equal(
+    await shareSocket("/fnos/.app.sock.ab", async () => { throw refused; }, async () => ok),
+    0o666,
+  );
+  assert.deepEqual(lines, []);
+  // The label names the published path, never the private one.
+  assert.equal(
+    await shareSocket("/fnos/.app.sock.ab", async () => {}, async () => ({ mode: 0o100755 }), "/fnos/app.sock"),
+    0o755,
+  );
+  assert.equal(
+    await shareSocket("/fnos/.app.sock.ab", async () => { throw denied; }, async () => ({ mode: 0o100755 }), "/fnos/app.sock"),
+    0o755,
+  );
+  assert.equal(
+    await shareSocket("/fnos/.app.sock.ab", async () => {}, async () => { throw denied; }, "/fnos/app.sock"),
+    null,
+  );
+  assert.equal(lines.length, 3);
+  for (const line of lines) {
+    assert.match(line, /\/fnos\/app\.sock/);
+    assert.doesNotMatch(line, /\.app\.sock\.ab/);
+    assert.match(line, /666/);
+    assert.match(line, /应用可能打不开/);
+  }
+  assert.match(lines[0], /实际权限为 755/);
+  assert.match(lines[1], /EPERM/);
+  assert.match(lines[2], /EPERM/);
+});
+
+test("an overlapping old instance never removes the socket of the new one", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "cuesky-fnos-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  await mkdir(join(work, "public"));
+  await writeFile(join(work, "public", "index.html"), "<head></head>CueSky");
+  const socketPath = join(work, "app.sock");
+  const opened = [];
+  t.after(() =>
+    Promise.all(
+      opened.map(
+        (server) => new Promise((ok) => server.close(() => ok())),
+      ),
+    ),
+  );
+  const make = async () => {
+    const server = await createCueServer({
+      root: join(work, "public"),
+      dataDir: join(work, "data"),
+      weather: false,
+      loadLibrary: async () => null,
+      accountsEnabled: true,
+      fnosSocket: socketPath,
+    });
+    opened.push(server);
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    assert.equal(await server.gatewayReady, 0o666);
+    return server;
+  };
+  // A new connection per request, as a gateway retry would open after the
+  // instance it was talking to has gone away.
+  const via = () =>
+    new Promise((ok) => {
+      const req = httpRequest(
+        {
+          socketPath,
+          path: "/app/cuesky/",
+          headers: { host: "invalid.example" },
+          agent: false,
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => ok(res.statusCode));
+        },
+      );
+      req.on("error", (e) => ok("ERR " + e.code));
+      req.end();
+    });
+  const leftovers = async () =>
+    (await readdir(work)).filter((name) => name.startsWith(".app.sock."));
+
+  const old = await make();
+  assert.equal(await via(), 200);
+  assert.equal((await leftovers()).length, 1);
+
+  // The new instance takes the path over while the old one still runs.
+  const fresh = await make();
+  assert.equal(await via(), 200);
+  assert.equal((await leftovers()).length, 1);
+
+  // Stopping the old instance must not delete the file the new one owns.
+  await new Promise((ok) => old.close(ok));
+  assert.equal((await stat(socketPath)).isSocket(), true);
+  assert.equal(await via(), 200);
+
+  // The published name stays until the next start replaces it: a socket
+  // (hard link) or a link to the closed instance's name (symbolic link).
+  await new Promise((ok) => fresh.close(ok));
+  const left = await lstat(socketPath).catch(() => null);
+  assert(left && (left.isSocket() || left.isSymbolicLink()));
+  assert.deepEqual(await leftovers(), []);
+  const again = await make();
+  assert.equal(await via(), 200);
+  assert.equal((await leftovers()).length, 1);
+});
+
+test("a socket path removed by an instance of an older version is published again", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "cuesky-fnos-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  await mkdir(join(work, "public"));
+  await writeFile(join(work, "public", "index.html"), "<head></head>CueSky");
+  const socketPath = join(work, "app.sock");
+  const via = () =>
+    new Promise((ok) => {
+      const req = httpRequest(
+        { socketPath, path: "/app/cuesky/", headers: { host: "invalid.example" }, agent: false },
+        (res) => {
+          res.resume();
+          res.on("end", () => ok(res.statusCode));
+        },
+      );
+      req.on("error", (e) => ok("ERR " + e.code));
+      req.end();
+    });
+  // Version 1.0.0 bound the published path itself.
+  const legacy = createServer((req, res) => res.end("legacy"));
+  await once(legacy.listen(socketPath), "listening");
+  const server = await createCueServer({
+    root: join(work, "public"),
+    dataDir: join(work, "data"),
+    weather: false,
+    loadLibrary: async () => null,
+    accountsEnabled: true,
+    fnosSocket: socketPath,
+  });
+  t.after(() => new Promise((ok) => server.close(ok)));
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  assert.equal(await server.gatewayReady, 0o666);
+  assert.equal(await via(), 200);
+  // Closing it removes the path it was bound to, which is now this instance's.
+  await new Promise((ok) => legacy.close(ok));
+  let status = await via();
+  for (let i = 0; status !== 200 && i < 50; i++) {
+    await sleep(100);
+    status = await via();
+  }
+  assert.equal(status, 200);
+});
+
+test("a path that is not a socket is refused and leaves the file alone", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "cuesky-fnos-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  await mkdir(join(work, "public"));
+  await writeFile(join(work, "public", "index.html"), "<head></head>CueSky");
+  const socketPath = join(work, "app.sock");
+  await writeFile(socketPath, "not a socket");
+  const server = await createCueServer({
+    root: join(work, "public"),
+    dataDir: join(work, "data"),
+    weather: false,
+    loadLibrary: async () => null,
+    accountsEnabled: true,
+    fnosSocket: socketPath,
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  await assert.rejects(server.gatewayReady, /不是 Socket/);
+  assert.equal(await readFile(socketPath, "utf8"), "not a socket");
+  await new Promise((ok) => server.close(ok));
 });

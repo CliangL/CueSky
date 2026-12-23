@@ -1,6 +1,6 @@
 services:
   cuesky:
-    image: ghcr.io/cliangl/cuesky-fnos:1.0.0
+    image: ghcr.io/cliangl/cuesky-fnos:1.0.1
     container_name: cuesky
     restart: unless-stopped
     # Run as the fnOS package user so the bind-mounted data directory and

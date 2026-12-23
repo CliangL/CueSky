@@ -1,0 +1,27 @@
+[
+  {
+    "stepTitle": "卸载 CueSky",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "卸载会移除应用本身。管理密码、桌面布局、收藏和已安装的壁纸保存在应用数据目录中，可以保留，也可以一并删除。"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_data",
+        "label": "应用数据",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留数据",
+            "value": "keep"
+          },
+          {
+            "label": "同时删除数据",
+            "value": "delete"
+          }
+        ]
+      }
+    ]
+  }
+]

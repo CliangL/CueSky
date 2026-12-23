@@ -19,7 +19,9 @@ if (import.meta.main) {
   process.stdout.write(reply.text, () => process.exit(0));
 }
 
-export function systemUpdate(accounts, updates, version) {
+// `managed` names the external channel that owns program updates. The panel
+// then only reports the running version and never checks, pauses or installs.
+export function systemUpdate(accounts, updates, version, { managed } = {}) {
   let listener, waiting, result, busy, claimed = false, timeout;
   function expire() {
     if (busy) result = {id:busy.id,state:"disconnected",at:Date.now()};
@@ -69,6 +71,12 @@ export function systemUpdate(accounts, updates, version) {
     try {
       requireThat(owner(), 403, "请先设置访问密码并以管理员身份登录");
       requireThat(["GET","POST"].includes(req.method), 405, "不支持的操作");
+      if (managed) {
+        requireThat(req.method === "GET", 409, "程序更新由外部应用中心管理");
+        return res.end(JSON.stringify({version, managed, enabled:false, auto:false,
+          configurable:false, checkedAt:null, failed:false, latest:null,
+          connected:false, result:null, busy:null}));
+      }
       if (req.method === "POST") {
         requireThat(sameOrigin(req, !!req.socket.encrypted) &&
           req.headers["x-cuesky-action"] === "system-update" &&
