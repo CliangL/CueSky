@@ -279,7 +279,7 @@ export const { createNews, parseFeed, feedURL } = feedService(isIP, readFeed);
 export function newsEdge(core, transport = fetch) {
   const read = async (url) => {
     const response = await transport(url.href, {
-      redirect: "error", credentials: "omit", signal: AbortSignal.timeout(6500),
+      redirect: "manual", credentials: "omit", signal: AbortSignal.timeout(6500),
       headers: { Accept: "application/rss+xml, application/atom+xml, application/xml, application/json, text/plain, */*" },
     });
     const limit = 2 * 1024 ** 2;

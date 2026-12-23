@@ -215,8 +215,9 @@ test("Pages serves real tab shapes and admits only bounded public HTTPS feeds", 
   let requests = 0;
   const edge = newsEdge(feedService, async (href, opt) => {
     requests++;
-    assert.equal(opt.redirect, "error");
+    assert.equal(opt.redirect, "manual");
     assert.equal(opt.credentials, "omit");
+    if (href.includes("moved")) return new Response(null, {status:302, headers:{location:base}});
     if (href.includes("oversize")) return new Response("x", { headers: { "content-length": 3e6 } });
     if (href.includes("weibo.com")) return Response.json({data:{realtime:[{word:"热榜",num:5}]}});
     return new Response(rss);
@@ -235,4 +236,5 @@ test("Pages serves real tab shapes and admits only bounded public HTTPS feeds", 
   assert.equal((await run(new URL("//[::1]/feed", base).href)).status,400);
   assert.equal(requests,3);
   assert.equal((await run(base+"/oversize")).status,502);
+  assert.equal((await run(base+"/moved")).status,502);
 });

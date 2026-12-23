@@ -410,7 +410,7 @@ async function loadDesktop() {
   const stored=savedState();
   if (previewOnly && !stored.previewFeedInitialized) {
     if (!stored.feeds?.length)
-      stored.feeds = [{ title:"中国新闻网", url:"https://www.chinanews.com.cn/rss/scroll-news.xml" }];
+      stored.feeds = [{ title:"中新网财经", url:"https://www.chinanews.com.cn/rss/finance.xml" }];
     stored.previewFeedInitialized = true;
   }
   const state=await restoreMedia(stored.profileId ? stored : withStarter(stored,items));
