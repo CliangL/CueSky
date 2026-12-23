@@ -8,3 +8,4 @@ data/
 *.license
 .DS_Store
 library/
+*.fpk

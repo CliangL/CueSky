@@ -1,5 +1,6 @@
 import { createEnvironment, createEnvironmentTrack } from "./environment.js";
 import { seasonStill } from "./landscape/season-still.js";
+import { appPath } from "./appPath.js";
 
 // Keep moving texture out of the visual focus without blanking the entire
 // desktop. Regions are measured on layout changes, never per particle.
@@ -407,7 +408,7 @@ export function homeBackground(
 async function signedPlayer(id, signal) {
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error("联合编号无效");
   const [response, { seasonPreview }] = await Promise.all([
-    fetch("/runtime/season/" + id + ".json", {
+    fetch(appPath("/runtime/season/" + id + ".json"), {
       signal,
       cache: "no-store",
       headers: { "X-Season-Stills": "1" },

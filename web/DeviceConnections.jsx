@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, Network, Server, Settings2 } from "lucide-react";
 import { deviceURL } from "./deviceLinks";
+import { appPath } from "./appPath.js";
 import "./deviceConnections.css";
 
 const deviceKey = (id) => "cuesky.device-links.v1" + (id ? "." + id : "");
@@ -140,7 +141,7 @@ function OperatorLinks() {
     const abort=new AbortController();
     async function load(){
       setLinks({});
-      const res=await fetch("/api/services",{signal:abort.signal,cache:"no-store",redirect:"error"});
+      const res=await fetch(appPath("/api/services"),{signal:abort.signal,cache:"no-store",redirect:"error"});
       if (res.ok) setLinks(await res.json());
     }
     const refresh=()=>load().catch(()=>{});
@@ -229,7 +230,7 @@ function Metrics() {
     let timer;
     async function update() {
       try {
-        const response = await fetch("/api/metrics", {
+        const response = await fetch(appPath("/api/metrics"), {
           cache: "no-store",
           signal: AbortSignal.any([
             controller.signal,
@@ -321,7 +322,7 @@ function Containers() {
     enter("");
     choose(null);
     try {
-      const response = await fetch("/api/containers", {
+      const response = await fetch(appPath("/api/containers"), {
         cache: "no-store",
         redirect: "error",
         ...(command && {

@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import { Globe2, Network, RefreshCw, Check, Radar } from "lucide-react";
 import { lanPreference, lanOrigin, useLocalRoute } from "./lanTarget";
+import { appPath } from "./appPath.js";
 import "./lanSwitch.css";
 const modes = [
   ["auto", "自动", Radar],
@@ -61,7 +62,7 @@ export function useLan(data) {
     const timer = setTimeout(() => done(false), 4000);
     try {
       worker = new Worker(
-        "/api/lan-test.js",
+        appPath("/api/lan-test.js"),
       );
       worker.onmessage = (e) => done(e.data === true);
       worker.postMessage(origin);

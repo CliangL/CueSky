@@ -9,7 +9,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "b13d6514cd66745fdd8aa7738d4584e1858b476b729e81a6ccb77b9c9bb75eb4";
+  "c3a8b58f9ad0cd1c1ecb5160e6b24d27c5d7617364ff6b3d17119b5e5e6d211d";
 const pins = {
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
@@ -81,6 +81,22 @@ const pins = {
     "9dee57ce71288b00bf77539c5d1623a97279413ad875f4fde544b10aa503930d",
   "web/sample/runtime/map/d32f5d20101560cf2105d35e316275873bc5d634e6de92969839e5108c26049e.png":
     "d32f5d20101560cf2105d35e316275873bc5d634e6de92969839e5108c26049e",
+  "fnos/ICON.PNG":
+    "713045da6f03abd4c651ef77b6bb692966d8c098a9b7c87a220ad6a73f9cec40",
+  "fnos/ICON_256.PNG":
+    "6dd82f2ce9c325152399cf333039200d659eb50e0f89e99b5e5df4980cbdab60",
+  "fnos/app/ui/images/icon_64.png":
+    "713045da6f03abd4c651ef77b6bb692966d8c098a9b7c87a220ad6a73f9cec40",
+  "fnos/app/ui/images/icon_256.png":
+    "6dd82f2ce9c325152399cf333039200d659eb50e0f89e99b5e5df4980cbdab60",
+  "fnos/screenshots/desktop.webp":
+    "dde31cfb72bc6402f88eb4a1542e6185bb029f68612bcd273583509dde0884a3",
+  "fnos/screenshots/jiangnan-spring.webp":
+    "bfef1cb3e4e7c56d6ad5a9fb8eced098855ead26d024140ba1e87925961c2c46",
+  "fnos/screenshots/alpine-night.webp":
+    "a9bd4f5c3549b1e26861b0afe9e08d318a71151652cd7037263b33b69168cb47",
+  "fnos/screenshots/preview.webp":
+    "0ce5d9502ef412646d90ad7f391f7e3e98c17a572f0de47dc3f677b88d0e2927",
 };
 const inline = new Set(
   Object.entries(pins)
@@ -119,6 +135,15 @@ const folders = new Set([
   "dist/runtime/map",
   "wallpapers",
   "library",
+  "fnos",
+  "fnos/app",
+  "fnos/app/docker",
+  "fnos/app/ui",
+  "fnos/app/ui/images",
+  "fnos/cmd",
+  "fnos/config",
+  "fnos/wizard",
+  "fnos/screenshots",
 ]);
 const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
@@ -128,6 +153,9 @@ const permitted = [
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
+  /^fnos\/(?:Dockerfile|README\.md|manifest)$/,
+  /^fnos\/(?:config\/(?:privilege|resource)|app\/ui\/config|app\/docker\/docker-compose\.yaml|wizard\/install)$/,
+  /^fnos\/cmd\/(?:main|install_init|install_callback|upgrade_init|upgrade_callback|uninstall_init|uninstall_callback|config_init|config_callback)$/,
   /^dist\/assets\/(?:alpine-source|assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
 ];
 // Only origins explicitly reviewed for public services, libraries and credits.

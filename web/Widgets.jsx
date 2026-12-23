@@ -1,3 +1,4 @@
+import { appPath } from "./appPath.js";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Flame,
@@ -464,11 +465,11 @@ export function Player({ m, open, size = "m" }) {
             <i />
           </div>
           <img
-            src={t?.cover || "/album.svg"}
+            src={appPath(t?.cover || "/album.svg")}
             alt=""
             onError={(e) => {
               if (!e.currentTarget.src.endsWith("/album.svg"))
-                e.currentTarget.src = "/album.svg";
+                e.currentTarget.src = appPath("/album.svg");
             }}
           />
         </div>

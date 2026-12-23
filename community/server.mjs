@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { isIPv4 } from "node:net";
 import { X509Certificate } from "node:crypto";
-import { open, realpath, readFile, statfs } from "node:fs/promises";
+import { chmod, lstat, open, realpath, readFile, statfs, unlink } from "node:fs/promises";
 import { lanOrigin } from "../web/lanTarget.js";
 import { control } from "./control.mjs";
 import { monitor } from "./metrics.mjs";
@@ -62,10 +62,13 @@ const assets =
 const immutable =
   /^(?:assets\/|runtime\/map\/[a-f0-9]{64}[.-]|api\/files\/[a-f0-9]{64}\.)/;
 
-function security(res) {
+function security(res, gateway = false) {
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https: http:; frame-ancestors 'none'; form-action 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https: http:; frame-ancestors " +
+      // The fnOS desktop embeds the gateway page in a same-origin iframe.
+      (gateway ? "'self'" : "'none'") +
+      "; form-action 'none'",
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "same-origin");
@@ -214,11 +217,29 @@ export function network(env) {
   };
 }
 
+// fnOS unified gateway (opt-in, off unless CUESKY_FNOS_SOCKET is set): fnOS
+// validates the NAS session, then forwards the request as-is, prefix included,
+// to this Unix socket with X-Trim-* identity headers. Nothing here changes
+// the standalone/Docker behavior when the variables are absent.
+export function fnosGateway(env) {
+  const socket = env.CUESKY_FNOS_SOCKET;
+  if (!socket) return null;
+  const prefix = env.CUESKY_FNOS_PREFIX || "/app/cuesky";
+  if (!socket.startsWith("/") || socket.length > 100)
+    throw Error("CUESKY_FNOS_SOCKET 需要绝对路径的 Unix Socket");
+  if (!/^\/[A-Za-z0-9][A-Za-z0-9/_-]*$/.test(prefix) || prefix.endsWith("/"))
+    throw Error("CUESKY_FNOS_PREFIX 需要形如 /app/cuesky 的路径前缀");
+  return { socket, prefix };
+}
+
 const localHost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::([1-9]\d{0,4}))?$/i;
 const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 function validEndpoint(req, lan, localGateway) {
   // Node's headers.host keeps just the first value when Host is repeated.
   if (req.headersDistinct.host?.length !== 1) return false;
+  // Gateway requests arrive over the Unix socket after fnOS validated the
+  // NAS session; the Host is the NAS address, not a loopback name.
+  if (req.cueskyGateway) return !!req.headers.host;
   const host = req.headers.host;
   const socket = req.socket;
   if (socket.encrypted) return host === lan?.url.host;
@@ -288,9 +309,14 @@ export async function createCueServer({
   localGateway,
   lan,
   localPort,
+  fnosSocket,
+  fnosPrefix = "/app/cuesky",
 } = {}) {
+  if (fnosSocket && !accountsEnabled)
+    throw Error("飞牛统一网关模式必须启用账号");
   if (previewOnly) {
-    if (accountsEnabled || lan) throw Error("预览服务不能挂接账号或局域网管理");
+    if (accountsEnabled || lan || fnosSocket)
+      throw Error("预览服务不能挂接账号或局域网管理");
     dataDir = configDir = feed = publicKey = undefined;
     managerToken = "";
     updateHours = 0;
@@ -351,6 +377,10 @@ export async function createCueServer({
     ? await createAccounts({
         dataDir,
         trustedDevice(req) {
+          // Only the gateway socket may carry fnOS identity headers; the
+          // same headers on a TCP request are client-supplied and ignored.
+          if (req.cueskyGateway)
+            return req.headers["x-trim-isadmin"] === "true";
           const socket = req.socket;
           if (!socket.encrypted)
             return !!localGateway && socket.remoteAddress === localGateway;
@@ -360,7 +390,9 @@ export async function createCueServer({
             socket.getPeerX509Certificate()?.raw.equals(owner.raw) === true
           );
         },
-        secure: (req) => Boolean(req.socket.encrypted),
+        secure: (req) =>
+          Boolean(req.socket.encrypted) ||
+          Boolean(req.cueskyGateway && req.cueskySecure),
       })
     : null;
   const { manage, start, stop, notices } = createManager({
@@ -386,7 +418,8 @@ export async function createCueServer({
   );
   const updater = systemUpdate(accounts, updates, version);
   const handler = async (req, res) => {
-    security(res);
+    security(res, req.cueskyGateway);
+    const base = req.cueskyGateway ? fnosPrefix : "";
     const raw = req.url.split("?", 1)[0];
     const view = current;
     const { library, catalog } = view;
@@ -420,9 +453,9 @@ export async function createCueServer({
             (login && (admin || !accounts.initialized())) ||
             (management && !accounts.initialized() && !admin)
           )
-            return res.writeHead(303, { Location: "/" }).end();
+            return res.writeHead(303, { Location: base + "/" }).end();
           if (page && !management && !login && !admin && !accounts.isPublic())
-            return res.writeHead(303, { Location: "/login" }).end();
+            return res.writeHead(303, { Location: base + "/login" }).end();
         }
         if (raw === "/api/system-update") return await updater.handle(req, res);
         if (raw === "/api/containers") return await control(req,res,controlSocket,accounts);
@@ -458,7 +491,7 @@ export async function createCueServer({
                   "utf8",
                 ),
               ).version,
-              scope: lan ? "lan" : "local",
+              scope: req.cueskyGateway ? "fnos" : lan ? "lan" : "local",
               lanUrl: lan?.url.origin ?? null,
               port: localPort || req.socket.localPort,
               weather: Boolean(worker?.enabled),
@@ -487,7 +520,7 @@ export async function createCueServer({
           )
             return res
               .writeHead(303, {
-                Location: "/login",
+                Location: base + "/login",
               })
               .end();
           req.resume();
@@ -589,6 +622,23 @@ export async function createCueServer({
             "Content-Length": catalog.length,
           })
           .end(req.method === "HEAD" ? undefined : catalog);
+      if (req.cueskyGateway && path === "index.html") {
+        const html = await readFile(join(dist, "index.html"), "utf8");
+        const body = Buffer.from(
+          html
+            .replaceAll('href="/', 'href="' + fnosPrefix + "/")
+            .replaceAll('src="/', 'src="' + fnosPrefix + "/")
+            .replaceAll('content="/', 'content="' + fnosPrefix + "/")
+            .replace(
+              /(<head[^>]*>)/i,
+              '$1<meta name="cuesky-prefix" content="' + fnosPrefix + '" />',
+            ),
+        );
+        res.setHeader("Content-Type", types[".html"]);
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Content-Length", body.length);
+        return res.end(req.method === "HEAD" ? undefined : body);
+      }
       await sendFile(req, res, path, dist, gallery && library?.files.get(raw));
     } catch (e) {
       if (res.destroyed) return;
@@ -605,6 +655,55 @@ export async function createCueServer({
   const sampleMetrics = accounts && metricsEnabled && monitor(dataDir);
   const members = profiles && memberApi(profiles, accounts, inboxEnabled);
   const server = createServer(handler);
+  let gatewayServer;
+  if (fnosSocket) {
+    gatewayServer = createServer((req, res) => {
+      req.cueskyGateway = true;
+      req.cueskyPrefix = fnosPrefix;
+      // fnOS may be reached over HTTP or HTTPS; the socket itself cannot
+      // tell. Trust the gateway's forwarded proto when present, otherwise
+      // the browser Origin on state-changing requests.
+      const proto = req.headers["x-forwarded-proto"]?.split(",")[0]?.trim();
+      req.cueskySecure =
+        proto === "https" ||
+        (proto === undefined &&
+          req.headers.origin === "https://" + req.headers.host);
+      // Forwarded headers from the client must not reach account logic;
+      // only the gateway's own X-Trim-* identity is meaningful here.
+      for (const name of Object.keys(req.headers))
+        if (
+          name === "forwarded" ||
+          name === "x-real-ip" ||
+          name.startsWith("x-forwarded-")
+        )
+          delete req.headers[name];
+      const [path, query] = req.url.split("?", 2);
+      if (path !== fnosPrefix && !path.startsWith(fnosPrefix + "/")) {
+        security(res, true);
+        return res.writeHead(404).end();
+      }
+      req.url =
+        (path.slice(fnosPrefix.length) || "/") +
+        (query === undefined ? "" : "?" + query);
+      handler(req, res);
+    });
+    server.gatewayServer = gatewayServer;
+    server.once("listening", async () => {
+      const stale = await lstat(fnosSocket).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      if (stale) {
+        if (!stale.isSocket())
+          throw Error("CUESKY_FNOS_SOCKET 路径已存在且不是 Socket");
+        await unlink(fnosSocket);
+      }
+      gatewayServer.listen(fnosSocket, async () => {
+        // The fnOS gateway connects as a different user than the container.
+        await chmod(fnosSocket, 0o666).catch(() => {});
+        console.log("CueSky fnOS gateway listening on", fnosSocket);
+      });
+    });
+  }
   if (lan) {
     // A paired launcher may initialize the service. Normal LAN browsers
     // still use the same HTTPS listener and need no client certificate.
@@ -626,6 +725,10 @@ export async function createCueServer({
   if (accounts && process.env.CUESKY_CONTAINER === "1" && import.meta.main)
     server.once("listening", () => updater.listen());
   server.once("close", () => {
+    if (gatewayServer) {
+      gatewayServer.close();
+      unlink(fnosSocket).catch(() => {});
+    }
     stop();
     updater.close();
     updates.stop();
@@ -661,6 +764,7 @@ if (import.meta.main) {
   )
     throw Error("请通过 CUESKY_LAN_IP 配置局域网 HTTPS，HTTP 仅允许本机访问");
   const previewOnly = process.env.CUESKY_MODE === "preview";
+  const gateway = fnosGateway(process.env);
   const server = await createCueServer({
     accountsEnabled: !previewOnly,
     ...updateDefaults(process.env),
@@ -672,6 +776,8 @@ if (import.meta.main) {
           )
         : undefined,
     lan,
+    fnosSocket: gateway?.socket,
+    fnosPrefix: gateway?.prefix,
     localPort: portNumber(process.env.CUESKY_PORT || port),
     dataDir: process.env.CUESKY_DATA || join(homedir(), ".cuesky"),
     weather: process.env.CUESKY_WEATHER !== "off",

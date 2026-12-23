@@ -1,3 +1,4 @@
+import { appPath } from "./appPath.js";
 import { Server, Users } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings } from "./Account";
@@ -102,7 +103,7 @@ function useUpdates() {
     async function read() {
       if (document.hidden) return;
       try {
-        const res = await fetch("/api/updates", { cache:"no-store", redirect:"error", signal:c.signal });
+        const res = await fetch(appPath("/api/updates"), { cache:"no-store", redirect:"error", signal:c.signal });
         if (!res.ok) return;
         const data = await res.json();
         if (!c.signal.aborted && data && Object.hasOwn(data, "wallpapers")) set(data);
@@ -288,7 +289,7 @@ export default function SettingsWindow({
           <div className="settingsList">
             {!needle && (
               <div className="settingsIdentity">
-                <img src="/mark.svg?v=cuesky" alt="" />
+                <img src={appPath("/mark.svg?v=cuesky")} alt="" />
                 <div>
                   <b>CueSky</b>
                   <small>{homeVersion}</small>
@@ -527,7 +528,7 @@ export function GeneralSettings({
         </button>
         <a
           className="prefRow"
-          href="/credits.txt"
+          href={appPath("/credits.txt")}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -547,7 +548,7 @@ const updateResults = {
   success: "版本切换完成，服务运行正常。",
 };
 async function updateRequest(body, signal) {
-  const res = await fetch("/api/system-update", {
+  const res = await fetch(appPath("/api/system-update"), {
     cache:"no-store", redirect:"error", signal,
     ...(body && {method:"POST", headers:{
       "Content-Type":"application/json","X-CueSky-Action":"system-update",
@@ -622,7 +623,7 @@ export function SystemUpdate() {
   return <div className="systemUpdate">
     <div className="settingsGroup">
       <div className="prefRow">
-        <img src="/mark.svg" width="46" height="46" alt=""/>
+        <img src={appPath("/mark.svg")} width="46" height="46" alt=""/>
         <div className="updateVersion"><strong>CueSky {homeVersion}</strong>
           <small role="status">{state}</small></div>
         {manage && data.enabled && <button type="button" className="pill" disabled={busy}

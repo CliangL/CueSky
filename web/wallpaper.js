@@ -1,4 +1,5 @@
 import { checkPacket } from "../sky/manifest.js";
+import { appPath } from "./appPath.js";
 
 // Resolve compatibility before the renderer or map downloader can see a
 // packet. Existing descriptors without a manifest use the legacy path.
@@ -28,7 +29,7 @@ export function wallpaper(config, mobile, width = 1600) {
   if(!path){
     const map=config.alpine;
     const {sky,issue}=select(map,map?.hash);
-    const src = "/lake.png" + (sky?.hash ? "?v=" + sky.hash : "");
+    const src = appPath("/lake.png") + (sky?.hash ? "?v=" + sky.hash : "");
     const staticMaster = /^[a-f0-9]{64}$/.test(sky?.hash) &&
       Number.isSafeInteger(map.staticMaster) && map.staticMaster > 0
         ? { hash: sky.hash, bytes: map.staticMaster }
@@ -45,8 +46,8 @@ export function wallpaper(config, mobile, width = 1600) {
   const selected=select(installed,local?.[1].slice(0,64));
   const sky = selected.sky;
   return {
-    src: local ? "/runtime/thumb/" + local[1] + "/" + width + ".webp" : path,
-    original: path,
+    src: appPath(local ? "/runtime/thumb/" + local[1] + "/" + width + ".webp" : path),
+    original: appPath(path),
     sky,
     sceneIssue: selected.issue,
     aspect:

@@ -1,4 +1,5 @@
 import { publicConfig } from "../preview/full/catalog.js";
+import { appPath, appRoute } from "./appPath.js";
 import { refreshCatalogue } from "../preview/full/runtime.js";
 import { DevicePage, useDeviceConnections } from "./DeviceConnections";
 import { CloudSun, Images } from "lucide-react";
@@ -1283,14 +1284,14 @@ function App() {
     <button onClick={()=>load()}>读取壁纸目录失败，点击重试</button>
   );
 }
-const accountPage = /^\/login\/?$/.test(location.pathname) ||
-  (/^\/admin\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("manage")==="1");
+const accountPage = /^\/login\/?$/.test(appRoute()) ||
+  (/^\/admin\/?$/.test(appRoute()) && new URLSearchParams(location.search).get("manage")==="1");
 // Session expiry and other tabs must not restore a stale private desktop.
 async function verifySession(force=false) {
   const state = await readAccount();
   if (!state) return;
   if (!state.authenticated && !state.publicHome && !accountPage)
-    location.replace("/login");
+    location.replace(appPath("/login"));
   else if (force || accountPage) location.reload();
 }
 window.addEventListener("pageshow", (event) => {

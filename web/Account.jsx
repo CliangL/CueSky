@@ -20,11 +20,12 @@ import {
 } from "lucide-react";
 import "./account.css";
 import { readAccount, sessionChanges } from "./lib";
+import { appPath, appRoute } from "./appPath.js";
 
 async function request(path, data) {
   let response, result;
   try {
-    response = await fetch("/api/" + path, {
+    response = await fetch(appPath("/api/" + path), {
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",
@@ -43,7 +44,7 @@ async function request(path, data) {
   }
   if (!response.ok) {
     if (response.status === 401 && path === "system")
-      location.replace("/login?next=/admin");
+      location.replace(appPath("/login?next=/admin"));
     throw new Error(
       typeof result?.error === "string" ? result.error : "操作未完成，请重试。",
     );
@@ -186,7 +187,7 @@ function PasswordForm({
   );
 }
 
-const managePath = "/admin?manage=1";
+const managePath = appPath("/admin?manage=1");
 const skipKey = "cuesky.password.skipped";
 function skipped() {
   try {
@@ -237,7 +238,7 @@ export function FirstVisit({ account }) {
     >
       <div className="ca-entry">
         <h2 id="ca-welcome-title">
-          <img src="/mark.svg" alt="" width="38" height="38" />
+          <img src={appPath("/mark.svg")} alt="" width="38" height="38" />
           设置访问密码
         </h2>
         <PasswordForm
@@ -271,7 +272,7 @@ function AccessControls({
   }
   function logout() {
     submit("logout", {}, (data) =>
-      location.replace(data.publicHome ? "/" : "/login"),
+      location.replace(appPath(data.publicHome ? "/" : "/login")),
     );
   }
   function actions() {
@@ -460,7 +461,7 @@ function SystemInfo({ secure }) {
         <h2>
           <Images />
           壁纸{" "}
-          <a className="ca-link" href="/?panel=wallpapers">
+          <a className="ca-link" href={appPath("/?panel=wallpapers")}>
             管理壁纸 <ArrowRight size={16} />
           </a>
         </h2>
@@ -499,15 +500,21 @@ function SystemInfo({ secure }) {
             <dd>{system.version}</dd>
           </div>
           <div>
-            <dt>本机端口</dt>
-            <dd>{system.port} · HTTP</dd>
+            <dt>访问方式</dt>
+            <dd>
+              {system.scope === "fnos"
+                ? "飞牛统一网关"
+                : system.port + " · HTTP"}
+            </dd>
           </div>
           <div>
             <dt>局域网地址</dt>
             <dd>
-              {system.scope === "lan" && system.lanUrl
-                ? system.lanUrl
-                : "未开启 · 仅本机"}
+              {system.scope === "fnos"
+                ? "通过飞牛桌面打开"
+                : system.scope === "lan" && system.lanUrl
+                  ? system.lanUrl
+                  : "未开启 · 仅本机"}
             </dd>
           </div>
           <div>
@@ -537,7 +544,7 @@ function Admin({ account, update }) {
     <div className="ca-admin">
       <div className="ca-title">
         <h1>管理后台</h1>
-        <a href="/">
+        <a href={appPath("/")}>
           <House size={17} />
           返回主页
         </a>
@@ -629,13 +636,13 @@ function Landscape() {
 function Entry({ account }) {
   const operation = useAction();
   const admin =
-    /^\/admin\/?$/.test(location.pathname) ||
+    /^\/admin\/?$/.test(appRoute()) ||
     new URLSearchParams(location.search).get("next") === "/admin";
   if (!account.initialized || account.authenticated) {
     return (
       <div className="ca-entry">
         <h1>CueSky</h1>
-        <a className="ca-guest" href="/">
+        <a className="ca-guest" href={appPath("/")}>
           返回主页
         </a>
       </div>
@@ -648,11 +655,11 @@ function Entry({ account }) {
         action="login"
         operation={operation}
         onSuccess={(data) =>
-          location.replace(admin && data.admin ? managePath : "/")
+          location.replace(admin && data.admin ? managePath : appPath("/"))
         }
       />
       {account.publicHome && (
-        <a className="ca-guest" href="/">
+        <a className="ca-guest" href={appPath("/")}>
           直接访问主页
         </a>
       )}
@@ -687,7 +694,7 @@ export default function Account() {
       <Landscape />
       <div className="ca-frame">
         <div className="ca-brand">
-          <img src="/mark.svg" alt="" width={44} height={44} />
+          <img src={appPath("/mark.svg")} alt="" width={44} height={44} />
           CueSky
         </div>
         {account ? (

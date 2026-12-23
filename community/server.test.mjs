@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCueServer, network } from "./server.mjs";
+import { createCueServer, fnosGateway, network } from "./server.mjs";
 import { randomBytes, X509Certificate } from "node:crypto";
 import { get as httpGet, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -657,4 +657,130 @@ test("operator shortcuts are opt-in and never part of public settings",async t=>
   assert.equal(response.headers.get("cache-control"),"no-store");
   assert.deepEqual(await response.json(),links);
   assert.equal((await get("api/services")).status,403);
+});
+
+test("fnOS gateway mode is opt-in and validates its environment", () => {
+  assert.equal(fnosGateway({}), null);
+  assert.deepEqual(fnosGateway({ CUESKY_FNOS_SOCKET: "/fnos/app.sock" }), {
+    socket: "/fnos/app.sock",
+    prefix: "/app/cuesky",
+  });
+  assert.throws(() => fnosGateway({ CUESKY_FNOS_SOCKET: "app.sock" }));
+  assert.throws(() =>
+    fnosGateway({ CUESKY_FNOS_SOCKET: "/fnos/app.sock", CUESKY_FNOS_PREFIX: "/app/" }),
+  );
+});
+
+test("fnOS unified gateway serves under the prefix and only trusts fnOS admins", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "cuesky-fnos-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const root = join(work, "public");
+  await mkdir(root);
+  await writeFile(
+    join(root, "index.html"),
+    '<head><link rel="icon" href="/mark.svg" /></head>CueSky',
+  );
+  await writeFile(join(root, "mark.svg"), "<svg/>");
+  const socketPath = join(work, "app.sock");
+  const server = await createCueServer({
+    root,
+    dataDir: join(work, "data"),
+    weather: false,
+    loadLibrary: async () => null,
+    accountsEnabled: true,
+    fnosSocket: socketPath,
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => new Promise((ok) => server.close(ok)));
+  await once(server.gatewayServer, "listening");
+  assert.equal((await stat(socketPath)).mode & 0o777, 0o666);
+
+  const via = (path, { method = "GET", headers = {}, body } = {}) =>
+    new Promise((ok, fail) => {
+      const req = httpRequest(
+        { socketPath, path, method, headers: { host: "invalid.example", ...headers } },
+        (res) => {
+          const chunks = [];
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () =>
+            ok({
+              status: res.statusCode,
+              headers: res.headers,
+              body: Buffer.concat(chunks).toString(),
+            }),
+          );
+        },
+      );
+      req.on("error", fail);
+      req.end(body);
+    });
+  const user = { "x-trim-userid": "1001", "x-trim-isadmin": "false" };
+  const admin = { "x-trim-userid": "1000", "x-trim-isadmin": "true" };
+
+  const home = await via("/app/cuesky/", { headers: user });
+  assert.equal(home.status, 200);
+  assert.match(home.headers["content-security-policy"], /frame-ancestors 'self'/);
+  assert.match(home.body, /<meta name="cuesky-prefix" content="\/app\/cuesky" \/>/);
+  assert.match(home.body, /href="\/app\/cuesky\/mark\.svg"/);
+  assert.equal((await via("/app/cuesky/mark.svg", { headers: user })).status, 200);
+  assert.equal((await via("/other", { headers: user })).status, 404);
+  assert.equal((await via("/app/cuesky2/", { headers: user })).status, 404);
+
+  const guest = JSON.parse(
+    (await via("/app/cuesky/api/account", { headers: user })).body,
+  );
+  assert.equal(guest.canSetup, false);
+  assert.equal(guest.admin, false);
+
+  const password = randomBytes(20).toString("hex");
+  const setup = (headers, origin) =>
+    via("/app/cuesky/api/account/setup", {
+      method: "POST",
+      headers: {
+        ...headers,
+        origin,
+        "Content-Type": "application/json",
+        "X-CueSky-Action": "account",
+      },
+      body: JSON.stringify({ password }),
+    });
+  assert.equal((await setup(user, "http://invalid.example")).status, 403);
+  const created = await setup(admin, "https://invalid.example");
+  assert.equal(created.status, 200);
+  const cookie = created.headers["set-cookie"][0];
+  assert.match(cookie, /^CueSky_gateway=/);
+  assert.match(cookie, /; Path=\/app\/cuesky;/);
+  assert.match(cookie, /; Secure/);
+
+  const system = await via("/app/cuesky/api/system", {
+    headers: { ...admin, cookie: cookie.split(";")[0] },
+  });
+  assert.equal(system.status, 200);
+  assert.equal(JSON.parse(system.body).scope, "fnos");
+
+  const redirect = await via("/app/cuesky/", { headers: user });
+  assert.equal(redirect.status, 303);
+  assert.equal(redirect.headers.location, "/app/cuesky/login");
+
+  // Identity headers on a plain TCP request are client-supplied: a
+  // non-loopback Host is rejected outright, gateway headers or not.
+  const spoof = await new Promise((ok, fail) =>
+    httpGet(
+      "http://127.0.0.1:" + server.address().port + "/api/account",
+      { headers: { host: "invalid.example", ...admin } },
+      (res) => {
+        res.resume();
+        res.on("end", () => ok(res.statusCode));
+      },
+    ).on("error", fail),
+  );
+  assert.equal(spoof, 421);
+  const tcp = await fetch(
+    "http://127.0.0.1:" + server.address().port + "/",
+    { redirect: "manual" },
+  );
+  assert.match(
+    tcp.headers.get("content-security-policy"),
+    /frame-ancestors 'none'/,
+  );
 });

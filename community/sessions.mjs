@@ -117,6 +117,9 @@ export async function createSessions({
 
   // Use the actual transport. The server validates Host before dispatch.
   function scope(req) {
+    // Behind the fnOS gateway the browser scheme/port are not reliably
+    // visible on the socket, so the cookie name must not depend on them.
+    if (req.cueskyGateway) return "CueSky_gateway=";
     const tls = typeof secure === "function" ? secure(req) : secure;
     const match = /:(\d{1,5})$/.exec(req.headers.host ?? "");
     const port = match?.[1] || (tls ? "443" : "80");
@@ -144,13 +147,21 @@ export async function createSessions({
       : remember
         ? "; Max-Age=" + rememberMs / 1000
         : "";
+    const tls = typeof secure === "function" ? secure(req) : secure;
     res.setHeader(
       "Set-Cookie",
       prefix +
         token +
-        "; Path=/; HttpOnly; SameSite=Strict" +
+        "; Path=" +
+        (req.cueskyGateway ? req.cueskyPrefix : "/") +
+        "; HttpOnly; SameSite=Strict" +
         age +
-        (prefix.startsWith("__Host-") ? "; Secure" : ""),
+        // __Host- cookies require Path=/; gateway cookies are path-scoped
+        // to the app prefix instead and get Secure whenever the browser
+        // reached fnOS over HTTPS.
+        (prefix.startsWith("__Host-") || (req.cueskyGateway && tls)
+          ? "; Secure"
+          : ""),
     );
   }
 

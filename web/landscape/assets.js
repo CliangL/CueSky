@@ -1,6 +1,7 @@
 import { bitmapSupport, mapPixels } from "./mapPixels.js";
 import { mapDescriptors, mapParts } from "../../sky/maps.js";
 import { checkPacket } from "../../sky/manifest.js";
+import { appPath } from "../appPath.js";
 
 // Scene maps are numeric textures. Their only persistent cache is the
 // authenticated endpoint's private, immutable HTTP response.
@@ -73,7 +74,7 @@ async function readPart(path, part, bytes, signal, cursor, progress) {
   const base = still
     ? path.replace("/api/season-still/", "/runtime/still/")
     : path.replace("/api/scene-map/", "/runtime/map/");
-  const res = await fetch(base + suffix, {
+  const res = await fetch(appPath(base + suffix), {
     method: "GET",
     mode: "same-origin",
     credentials: "same-origin",

@@ -87,7 +87,7 @@ import {
   jsonBody,
   validName,
   validPassword,
-  originFor,
+  sameOrigin,
   requireThat,
   RequestError,
 } from "./accounts.mjs";
@@ -186,11 +186,10 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     }
     if (req.method === "GET" && !path) return status(req);
     requireThat(req.method === "POST", 405, "不支持的请求方式");
-    const secure = !!req.socket.encrypted;
-    const url = originFor(req, secure);
+    const secure =
+      !!req.socket.encrypted || Boolean(req.cueskyGateway && req.cueskySecure);
     requireThat(
-      url &&
-        req.headers.origin === url.origin &&
+      sameOrigin(req, secure) &&
         req.headers["x-cuesky-action"] === "account" &&
         (!req.headers["sec-fetch-site"] ||
           req.headers["sec-fetch-site"] === "same-origin"),
@@ -249,7 +248,9 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
       revoke(req);
       res.setHeader(
         "Set-Cookie",
-        "cue_member=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict" +
+        "cue_member=; Path=" +
+          (req.cueskyGateway ? req.cueskyPrefix : "/") +
+          "; Max-Age=0; HttpOnly; SameSite=Strict" +
           (secure ? "; Secure" : ""),
       );
       return status(req);
@@ -332,7 +333,9 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
         "Set-Cookie",
         "cue_member=" +
           ticket +
-          "; Path=/; HttpOnly; SameSite=Strict" +
+          "; Path=" +
+          (req.cueskyGateway ? req.cueskyPrefix : "/") +
+          "; HttpOnly; SameSite=Strict" +
           (secure ? "; Secure" : "") +
           (body.remember === true ? "; Max-Age=" + ttl : ""),
       );

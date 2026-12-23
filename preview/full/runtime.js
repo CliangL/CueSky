@@ -2,7 +2,7 @@ export let previewOnly = false;
 let catalog = {wallpapers: []};
 let loading;
 async function loadCatalog(){
-  loading ??= fetch("/catalog.json",{cache:"no-store"}).then(r=>{
+  loading ??= fetch(appPath("/catalog.json"),{cache:"no-store"}).then(r=>{
     if(!r.ok)throw Error("无法读取壁纸目录");
     return r.json();
   }).catch(e=>{loading=undefined;throw e});
@@ -11,6 +11,7 @@ async function loadCatalog(){
 import { publicConfig } from "./catalog.js";
 import { localCities } from "../../cities.js";
 import { initialWidgets } from "../../web/layout.js";
+import { appPath } from "../../web/appPath.js";
 
 let stateKey = "cuesky.desktop.v1";
 const oldKey = "cuesky.preview.bookmarks.v1";
@@ -66,7 +67,7 @@ const defaults = {
 // Only replace the untouched legacy samples, never a visitor's own arrangement.
 let starter;
 function loadStarter() {
-  return starter ??= fetch("/api/desktop-starter", { cache: "no-store" })
+  return starter ??= fetch(appPath("/api/desktop-starter"), { cache: "no-store" })
     .then((r) => r.status === 200 ? r.json() : null)
     .catch(() => null)
     .then((items) => {
@@ -249,7 +250,7 @@ async function addImage(body, album = false) {
 }
 
 async function weather(params, signal) {
-  const response = await fetch("/api/weather?" + params.toString(), { signal });
+  const response = await fetch(appPath("/api/weather?") + params.toString(), { signal });
   if (!response.ok)
     throw Object.assign(Error("城市天气暂未获取"), {
       status: response.status,
@@ -318,7 +319,7 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
         return { id, src, url: src, title: body.name?.replace(/\.[^.]+$/, "") };
       }
     case "ip": {
-      const result = await fetch("/api/ip", { cache: "no-store", redirect: "error", signal });
+      const result = await fetch(appPath("/api/ip"), { cache: "no-store", redirect: "error", signal });
       if (!result.ok) throw Error("无法读取连接地址");
       const {ip} = await result.json();
       if (typeof ip !== "string" || !ip) throw Error("无地址");
@@ -329,7 +330,7 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
       if (!source || source.length > 2048)
         throw Error("请填写有效的公开 HTTPS 订阅地址");
       // Keep subscription URLs out of the request path and access logs.
-      const response = await fetch("/api/news", {
+      const response = await fetch(appPath("/api/news"), {
         headers: { "X-CueSky-Feed": encodeURIComponent(source) },
         cache: "no-store",
         redirect: "error",
@@ -353,7 +354,7 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
 import { portable, publicLink as portableLink, exportDesktop, restoreDesktop, validateProfile, mergeProfile } from "../../web/desktopBackup.js";
 
 let accountId = "";
-const desktopPath = "/api/profile/desktop";
+const desktopPath = appPath("/api/profile/desktop");
 async function remoteDesktop(sync, body) {
   const headers = {"X-CueSky-Action":"account","Content-Type":"application/json"};
   if (sync) headers["X-CueSky-Version"]=accountId+"."+sync.revision;
@@ -398,7 +399,7 @@ function storeProfile(data,sync) {
 
 async function loadDesktop() {
   const [,items,host] = await Promise.all([loadCatalog(),loadStarter(),
-    fetch("/api/runtime",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
+    fetch(appPath("/api/runtime"),{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
   previewOnly = host?.previewOnly === true;
   if (previewOnly) stateKey = "cuesky.demo.v1";
   const remote = previewOnly ? null : await remoteDesktop().catch(()=>null);

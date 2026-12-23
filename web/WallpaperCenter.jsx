@@ -10,6 +10,7 @@ import {
 import { UpdateContext } from "./SettingsWindow";
 import WallpaperGallery from "./WallpaperGallery";
 import { readAccount } from "./lib";
+import { appPath } from "./appPath.js";
 import "./wallpaperCenter.css";
 
 function bytes(size) {
@@ -49,7 +50,7 @@ async function request(action, payload, token, signal) {
     "X-CueSky-Action": "gallery",
   };
   if (token) headers.Authorization = "Bearer " + token;
-  const response = await fetch("/api/gallery/" + action, {
+  const response = await fetch(appPath("/api/gallery/" + action), {
     method: "POST",
     signal,
     headers,
@@ -172,7 +173,7 @@ export default function WallpaperCenter({
     const controller = new AbortController();
     const { signal } = controller;
     async function open() {
-      const res = await fetch("/api/gallery", {
+      const res = await fetch(appPath("/api/gallery"), {
         signal,
         cache: "no-store",
         redirect: "error",
@@ -198,7 +199,7 @@ export default function WallpaperCenter({
     if (mode !== "local" || !wallpapers?.marker || pending) return;
     const controller = new AbortController();
     const { signal } = controller;
-    fetch("/api/gallery", { signal, cache: "no-store", redirect: "error" })
+    fetch(appPath("/api/gallery"), { signal, cache: "no-store", redirect: "error" })
       .then(res => res.ok && res.json())
       .then(data => {
         if (signal.aborted || data?.mode !== "local") return;
@@ -282,7 +283,7 @@ export default function WallpaperCenter({
       id: optionalId,
       title: "江南田园 · 徽村河湾",
       available: true,
-      thumbnail: "/jiangnan.webp",
+      thumbnail: appPath("/jiangnan.webp"),
       discover: async () => {
         if (mode === "readonly") {
           const account = await readAccount();
@@ -294,7 +295,7 @@ export default function WallpaperCenter({
       },
     });
   if (library?.official && choices.get(optionalId)?.available)
-    choices.get(optionalId).thumbnail = "/jiangnan.webp";
+    choices.get(optionalId).thumbnail = appPath("/jiangnan.webp");
   const actions = (
     <>
       <Tool name="上传图片" disabled={busy} onClick={upload}>
@@ -418,7 +419,7 @@ export default function WallpaperCenter({
       )}
       {expired && (
         <small role="alert">
-          下载或管理壁纸请先<a href="/admin?manage=1">登录管理后台</a>
+          下载或管理壁纸请先<a href={appPath("/admin?manage=1")}>登录管理后台</a>
         </small>
       )}
       {error && (

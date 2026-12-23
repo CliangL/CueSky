@@ -1,3 +1,4 @@
+import { appPath } from "./appPath.js";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -174,10 +175,10 @@ export default function WallpaperGallery({
                   />
                 ) : (
                   <img
-                    src={
+                    src={appPath(
                       item.thumbnail ||
-                      wallpaper({ wall, alpine: value.alpine }, false, 960).src
-                    }
+                        wallpaper({ wall, alpine: value.alpine }, false, 960).src,
+                    )}
                     alt=""
                     loading="lazy"
                     style={{ objectPosition: landscapePosition(wallSky) }}
