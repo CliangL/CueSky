@@ -18,6 +18,7 @@ import {
   House,
   Settings,
   ChevronDown,
+  Minus,
   Pencil,
   Search,
   Plus,
@@ -42,7 +43,7 @@ import Panels from "./Panels";
 import { CityPopover } from "./CityPicker";
 import { Categories, SizePicker } from "./GridTools";
 import { idleSeconds, useDesktopIdle } from "./desktopIdle";
-import { matchesItem } from "./categories";
+import { categoryLabel, matchesItem } from "./categories";
 import "./style.css";
 import "./desktop.css";
 import { ItemIcon, shortcutHref, ShortcutTarget } from "./ItemIcon";
@@ -517,7 +518,7 @@ function Desktop({ initial, locked }) {
     d.locks,
     { mobile, centered: !mobile, style: !mobile ? d.groupStyles?.[tab] : undefined },
   );
-  const shown = moving
+  const shown = moving?.next
     ? rearrange(grid, moving.id, moving.next, d.locks)
     : grid;
   const addCell = edit ? nextIconCell(grid) : null;
@@ -621,37 +622,76 @@ function Desktop({ initial, locked }) {
   }
   useEffect(() => {
     // A second finger, scroll, or view change cancels a pending long press.
-    const interrupt = (e) => { if (!e.isPrimary) releaseHold(); };
+    const abortDrag = () => {
+      releaseHold();
+      if (drag.current) { drag.current = null; move(null); }
+    };
+    const interrupt = (e) => { if (!e.isPrimary) abortDrag(); };
+    window.addEventListener("blur", abortDrag);
     window.addEventListener("pointerdown", interrupt, true);
     window.addEventListener("scroll", releaseHold, true);
     return () => {
       releaseHold();
+      window.removeEventListener("blur", abortDrag);
       window.removeEventListener("pointerdown", interrupt, true);
       window.removeEventListener("scroll", releaseHold, true);
     };
   }, [tab, page, edit, width, modal]);
-  function down(e, id) {
+  function removeBlock(id) {
+    const entry = entries.find(i => i.id === id);
+    const widget = widgets.find(w => w.id === id);
+    if (!edit || d.locks?.[id] || (!widget && !entry)) return;
+    if (!confirm(entry?.items
+      ? "解散「" + entry.name + "」？其中的网址会保留。"
+      : "删除「" + (entry?.name || widget?.kind) + "」？")) return;
+    const without = rows => {
+      const copy = { ...rows };
+      delete copy[id];
+      return copy;
+    };
+    const grids = Object.fromEntries(Object.entries(d.grids || {}).map(([name, layout]) =>
+      [name, { ...layout, cells: without(layout.cells) }]));
+    const changes = widget ? { widgets: d.widgets.filter(w => w.id !== id) }
+      : { items: entry.items
+        ? d.items.map(i => i.folder === id ? { ...i, folder: null } : i)
+        : d.items.filter(i => i.id !== id) };
+    patch({ ...changes, grids, locks: without(d.locks) }, false);
+    resetTools();
+  }
+  function groupAt(e) {
+    const rail = document.elementsFromPoint(e.clientX, e.clientY)
+      .find(node => node.closest(".categoryDock"));
+    if (!rail) return null;
+    const group = rail.closest("button[data-category]")?.dataset.category;
+    // The all-items tab has no membership of its own.
+    return group === "常用" || d.groups.includes(group) ? group : "";
+  }
+  function assignGroup(id, group) {
+    if (!group || d.locks?.[id]) return;
+    const items = d.items.map(i => i.id === id || i.folder === id
+      ? (group === "常用" ? { ...i, pin: true } : { ...i, group })
+      : i);
+    patch({ items }, false);
+    resetTools();
+    notify((group === "常用" ? "已加入" : "已移至") + "「" + categoryLabel(d, group) + "」");
+  }
+  function down(e, id, options) {
     releaseHold();
     if (e.button !== 0 || !e.isPrimary) return;
-    if (!edit) {
-      if (e.pointerType === "touch" && grid.icons.includes(id)) {
-        hold.current = {
-          x: e.clientX, y: e.clientY,
-          timer: setTimeout(() => {
-            hold.current = null;
-            start();
-            highlight(id);
-          }, 550),
-        };
-      }
-      return;
+    swallow.current = false;
+    if (e.target.closest("button.editbtn, button.scale") || joining || d.locks?.[id]) return;
+    if (options.action && (edit || options.icon)) {
+      hold.current = {
+        x: e.clientX, y: e.clientY,
+        timer: setTimeout(() => {
+          hold.current = null;
+          drag.current = null;
+          swallow.current = true;
+          options.action();
+        }, 520),
+      };
     }
-    if (
-      e.target.closest("button.editbtn, button.scale") ||
-      joining ||
-      d.locks?.[id]
-    )
-      return;
+    if (!edit) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     highlight(id);
@@ -675,7 +715,20 @@ function Desktop({ initial, locked }) {
     const dx = e.clientX - p.x,
       dy = e.clientY + p.scroller.scrollTop - p.y;
     if (!p.moved && Math.hypot(dx, dy) < 5) return;
+    releaseHold();
     p.moved = true;
+    const group = grid.icons.includes(p.id) ? groupAt(e) : null;
+    if (group !== null) {
+      p.next = null;
+      move({ id: p.id, group });
+      const list = document.querySelector(".categoryDock aside > div");
+      if (list) {
+        const rect = list.getBoundingClientRect();
+        if (e.clientY < rect.top + 12) list.scrollBy(0, -8);
+        else if (e.clientY > rect.bottom - 12) list.scrollBy(0, 8);
+      }
+      return;
+    }
     const next = {
       x: clamp(
         p.origin.x + Math.round(dx / grid.pitch),
@@ -699,6 +752,9 @@ function Desktop({ initial, locked }) {
     if (!p.moved || p.cols !== grid.cols) return;
     swallow.current = true;
     setTimeout(() => (swallow.current = false), 80);
+    const group = grid.icons.includes(p.id) ? groupAt(e) : null;
+    if (group !== null) return assignGroup(p.id, group);
+    if (!p.next) return;
     const next = rearrange(grid, p.id, p.next, d.locks);
     if (next === grid) return notify("该位置有锁定项目");
     store(next);
@@ -731,7 +787,14 @@ function Desktop({ initial, locked }) {
           "--sz": shown.sz + "px",
           zIndex: moving?.id === id ? 50 : active ? 40 : undefined,
         }}
-        onPointerDown={(e) => down(e, id)}
+        tabIndex={edit && !d.locks?.[id] ? 0 : undefined}
+        onKeyDown={e => {
+          if (e.target === e.currentTarget && !joining && ["Enter", "F2"].includes(e.key))
+            options.action?.();
+        }}
+        onPointerDown={(e) => down(e, id, options)}
+        onPointerLeave={() => { if (!edit) releaseHold(); }}
+        onDragStart={() => releaseHold()}
         onContextMenu={(e) => {
           if (mobile && icon && (hold.current || edit)) e.preventDefault();
         }}
@@ -743,6 +806,12 @@ function Desktop({ initial, locked }) {
           releaseHold();
         }}
         onClickCapture={(e) => {
+          if (swallow.current) {
+            swallow.current = false;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
           if (edit && !e.target.closest(".editbtn,.scale")) {
             e.preventDefault();
             e.stopPropagation();
@@ -756,13 +825,14 @@ function Desktop({ initial, locked }) {
         </div>
         {edit && (
           <>
-            {options.action && !joining && (
+            {options.action && !joining && !d.locks?.[id] && (
               <button
                 className="editbtn"
-                aria-label="编辑项目"
-                onClick={options.action}
+                type="button"
+                aria-label={"删除" + (entries.find(i => i.id === id)?.name || widgets.find(w => w.id === id)?.kind || "项目")}
+                onClick={() => removeBlock(id)}
               >
-                <Pencil size={13} />
+                <Minus size={15} strokeWidth={3} />
               </button>
             )}
             {active && !icon && !d.locks?.[id] && (
@@ -1006,6 +1076,7 @@ function Desktop({ initial, locked }) {
             {...glassProps}
           >
             <Categories
+              drop={moving?.group}
               mobile={mobile}
               data={d}
               change={(category) => open({ type: "category", category })}
@@ -1085,8 +1156,8 @@ function Desktop({ initial, locked }) {
                   : selectedBox
                     ? selectedBox.w + " × " + selectedBox.h
                     : mobile
-                      ? "拖动图标排序"
-                      : "拖动排序 · 选中卡片调整尺寸"}
+                      ? "长按编辑 · 拖动分组"
+                      : "长按编辑 · 拖到左侧分组"}
               </span>
               {selectedWidget && !d.locks?.[selected] && (
                 <button onClick={(e) => sizeButton(e, selected)}>

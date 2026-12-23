@@ -599,3 +599,33 @@ button.scale {
   color: #a8dcff;
   border-radius: 6px;
 }
+
+/* Rotate the contents only. Hit boxes and grid measurements stay stable. */
+.bloc.editable .editbtn {
+  background: #edf1f6ed;
+  border-color: #ffffffac;
+  color: #1b2735;
+  box-shadow: 0 1px 4px #07101c42;
+  width: 24px;
+  height: 24px;
+}
+.bloc.editable .editbtn::after { content: ""; position: absolute; inset: -5px; }
+.categoryDock button[data-drop] {
+  outline: 2px solid white;
+  outline-offset: -2px;
+  background: #007aff;
+  box-shadow: 0 0 12px #70ccff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bloc.editable:not(.stationary, .held, .target) > .inside {
+    --tilt: 1.6deg;
+    animation: editWiggle .16s ease-in-out infinite alternate;
+  }
+  .bloc.card.editable:not(.stationary, .held, .target) > .inside { --tilt: .42deg; }
+  .bloc.editable:nth-child(2n) > .inside { animation-delay: -.14s; }
+  .bloc.editable:nth-child(3n) > .inside { animation-delay: -.08s; animation-duration: .18s; }
+}
+@keyframes editWiggle {
+  from { rotate: calc(-1 * var(--tilt)); }
+  to { rotate: var(--tilt); }
+}

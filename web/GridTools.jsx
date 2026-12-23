@@ -120,7 +120,7 @@ function CategoryDock({ children, label, mobile }) {
   );
 }
 
-export function Categories({ data, tab, choose, add, change, mobile = false }) {
+export function Categories({ data, drop, tab, choose, add, change, mobile = false }) {
   const active = useRef(null);
   useEffect(() => {
     const row = active.current;
@@ -154,6 +154,8 @@ export function Categories({ data, tab, choose, add, change, mobile = false }) {
           return (
             <button
               key={g}
+              data-category={g}
+              data-drop={drop === g || undefined}
               ref={g === tab ? active : null}
               className={g === tab ? "active" : ""}
               aria-pressed={g === tab}
