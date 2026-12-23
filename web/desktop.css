@@ -601,6 +601,17 @@ button.scale {
 }
 
 /* Rotate the contents only. Hit boxes and grid measurements stay stable. */
+.bloc.editable > .editFace {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  padding: 0;
+  cursor: inherit;
+  touch-action: none;
+}
 .bloc.editable .editbtn {
   background: #edf1f6ed;
   border-color: #ffffffac;

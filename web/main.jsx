@@ -339,7 +339,6 @@ function Desktop({ initial, locked }) {
     drag = useRef(null),
     timeout = useRef(null),
     box = useRef(null),
-    hold = useRef(null),
     swallow = useRef(false);
   const notify = (t) => {
     toast(t);
@@ -616,25 +615,20 @@ function Desktop({ initial, locked }) {
     merge("");
     highlight(folder);
   }
-  function releaseHold() {
-    clearTimeout(hold.current?.timer);
-    hold.current = null;
-  }
   useEffect(() => {
-    // A second finger, scroll, or view change cancels a pending long press.
     const abortDrag = () => {
-      releaseHold();
-      if (drag.current) { drag.current = null; move(null); }
+      if (drag.current) {
+        swallow.current = true;
+        drag.current = null;
+        move(null);
+      }
     };
     const interrupt = (e) => { if (!e.isPrimary) abortDrag(); };
     window.addEventListener("blur", abortDrag);
     window.addEventListener("pointerdown", interrupt, true);
-    window.addEventListener("scroll", releaseHold, true);
     return () => {
-      releaseHold();
       window.removeEventListener("blur", abortDrag);
       window.removeEventListener("pointerdown", interrupt, true);
-      window.removeEventListener("scroll", releaseHold, true);
     };
   }, [tab, page, edit, width, modal]);
   function removeBlock(id) {
@@ -675,23 +669,10 @@ function Desktop({ initial, locked }) {
     resetTools();
     notify((group === "常用" ? "已加入" : "已移至") + "「" + categoryLabel(d, group) + "」");
   }
-  function down(e, id, options) {
-    releaseHold();
-    if (e.button !== 0 || !e.isPrimary) return;
+  function down(e, id) {
+    if (!edit || e.button !== 0 || !e.isPrimary) return;
     swallow.current = false;
-    if (e.target.closest("button.editbtn, button.scale") || joining || d.locks?.[id]) return;
-    if (options.action && (edit || options.icon)) {
-      hold.current = {
-        x: e.clientX, y: e.clientY,
-        timer: setTimeout(() => {
-          hold.current = null;
-          drag.current = null;
-          swallow.current = true;
-          options.action();
-        }, 520),
-      };
-    }
-    if (!edit) return;
+    if (e.target.closest(".editbtn, .scale") || joining || d.locks?.[id]) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     highlight(id);
@@ -707,15 +688,11 @@ function Desktop({ initial, locked }) {
     };
   }
   function motion(e) {
-    const touch = hold.current;
-    if (touch && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > 9)
-      releaseHold();
     const p = drag.current;
     if (!p || e.pointerId !== p.pointer || p.cols !== grid.cols) return;
     const dx = e.clientX - p.x,
       dy = e.clientY + p.scroller.scrollTop - p.y;
     if (!p.moved && Math.hypot(dx, dy) < 5) return;
-    releaseHold();
     p.moved = true;
     const group = grid.icons.includes(p.id) ? groupAt(e) : null;
     if (group !== null) {
@@ -744,14 +721,14 @@ function Desktop({ initial, locked }) {
     move({ id: p.id, next });
   }
   function up(e) {
-    releaseHold();
     const p = drag.current;
     if (!p || p.pointer !== e.pointerId) return;
     drag.current = null;
     move(null);
-    if (!p.moved || p.cols !== grid.cols) return;
+    if (!p.moved) return;
+    // A touch click can arrive well after pointerup. The next press resets this.
     swallow.current = true;
-    setTimeout(() => (swallow.current = false), 80);
+    if (p.cols !== grid.cols) return;
     const group = grid.icons.includes(p.id) ? groupAt(e) : null;
     if (group !== null) return assignGroup(p.id, group);
     if (!p.next) return;
@@ -787,26 +764,19 @@ function Desktop({ initial, locked }) {
           "--sz": shown.sz + "px",
           zIndex: moving?.id === id ? 50 : active ? 40 : undefined,
         }}
-        tabIndex={edit && !d.locks?.[id] ? 0 : undefined}
-        onKeyDown={e => {
-          if (e.target === e.currentTarget && !joining && ["Enter", "F2"].includes(e.key))
-            options.action?.();
-        }}
-        onPointerDown={(e) => down(e, id, options)}
-        onPointerLeave={() => { if (!edit) releaseHold(); }}
-        onDragStart={() => releaseHold()}
+        onPointerDown={(e) => down(e, id)}
         onContextMenu={(e) => {
-          if (mobile && icon && (hold.current || edit)) e.preventDefault();
+          if (mobile && icon && edit) e.preventDefault();
         }}
         onPointerMove={motion}
         onPointerUp={up}
         onPointerCancel={() => {
           drag.current = null;
           move(null);
-          releaseHold();
+          swallow.current = true;
         }}
         onClickCapture={(e) => {
-          if (swallow.current) {
+          if (edit && swallow.current && e.detail !== 0) {
             swallow.current = false;
             e.preventDefault();
             e.stopPropagation();
@@ -816,7 +786,8 @@ function Desktop({ initial, locked }) {
             e.preventDefault();
             e.stopPropagation();
             if (joining) return folderWith(id);
-            if (!swallow.current) highlight(id);
+            highlight(id);
+            if (!d.locks?.[id]) options.action?.();
           }
         }}
       >
@@ -825,6 +796,17 @@ function Desktop({ initial, locked }) {
         </div>
         {edit && (
           <>
+            {/* A separate native touch target keeps the browser from snapping
+                taps on the icon to the adjacent minus button. */}
+            <button
+              className="editFace"
+              type="button"
+              aria-label={(joining ? "合并到" : d.locks?.[id] ? "选择" : "编辑") +
+                (entries.find(i => i.id === id)?.name || widgets.find(w => w.id === id)?.kind || "项目")}
+              onKeyDown={e => {
+                if (e.key === "F2") { e.preventDefault(); e.currentTarget.click(); }
+              }}
+            />
             {options.action && !joining && !d.locks?.[id] && (
               <button
                 className="editbtn"
@@ -1156,8 +1138,8 @@ function Desktop({ initial, locked }) {
                   : selectedBox
                     ? selectedBox.w + " × " + selectedBox.h
                     : mobile
-                      ? "长按编辑 · 拖动分组"
-                      : "长按编辑 · 拖到左侧分组"}
+                      ? "轻点编辑 · 拖动分组"
+                      : "点击编辑 · 拖到左侧分组"}
               </span>
               {selectedWidget && !d.locks?.[selected] && (
                 <button onClick={(e) => sizeButton(e, selected)}>
