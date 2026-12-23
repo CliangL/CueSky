@@ -1,3 +1,4 @@
+import { feedService, newsEdge } from "./news.mjs";
 import assert from "node:assert/strict";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -47,9 +48,11 @@ const worker =
       source.replace(/^import [^\n]+\n/gm, "").replace(/^export /gm, ""),
     )
     .join("\n") +
-  "\nexport default weatherEdge(new Set(" +
+  "\nconst weather = weatherEdge(new Set(" +
   JSON.stringify([...coords]) +
   "), " +
   JSON.stringify(releaseAgent) +
-  ");\n";
+  ");\n" +
+  "const feeds = (" + newsEdge.toString() + ")(" + feedService.toString() + ");\n" +
+  "export default {fetch(req, env, ctx) {return new URL(req.url).pathname === '/api/news' ? feeds(req) : weather.fetch(req, env, ctx)}};\n";
 await writeFile(join(out, "_worker.js"), worker);

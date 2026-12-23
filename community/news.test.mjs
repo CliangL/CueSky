@@ -209,3 +209,30 @@ test("live hot list, third-party refusal and rate limits", async () => {
   assert.equal((await request(base)).status, 429);
   assert.equal((await request("weibo")).status, 200);
 });
+
+import { feedService, newsEdge } from "./news.mjs";
+test("Pages serves real tab shapes and admits only bounded public HTTPS feeds", async () => {
+  let requests = 0;
+  const edge = newsEdge(feedService, async (href, opt) => {
+    requests++;
+    assert.equal(opt.redirect, "error");
+    assert.equal(opt.credentials, "omit");
+    if (href.includes("oversize")) return new Response("x", { headers: { "content-length": 3e6 } });
+    if (href.includes("weibo.com")) return Response.json({data:{realtime:[{word:"热榜",num:5}]}});
+    return new Response(rss);
+  });
+  const run = (feed,site="same-origin") => edge(new Request("https://example.invalid/api/news", {
+    headers: {"X-CueSky-Feed":encodeURIComponent(feed),"sec-fetch-site":site}
+  }));
+  for (const key of ["weibo","news",base]) {
+    const res = await run(key);
+    assert.equal(res.status,200);
+    assert((await res.json())[0].title);
+  }
+  assert.equal((await run("news")).status,200);
+  assert.equal((await run(base,"cross-site")).status,403);
+  assert.equal((await run("https://127.0.0.1/feed")).status,400);
+  assert.equal((await run(new URL("//[::1]/feed", base).href)).status,400);
+  assert.equal(requests,3);
+  assert.equal((await run(base+"/oversize")).status,502);
+});
