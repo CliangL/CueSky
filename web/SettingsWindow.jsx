@@ -586,6 +586,11 @@ export function SystemUpdate() {
           if (Date.now()-j.start < 90000) return;
         }
         if (!next.busy) job.current = null;
+        setConfirm(choice => {
+          if (!choice || next.busy) return null;
+          const target = choice.action === "install" ? next.latest : next.previous;
+          return choice.version === target && (choice.action === "install" || target !== next.latest) ? choice : null;
+        });
         setData(next);
       } catch {
         if (!c.signal.aborted && (!job.current || Date.now()-job.current.start > 180000))
@@ -602,7 +607,7 @@ export function SystemUpdate() {
     try {
       const next = await updateRequest(body,AbortSignal.timeout(45000));
       if (next.busy) job.current = {...next.busy,start:Date.now()};
-      if (body.action === "check") current.refresh?.();
+      if (body.action === "check" || body.action === "resume") current.refresh?.();
       setData(next);
     } catch (e) {
       setError(e instanceof TypeError ? "连接中断，请稍后核对版本。" : e.message);
@@ -637,7 +642,7 @@ export function SystemUpdate() {
       {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}
         target="_blank" rel="noopener noreferrer">查看更新内容 ↗</a>}
       {data.enabled && !data.configurable && <small>自动检查已由安装配置关闭。</small>}
-      {!data.connected && !data.busy && <small>宿主机更新服务未连接，可在安装主机上按升级指南操作。</small>}
+      {!data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
       {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
         {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
       {confirm ? <div className="settingsGroup updateConfirm">
@@ -650,7 +655,7 @@ export function SystemUpdate() {
       </div> : <div className="row">
         {data.connected && data.latest && <button type="button" className="primary" disabled={busy}
           onClick={()=>setConfirm({action:"install",version:data.latest})}>立即更新</button>}
-        {data.connected && data.previous && <button type="button" className="pill" disabled={busy}
+        {data.connected && data.previous && data.previous !== data.latest && <button type="button" className="pill" disabled={busy}
           onClick={()=>setConfirm({action:"rollback",version:data.previous})}>回退到 v{data.previous}</button>}
       </div>}
     </>}

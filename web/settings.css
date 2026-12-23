@@ -391,7 +391,7 @@ button.prefRow span,
   background: var(--group);
   color: var(--ink);
 }
-.settingsPage input[type="checkbox"] {
+:is(.settingsPage, .systemUpdate) input[type="checkbox"] {
   appearance: none;
   position: relative;
   flex: none;
@@ -402,7 +402,7 @@ button.prefRow span,
   border: none;
   background: light-dark(#cbcbd0, #606065);
 }
-.settingsPage input[type="checkbox"]::before {
+:is(.settingsPage, .systemUpdate) input[type="checkbox"]::before {
   content: "";
   position: absolute;
   width: 17px;
@@ -413,10 +413,10 @@ button.prefRow span,
   box-shadow: 0 1px 3px #0003;
   border-radius: 50%;
 }
-.settingsPage input[type="checkbox"]:checked {
+:is(.settingsPage, .systemUpdate) input[type="checkbox"]:checked {
   background: #0980ff;
 }
-.settingsPage input[type="checkbox"]:checked::before {
+:is(.settingsPage, .systemUpdate) input[type="checkbox"]:checked::before {
   transform: translateX(15px);
 }
 .settingsPage .libraryTools {
