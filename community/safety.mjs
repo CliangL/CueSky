@@ -9,7 +9,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "129b38cfc772a2bc7dc994ab4df196700e321d209a6ad01b759bc0d2c0550c0c";
+  "b13d6514cd66745fdd8aa7738d4584e1858b476b729e81a6ccb77b9c9bb75eb4";
 const pins = {
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
@@ -128,7 +128,7 @@ const permitted = [
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
-  /^dist\/assets\/(?:assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
+  /^dist\/assets\/(?:alpine-source|assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
 ];
 // Only origins explicitly reviewed for public services, libraries and credits.
 // The check does not make requests or retain a list of encountered values.
