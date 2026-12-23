@@ -78,7 +78,17 @@ function useFirstFrame(layer, world, backdrop, animated, transparent, seasonId) 
     ] });
     observer.observe(world.current, { attributes: true, attributeFilter: ["style"] });
     image.addEventListener("load", check);
-    timeout = setTimeout(() => { deadline = true; check(); }, 20000);
+    function releasePoster() {
+      deadline = true;
+      check();
+    }
+    timeout = setTimeout(() => {
+      // Keep the inexpensive poster when a full scene is still loading.
+      // A long stall can still fall back to the available static picture.
+      if (animated && scene.dataset.engineStatus === "loading")
+        timeout = setTimeout(releasePoster, 25000);
+      else releasePoster();
+    }, 20000);
     check();
     return () => {
       clearTimeout(timeout);
