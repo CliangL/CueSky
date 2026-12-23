@@ -238,7 +238,12 @@ export async function download(
     });
     await attempt();
   }
+  return checkImageBytes(spec, bytes, signal);
+}
+
+export async function checkImageBytes(spec, bytes, signal) {
   signal.throwIfAborted();
+  if (bytes.byteLength !== spec.bytes) throw Error("场景贴图大小不符");
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   signal.throwIfAborted();
   const hash = Array.from(new Uint8Array(digest), (v) =>

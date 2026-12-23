@@ -96,6 +96,32 @@ export function Ambient() {
   return <div className="ambient" ref={ref} style={{ backgroundPosition }} />;
 }
 
+function useStaticMaster(master) {
+  const [result, setResult] = useState(null);
+  const { hash, bytes } = master ?? {};
+  useEffect(() => {
+    setResult(null);
+    if (!hash) return;
+    const request = new AbortController();
+    let url;
+    import("./alpine-source.js")
+      .then(({ alpineSource }) => alpineSource({ hash, bytes }, request.signal))
+      .then((image) => {
+        if (request.signal.aborted) return;
+        url = URL.createObjectURL(image);
+        setResult({ hash, url });
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setResult({ hash, url: null });
+      });
+    return () => {
+      request.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [hash, bytes]);
+  return hash && result?.hash === hash ? result : null;
+}
+
 export default function Atmosphere({
   config: c,
   live,
@@ -123,6 +149,7 @@ export default function Atmosphere({
     src,
     original,
     texture,
+    staticMaster,
     sky: sceneMap,
     sceneIssue,
   } = wallpaper(c, mobile, target);
@@ -130,7 +157,8 @@ export default function Atmosphere({
   // The registered 4K export has the master's exact dimensions and crop.
   // Custom and out-of-version scenes still use the original image.
   const native = sceneMap?.native || sceneMap?.resources?.version === 2;
-  const preferred = native ? (texture ?? original) : src;
+  const assembled = useStaticMaster(staticMaster);
+  const preferred = assembled?.url ?? (native ? (texture ?? original) : src);
   const fallback = error === preferred;
   const seasonId = native ? sceneMap?.seasonId : undefined;
   // A failed base image can still use the signed season and camera data.
@@ -138,7 +166,7 @@ export default function Atmosphere({
   // Signed native scenes use the same material and lighting eligibility
   // in both orientations. Generic photos continue to use the fallback.
   const lightTrial = overrideLighting ?? releasedLighting(sky);
-  const bg = fallback
+  const bg = staticMaster && !assembled ? undefined : fallback
     ? native && src !== preferred
       ? src
       : original

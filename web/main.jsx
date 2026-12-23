@@ -3,7 +3,7 @@ import { refreshCatalogue } from "../preview/full/runtime.js";
 import { DevicePage, useDeviceConnections } from "./DeviceConnections";
 import { CloudSun, Images } from "lucide-react";
 import "../preview/full/desktop.css";
-import { phoneScene } from "./wallpaper";
+import { phoneScene, wallpaper } from "./wallpaper";
 import { LanButton, NetworkPreference, useLan } from "./LanSwitch";
 import cueSkyLogo from "./cuesky.svg?inline";
 import GlassTime from "./GlassTime";
@@ -1242,9 +1242,13 @@ function App() {
       .then((state) => {
         // Start the selected full-resolution still before the grid mounts and
         // its icons compete for connections. Never hint a path before login.
-        const { wall, wallSky, wallpapers, alpine } = state.config ?? {};
+        const saved = state.config ?? {};
+        const active = linkedScene(saved) ?? saved;
+        const { wall, wallSky, wallpapers, alpine } = active;
         if (!phoneViewport.matches && !wall && /^[a-f0-9]{64}$/.test(alpine?.hash)) {
-          preload("/lake.png?v=" + alpine.hash, { as: "image", fetchPriority: "high" });
+          const selected = wallpaper(active, false);
+          if (!selected.staticMaster)
+            preload(selected.original, { as: "image", fetchPriority: "high" });
           // Overlap module loading with the full-size still. The renderer
           // retains control of all capability checks, map downloads and GL.
           if (alpine.resources?.version === 2)

@@ -28,8 +28,12 @@ export function wallpaper(config, mobile, width = 1600) {
   if(!path){
     const map=config.alpine;
     const {sky,issue}=select(map,map?.hash);
-    const src="/lake.png"+(sky?.hash?"?v="+sky.hash:"");
-    return {src,original:src,sky,sceneIssue:issue,aspect:aspectOf(sky)??1.6};
+    const src = "/lake.png" + (sky?.hash ? "?v=" + sky.hash : "");
+    const staticMaster = /^[a-f0-9]{64}$/.test(sky?.hash) &&
+      Number.isSafeInteger(map.staticMaster) && map.staticMaster > 0
+        ? { hash: sky.hash, bytes: map.staticMaster }
+        : undefined;
+    return { src, original: src, staticMaster, sky, sceneIssue:issue, aspect:aspectOf(sky)??1.6 };
   }
   const saved = config[key + "Sky"];
   const installed =
