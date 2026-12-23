@@ -170,15 +170,24 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         renderTime = -1;
       }
     }
-    if (!image.complete || !image.naturalWidth) {
+    const originalKey = image.dataset?.originalKey;
+    const splitMaster = !!originalKey && originalKey === map.hash;
+    const source = splitMaster ? originalKey : (image.src || image.currentSrc);
+    const loadingImage = !image.complete ||
+      (splitMaster && image.dataset.originalPending !== undefined);
+    const imageReady = !loadingImage && image.naturalWidth > 0;
+    // An authenticated native scene can start downloads before its original.
+    // Basic scenes still initialize from a decoded image as before.
+    if (!imageReady && (!loadingImage || map.resources?.version !== 2 || !source)) {
+      if (!loadingImage && waiting === "image") clear();
       hide();
-      if (!image.complete) waiting = "image";
+      if (loadingImage) waiting = "image";
       return null;
     }
     try {
       if (
         trial !== (state.lightTrial === true) ||
-        url !== image.currentSrc ||
+        url !== source ||
         (previous !== map && (loader.issue || !samePacket(previous, map)))
       ) {
         clear();
@@ -224,8 +233,9 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
             else if (Math.max(map.width, map.height) > textureLimit)
               issue = "texture-size";
             else if (
-              image.naturalWidth !== map.width ||
-              image.naturalHeight !== map.height
+              imageReady &&
+              (image.naturalWidth !== map.width ||
+                image.naturalHeight !== map.height)
             )
               issue = "source-size";
             if (issue) {
@@ -263,7 +273,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
               gl,
             );
           }
-        } else if (area) {
+        } else if (area && imageReady) {
           gpu ??= createGpu(canvas);
           if (!gpu) {
             unavailable = true;
@@ -271,12 +281,19 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
           }
           gpu.prepare(image, area);
         }
-        url = image.currentSrc;
+        url = source;
         impact = [0, 0, 2, 0];
       }
       previous = map;
       if (!area) {
         issue = "scene-geometry";
+        return null;
+      }
+      // Wait for the original before consuming the verified packet. The
+      // renderer still uploads the same complete, dimension-matched set.
+      if (!imageReady) {
+        hide();
+        waiting = "image";
         return null;
       }
       const packet = loader.consume();
@@ -640,6 +657,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
       // Never strand the desktop on an empty WebGL canvas.
       if (import.meta.env?.DEV) console.warn("Landscape unavailable", err);
       cancelPoll();
+      loader.reset();
       issue = err?.sceneIssue ?? "landscape-render";
       stands?.reset();
       stands = null;
@@ -654,6 +672,9 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
   return {
     draw,
     clear,
+    imageLoaded() {
+      if (waiting !== "image" || !loader.pending) clear();
+    },
     get measuredLake() {
       return measuredLake();
     },

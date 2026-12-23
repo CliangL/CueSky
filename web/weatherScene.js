@@ -1162,7 +1162,7 @@ export function createWeather(canvas, image, world, host = {}) {
 
   const loaded = guard(() => {
     reflection = null;
-    land?.clear();
+    land?.imageLoaded();
     refresh();
   });
 
@@ -1191,7 +1191,6 @@ export function createWeather(canvas, image, world, host = {}) {
     )
       reflection = null;
     if (
-      prev.bg !== options.bg ||
       !mask ||
       !next ||
       !alpha ||

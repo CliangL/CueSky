@@ -262,6 +262,8 @@ export default function Atmosphere({
             ref={backdrop}
             alt=""
             src={bg}
+            data-original-key={staticMaster?.hash}
+            data-original-pending={staticMaster && !assembled ? "" : undefined}
             decoding="async"
             fetchPriority="high"
             onError={() => fail(preferred)}
