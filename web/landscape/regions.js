@@ -157,25 +157,38 @@ export function surfaceAt(area, uv, channel) {
   );
 }
 
+// Sample one continuous surface gust for both components. Cloud decks
+// keep their pressure-level winds. Local waves and branches retain inertia.
+export function gustEnvelope(t) {
+  return clip(
+    0.45 +
+      0.28 * Math.sin(t * 1.3) +
+      0.17 * Math.sin(t * 2.75) +
+      0.1 * Math.sin(t * 0.327),
+  );
+}
+
 export function illumination(c, area, t) {
   const sun = project(c.sun, area),
     moon = project(c.moon, area);
-  const { across, alongView, speed } = projectSurfaceWind(c, area.bearing);
-  const gust =
-    (0.45 +
-      0.28 * Math.sin(t * 1.3) +
-      0.17 * Math.sin(t * 2.75) +
-      0.1 * Math.sin(t * 0.327)) *
-    c.gust;
-  const wind = across * (1 + gust / Math.max(1, speed));
-  const light = clip((c.sun.alt + 8) / 14);
+  const pulse = c.gust > 0 ? gustEnvelope(t) : 0;
+  const mean = Math.hypot(c.windEast, c.windNorth);
+  // The source bearing survives a calm mean. Older observations may
+  // carry just a gust magnitude, in which case follow the mean wind.
+  const ratio = mean ? (c.gust ?? 0) / mean : 0;
+  const vector = {
+    windEast: c.windEast + pulse * (c.gustEast ?? c.windEast * ratio),
+    windNorth: c.windNorth + pulse * (c.gustNorth ?? c.windNorth * ratio),
+  };
+  const { across, alongView, speed } = projectSurfaceWind(vector, area.bearing);
   return {
     sun,
     moon,
-    wind,
+    wind: across,
     alongView,
-    light,
-    speed: speed + gust,
+    light: clip((c.sun.alt + 8) / 14),
+    speed,
+    surge: clip((speed - mean) / 18),
   };
 }
 

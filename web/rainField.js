@@ -81,10 +81,16 @@ export function advanceRain(
     const projection = s * (19 + 109 * q);
     const x0 = a.x * (w + 64) - 32;
     const y0 = a.y * (bottom + 38) - 38;
-    const vy = projection * Math.max(2, fall - 0.32 * along * (y0 / h - 0.5));
+    // Perspective contraction away from the lens, expansion in a headwind.
+    // Bound near-field divergence in gales, keep the central ray vertical
+    // in pure longitudinal wind and use the same tangent for water hits.
+    const near = smooth((q - 0.14) / 1.12);
+    const perspective = along * (0.61 + 0.46 * near);
+    const vy =
+      projection * Math.max(2, fall - 0.62 * perspective * (y0 / h - 0.5));
     const vx =
       projection *
-      (cross * (0.68 - 0.21 * mass) - 0.52 * along * (x0 / w - 0.5));
+      (cross * (0.68 - 0.21 * mass) - perspective * (x0 / w - 0.5));
     const slope = vx / vy;
     const x = x0 + vx * dt,
       y = y0 + vy * dt;
@@ -119,7 +125,8 @@ export function advanceRain(
       water.strike(x, y, vy, slope, dt, surface, mass, column);
     }
     const blur = smooth((q - 0.91) / 0.44);
-    const exposure = vy * (0.013 + 0.013 * mass + 0.003 * flux);
+    const lensScale = 1 - near * clamp(along * 0.035, -0.28, 0.25);
+    const exposure = vy * lensScale * (0.013 + 0.013 * mass + 0.003 * flux);
     const length = exposure - (y - tip);
     if (length <= 0 || tip <= 0 || tip - length >= h) continue;
     const head = rainVisibility(depth, frame?.area, u, v, distance);
@@ -146,7 +153,7 @@ export function advanceRain(
     a.ty = tip - length * cut;
     a.slope = slope;
     a.length = length * (1 - cut - trim);
-    a.width = s * (0.67 + 1.02 * mass + 1.08 * q + 1.62 * blur);
+    a.width = s * lensScale * (0.67 + 1.02 * mass + 1.08 * q + 1.62 * blur);
     a.visible =
       active *
       (0.76 + 0.91 * flux) *

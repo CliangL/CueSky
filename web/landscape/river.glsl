@@ -221,7 +221,10 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
       n=riverWaves(at,phase,period,0.)+riverWaves(at,phase+.5,period,1.);
       foam=smoothstep(.52,.78,flow.a*(.55+.9*n.z))*smoothstep(.05,.30,flow.b)*open;
     }
-    float wind=sat(air.w/49.)*smoothstep(.0,.10,edge)*(1.-textureLod(depthData,p,0.).b);
+    // Lift weak capillaries before bank shelter. A monotonic shoulder
+    // leaves calm and the existing storm ceiling unchanged.
+    float breeze=sat(air.w/49.);
+    float wind=breeze*(1.+.83*sq(1.-breeze))*smoothstep(.0,.10,edge)*(1.-textureLod(depthData,p,0.).b);
 #ifdef SEASON_RIVER_OPTICS
     if(climate.w<=0.)wind*=.22+.98*fetch;
 #endif
@@ -245,6 +248,12 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
     vec2 rippleUV=at*vec2(.00019,.00215)+chop*.026;
     vec2 wrinkle=textureLod(grain,rippleUV-drift*3.,0.).gb-.5;
     wrinkle+=.52*(textureLod(grain,rippleUV*1.56+drift.yx*1.4,0.).gb-.5);
+    // An intermediate wavelength survives minification of thin reaches.
+    // Travel in the integrated two-axis wind, independent of river flow.
+    vec2 ripples=at*vec2(.000105,.00073)-drift*1.36;
+    vec2 lane=textureLod(grain,ripples+.009*chop,0.).gb-.5;
+    float coarse=.58*sat(1.-breeze)*smoothstep(.01,.24,range);
+    wrinkle+=coarse*lane;
     float exposure=sqrt(wind)*ice.openFetch*(1.-.76*safe);
 #ifdef FIELD_WIND
     // Modulate the short-wave energy, never the velocity map or ice load.
@@ -255,6 +264,7 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
       exposure*=1.+1.38*surge;
     }
 #endif
+    currentSheen+=.18*lane.y*coarse*exposure*open;
     n.xy+=wrinkle*vec2(.23,.48)*exposure+.55*chop*(1.-.76*safe);
     n=.5+(n-.5)*open;
     n.xy+=hits.xy/(1.+.79*abs(hits.xy))*mix(.054,.109,smoothstep(.03,.56,range));

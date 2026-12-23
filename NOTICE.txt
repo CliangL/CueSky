@@ -27,7 +27,7 @@ assets, the web/sample/ fixture or the separate authoring system. See
 each item's terms. No additional rights in those materials are implied.
 
 Source availability
-The source for CueSky 0.2.0-beta.3 is available free of charge at
-https://github.com/CliangL/CueSky/tree/v0.2.0-beta.3
+The source for CueSky 0.2.0-beta.4 is available free of charge at
+https://github.com/CliangL/CueSky/tree/v0.2.0-beta.4
 For official wallpaper terms see CONTENT.md in that source tree.
 See /credits.txt for third-party notices and applicable license texts.

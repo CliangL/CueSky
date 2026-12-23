@@ -77,7 +77,7 @@ vec2 riverRainBand(vec2 p,vec2 size,vec2 pixel,vec2 speed,vec2 bend,
   float clock=riverClock/life+seed.x*17.;
   vec2 jump=vec2(37.,81.)*mod(floor(clock),256.)+vec2(1.,19.)*floor(clock/256.);
   vec3 event=textureLod(grain,(key+jump)/256.,0.).gba;
-  float enable=smoothstep(event.z,event.z+.075,1.08*flux);
+  float enable=smoothstep(event.z,event.z+.075,1.08*ringChance(flux));
   if(enable<=.001)return vec2(0.);
   float age=fract(clock);
   vec2 birth=(cell+.5+(event.xy-.5)*vec2(.24,.31))*cellSize;
@@ -91,7 +91,10 @@ vec2 riverRainBand(vec2 p,vec2 size,vec2 pixel,vec2 speed,vec2 bend,
   q+=bend*min(.75,length(q))*(.72+.8*seed.z);
   float r=length(q);
   vec2 radial=q/max(.02,r);
-  float width=.075+.042*age;
+  // One side of the footprint can be much smaller than a display
+  // pixel on the winding channel. Widen the lobe, keeping its energy
+  // bounded by the pixel convolution below.
+  float width=.088+.045*age;
   float spread=inversesqrt(sq(width)+sq(.38*length(pixel*radial/radii)));
   float x=(r-age*(1.74-.74*age))*spread;
   float trailing=x+3.18*width*spread;
@@ -113,10 +116,10 @@ vec4 riverImpacts(vec2 p,vec2 pixel,float range,float flux,vec2 chop,
   gust*=inversesqrt(1.+dot(gust,gust));
   vec2 bend=clamp(chop*(1.+1.35*breeze),vec2(-.13),vec2(.13))+.045*gust*breeze;
   vec4 hit=riverContacts(p,size,range,bend,speed);
-  hit.xy*=mix(.62,1.18,nearWater)*(1.-.38*breeze);
+  hit.xy*=ringContrast(flux)*mix(.62,1.18,nearWater)*(1.-.38*breeze);
   vec2 rings=vec2(0.);
   if(range>.055){
-    rings=riverRainBand(p,size,pixel,speed,bend,range,flux,86.,.38);
+    rings=riverRainBand(p,size,pixel,speed,bend,range,flux,96.,.52);
     if(flux>.14 && range>.21)
       rings+=riverRainBand(p,size,pixel,speed,bend,range,flux,47.,.21)
              *smoothstep(.14,.66,flux)*smoothstep(.21,.54,range);
@@ -132,6 +135,6 @@ vec4 riverImpacts(vec2 p,vec2 pixel,float range,float flux,vec2 chop,
   vec2 grit=mix(a,b,smoothstep(0.,1.,fract(tick)));
   grit+=gust*dot(grit,gust)*breeze*.82;
   hit.xy+=grit*vec2(.19,.33)*flux*(.39+.63*nearWater+.42*breeze)
-         +rings*(.64+.67*nearWater)*(1.-.45*breeze)*smoothstep(.055,.23,range);
+         +rings*ringContrast(flux)*(.80+.77*nearWater)*(1.-.45*breeze)*smoothstep(.055,.23,range);
   return hit*open;
 }

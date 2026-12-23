@@ -3,7 +3,7 @@ import { crownOffset, crownWind } from "./crown-wind.js";
 import { createSeasonLeaves } from "./season-leaves.js";
 import { surfaceAt } from "./regions.js";
 import { twilightLight } from "./twilight.js";
-import { smooth } from "./climate.js";
+import { projectSurfaceWind, smooth } from "./climate.js";
 
 import { verifyStands } from "../../sky/season-stands.js";
 
@@ -112,19 +112,15 @@ export function createSeasonCanopy(pack, points, foliage) {
       t,
     } = frame;
     frame.windBase = Math.hypot(frame.windEast, frame.windNorth);
-    // illumination() already projected the horizontal gust. In a complete
-    // lull use the retained weather bearing and the same gust envelope.
-    let across = frame.wind;
-    let along =
-      frame.alongView *
-      (1 + (frame.speed - frame.windBase) / Math.max(1, frame.windBase));
-    if (!frame.windBase && frame.gust > 0) {
-      const a = (frame.area.bearing * Math.PI) / 180,
-        f = frame.speed / frame.gust;
-      across =
-        f * (frame.gustEast * Math.cos(a) - frame.gustNorth * Math.sin(a));
-      along =
-        f * (frame.gustEast * Math.sin(a) + frame.gustNorth * Math.cos(a));
+    // Both axes already include the same gust as rain and water.
+    let { wind: across, alongView: along } = frame;
+    // Standalone canopy replays may have only the gust speed and bearing.
+    if (!frame.windBase && !across && !along && frame.gust > 0 && frame.speed > 0) {
+      const part = frame.speed / frame.gust;
+      ({ across, alongView: along } = projectSurfaceWind(
+        { windEast: frame.gustEast * part, windNorth: frame.gustNorth * part },
+        frame.area.bearing,
+      ));
     }
     const motion = wind({
       wind: across,

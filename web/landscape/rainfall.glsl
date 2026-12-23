@@ -6,6 +6,16 @@ uniform vec4 rainWindow; // CSS width, height, has events, wind towards viewer
 uniform vec4 rainEvents[72]; // 12 strips x 6 events, xy, relative age, radius
 uniform vec4 rainRows[3]; // 24 occupied rows per strip
 
+// Resolve a few more coherent ripples in drizzle. This is a visibility
+// curve only: never feed it back to the gauge or to surface roughness.
+// Both endpoints are fixed and probability increases monotonically.
+float ringChance(float flux){
+  return flux*(1.+1.36*sq(1.-flux));
+}
+float ringContrast(float flux){
+  return 1.+.62*sq(1.-flux);
+}
+
 vec4 contactWave(vec2 p, float range, vec2 chop){
   if(rainWindow.z<.5)return vec4(0.);
   vec2 pos=(p-crop.xy)/crop.zw*rainWindow.xy;
@@ -113,7 +123,7 @@ vec4 lakeImpacts(vec2 p,vec2 pixel,float range,float flux,vec2 chop,float wind,b
   // A separate, smaller scale breaks up the larger arcs near the camera.
   // Do not evaluate subpixel rings at the opposite shore.
   if(range>.055){
-    fine=rainPacket(plane,stepSize,mat2(1.),flux,1.06*flux,1.61,bend);
+    fine=rainPacket(plane,stepSize,mat2(1.),flux,1.06*ringChance(flux),1.42,bend);
     if(flux>.14 && range>.21){
       fine+=rainPacket(plane*1.86+21.1,stepSize*1.86,mat2(.8,.6,-.6,.8),
            flux,1.12*flux,2.43,bend)*smoothstep(.14,.66,flux)*smoothstep(.21,.54,range);
@@ -133,9 +143,9 @@ vec4 lakeImpacts(vec2 p,vec2 pixel,float range,float flux,vec2 chop,float wind,b
   float filterGain=inversesqrt(1.+sq(2.8*stepSize.y));
   micro+=flow*dot(micro,flow)*breeze*.82;
   vec2 grit=micro*vec2(.19,.33)*flux*(.39+.63*nearWater+.42*breeze);
-  vec2 arcs=fine*(.64+.67*nearWater)*(1.-.45*breeze)*smoothstep(.055,.23,range);
+  vec2 arcs=fine*ringContrast(flux)*(.64+.67*nearWater)*(1.-.45*breeze)*smoothstep(.055,.23,range);
   vec4 tracked=contactWave(p,range,bend);
-  tracked.xy*=mix(.62,1.18,nearWater)*(1.-.38*breeze);
+  tracked.xy*=ringContrast(flux)*mix(.62,1.18,nearWater)*(1.-.38*breeze);
   return tracked+vec4((arcs+grit)*filterGain,0.,0.);
 }
 

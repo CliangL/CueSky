@@ -77,7 +77,8 @@ vec3 reachWaves(vec2 at,vec4 flow,float edge,float range,float fetch){
 #ifdef FIELD_WIND
   pressure=fieldFront(at).x;
 #endif
-  float force=sqrt(sat(air.w/32.))*(.32+.98*fetch)*(.67+.79*pressure);
+  float breeze=sat(air.w/32.);
+  float force=sqrt(breeze*(1.+.68*sq(1.-breeze)))*(.32+.98*fetch)*(.67+.79*pressure);
   vec2 track=at-vec2(10300.,2500.)*drift;
   vec2 lane=textureLod(grain,track*vec2(.000046,.000295),0.).rb;
   vec2 wr=textureLod(grain,track*vec2(.000122,.00266)+.003*lane,0.).gb-.5;

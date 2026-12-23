@@ -120,17 +120,42 @@ float valleyDepth(vec2 p,float path){
   // Both components of drift are integrated, never time * current wind.
   // Mild shear between layers rolls thin streamers around larger banks.
   vec2 drift=vec2(air.y,.14*lensWarp.z);
-  vec2 origin=vec2(p.x,-h)+valley.w*vec2(.87,.34);
+  vec2 origin=vec2(p.x,-h);
+  vec2 lowDrift=cloudDrift.xy*vec2(1.10,.31);
+#ifdef VOLUME_CLOUDS
+  // Intersect the ray with the centre of a shallow, elevated mist bank.
+  // Off-centre foreground wisps spread apart under headwind. Along the
+  // centre ray the same parcel grows in apparent height as it approaches.
+  float range=.084*inversesqrt(.0075+h*h);
+  vec2 footprint=vec2(.98,.44);
+  origin=vec2(.5,-.36)+valleyRay(p.x)*range*footprint;
+  drift=vec2(air.y,lensWarp.z)*footprint;
+  lowDrift=cloudDrift.xy*footprint;
+#endif
+  origin+=valley.w*vec2(.87,.34);
+  // Follow the broad shoulder, never the silhouette of individual leaves.
+  // A local updraft is born at a hollow and dissolves higher up. Vary
+  // the condensation phase by position, even with no horizontal flow.
+  vec2 span=vec2(.021,0.);
+  float west=textureLod(depthData,p-span,5.).r;
+  float east=textureLod(depthData,p+span,5.).r;
+  float slope=clamp(4.*(west-east),-1.,1.);
+  float shelter=smoothstep(.53,.87,.5*(east+west));
   float t=air.x*.001;
+  vec2 seed=origin*vec2(2.65,4.7)-drift*vec2(2.1,1.1);
+  float thermal=field(seed+vec2(-2.3,4.7)*t)-.5;
+  float plume=field(seed*1.84+vec2(2.1,8.2)*t+.23*thermal)-.5;
+  float lift=.042*thermal+.021*plume+.019*(shelter-.5);
+  origin+=vec2(.016*slope*(.55+thermal),lift);
   float roll=field((origin-.91*drift)*vec2(1.28,2.96)+vec2(.55*t,1.3*t))-.5;
   float cloud=field((origin-1.35*drift)*vec2(1.86,5.8)+.23*roll+vec2(0.,2.6*t));
   float curl=field((origin-1.74*drift)*vec2(4.2,13.6)+.12*cloud+vec2(-t,1.4*t));
-  float filament=field((origin-1.58*drift)*vec2(6.47,29.8)+
-      vec2(.12*cloud,.22*curl+.19*roll)+vec2(-.8*t,1.86*t))-.5;
+  float filament=field((origin-1.58*drift)*vec2(7.8,19.4)+
+      vec2(.12*cloud,.22*curl+.19*roll)+vec2(-2.8*t,6.86*t))-.5;
   // The authored valley is a source of moisture, not a static alpha
   // silhouette. Mist can rise through its boundaries and dissipate.
   float hollow=textureLod(details,p,4.).g;
-  float height=.073+.026*valley.z+.064*roll+.028*(curl-.5)+.009*filament;
+  float height=.073+lift+.026*valley.z+.064*roll+.028*(curl-.5)+.009*filament;
   float band=1.-smoothstep(.009,.056,abs(h-height));
   float eddies=.68*cloud+.32*curl+.26*roll+.135*filament;
   float pool=valley.x*band*smoothstep(.36,.69,eddies+.056*hollow);
@@ -138,14 +163,20 @@ float valleyDepth(vec2 p,float path){
   // sheltered valley below. The dawn pool stays in the surface wind.
   float bank=0.;
   if(valley.y>.001){
-    vec2 shear=mix(drift,cloudDrift.xy*vec2(1.10,.31),.52);
-    vec2 lifted=(origin-shear)*vec2(1.77,5.63);
+    vec2 shear=mix(drift,lowDrift,.52);
+    vec2 lifted=(origin-shear)*vec2(2.23,4.96)+vec2(.04*plume,3.4*t);
+    // Veil behind the first shoulder and rising wisps on the near face
+    // have distinct trajectories. Sample each at a bounded path depth.
+    float lee=field((origin-.72*shear)*vec2(4.1,7.2)+vec2(.26*roll,6.7*t))-.5;
     float shoulder=field(lifted+vec2(.075*curl,.23*roll))-.5;
     float wisps=field(lifted*vec2(2.8,4.1)+vec2(0.,.41*shoulder)+.18*curl)-.5;
-    float crest=.113+.068*shoulder+.029*roll-.28*lowerAir.x;
+    float crest=.109+lift+.079*shoulder+.032*roll-.28*lowerAir.x;
     float band0=1.-smoothstep(.015,.087,abs(h-crest-.015*wisps));
     float gaps=.42+.69*shoulder+.24*wisps+.19*(cloud-.5)+.17*filament;
-    bank=valley.y*band0*smoothstep(.25,.68,gaps+.09*hollow);
+    float veil=band0*smoothstep(.24,.66,gaps+.09*hollow+.23*thermal);
+    float rim=1.-smoothstep(.008,.05,abs(h-crest-.034-.051*lee));
+    float nearWisp=rim*smoothstep(.04,.44,lee+.38*plume+.12*wisps);
+    bank=valley.y*(.89*veil+(.58-.24*veil)*nearWisp*reach);
   }
   float tendrils=1.+(.31+.28*lowerAir.w)*filament;
   float depth=2.61*pool+2.12*bank*(1.-.62*pool);
@@ -157,6 +188,12 @@ float valleyDepth(vec2 p,float path){
 
 // Work in linear light. The optional neutral colour plate has already had
 // directional lighting removed by the author. The photo remains the fallback.
+// A sunlit slope receives a little extra reflected light from nearby
+// faces. Centre the fill on regional cloud cover and retain neutral hue.
+float ridgeBounce(float path,float exposure,float cloud){
+  float receiver=smoothstep(.18,.48,path)*mix(.38,1.,exposure);
+  return brokenLight()*receiver*clamp(.72*cover.x-cloud,-.55,.44);
+}
 vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
   vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
   vec4 response=textureGrad(responseData,p,dx,dy);
@@ -336,6 +373,7 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
 #else
     skylight*=1.-.13*directSky*(1.-sunFace)*(.32+.68*geom.g);
 #endif
+    skylight*=1.+.145*ridgeBounce(space.r,space.g,cloud);
     vec3 lit=skylight+sunColor*slope*directSky;
     float silver=localMoon(cloud);
     lit+=vec3(.055,.074,.11)*silver*(.16+.84*sunFace);
@@ -451,6 +489,7 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
 #ifdef SCENE_LIGHTING
   tint=sceneBeamColour(tint);
 #endif
+  ambient*=1.+.29*ridgeBounce(space.r,space.g,cloud);
   vec3 result=albedo*(ambient+beam*tint*1.14);
 #ifdef CANOPY_MOTION
   result*=1.+roll*(1.-reveal);

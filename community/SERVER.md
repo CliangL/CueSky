@@ -19,7 +19,7 @@ docker compose -f community/compose.release.yaml up -d
 docker compose -f community/compose.release.yaml ps
 ```
 
-首次启动会拉取 `ghcr.io/cliangl/cuesky:0.2.0-beta.3`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与迁移](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
+首次启动会拉取 `ghcr.io/cliangl/cuesky:0.2.0-beta.4`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与迁移](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
 
 ### 从源码构建
 
@@ -183,7 +183,7 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 - `community/publisher.pub` 是验证文件来源的公钥。请从可信来源获得程序和公钥。单文件携带播放所需信息，方便离线使用。接收方可以读取播放内容，浏览器也能拿到渲染所需的图像与数据。解密响应设置为 `private, no-store`，仍然无法阻止截屏或另存。不要在壁纸内放入秘密或无权分发的内容。
 - 官方预构建包默认开启天气。自建源码版请用 `CUESKY_USER_AGENT` 提供应用名、版本和维护者的有效联系方式，并先阅读 [MET Norway 条款](https://api.met.no/doc/TermsOfService)。服务端按城市坐标向 MET Norway 请求预报、向 NASA POWER 请求历史气温。设置 `CUESKY_WEATHER=off` 可关闭，仍可使用手动预览。修改环境变量后按原来的完整配置重建容器或重启 Node 服务。
 - 官方版使用项目 Issues 作为天气联系地址，所有安装共享上游配额。请勿批量轮询。大规模部署前请联系项目和天气提供方。本地缓存和上游退避无法保证跨安装的总请求量。
-- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.3)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
+- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.4)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
 
 ## 桌面配置目录与账号数据库
 

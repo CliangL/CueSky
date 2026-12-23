@@ -364,3 +364,24 @@ dialog.scenePreview[open] {
     margin: 0;
   }
 }
+
+.sceneBearing,
+.sceneBearing label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+.sceneBearing { margin-top: 10px; }
+.sceneBearing label { flex: 1; min-width: 0; }
+.sceneBearing input { min-width: 0; flex: 1; }
+.sceneBearing span { width: 86px; text-align: right; font-size: 13px; }
+.sceneBearing svg { flex-shrink: 0; }
+.sceneBearing button { padding-inline: 10px; font-size: 12px; background: #ffffff14; }
+.sceneBearing button:disabled { color: #b3dfff; background: #06182c4a; }
+@media (max-width: 590px) {
+  .sceneBearing, .sceneBearing label { gap: 5px; font-size: 12px; }
+  .sceneBearing span { font-size: 12px; width: 74px; }
+  .sceneBearing button { padding-inline: 7px; min-height: 44px; }
+  .sceneDock .sceneBearing input { min-height: 44px; }
+}

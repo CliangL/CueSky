@@ -568,8 +568,8 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
                 clouds,
                 skyLens: [area.horizon, area.fov, 0, c.obscurity],
                 lensWarp: area.limit
-                  ? [area.limit, Math.PI / (180 * area.scale), forward, 0]
-                  : [0, 0, forward, 0],
+                  ? [area.limit, Math.PI / (180 * area.scale), forward, lights.surge]
+                  : [0, 0, forward, lights.surge],
                 relief: map.resources?.camera?.relief ?? 0.18,
                 lightDir: climate.lightDir,
                 climate: c,

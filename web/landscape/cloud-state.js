@@ -59,7 +59,11 @@ export function cloudSeed(random = Math.random) {
 // Tangential speed is smaller for high cloud at the same wind speed. The
 // scene's angular travel is deliberately eased in very strong winds.
 const levels = ["low", "mid", "high"];
-const motion = [0.000166, 0.000087, 0.000041];
+const motion = [0.000158, 0.000087, 0.000041];
+// A nearby deck crosses more of the image per kilometre. Compress its
+// fastest travel sooner. Scale the full vector, never individual axes,
+// preserving both the reported direction and calm, independent layers.
+const kneeKmh = [29, 44, 62];
 export function cloudMotion(random = () => 0.5) {
   // One horizontal phase per layer, per landscape. The 0.928 period
   // includes the atlas seam blend. Never reset on a forecast or resize.
@@ -75,7 +79,8 @@ export function cloudMotion(random = () => 0.5) {
       const level = levels[k];
       const east = c[level + "WindEast"] ?? c.windEast;
       const north = c[level + "WindNorth"] ?? c.windNorth;
-      const step = (dt * motion[k]) / Math.hypot(1, east / 95, north / 95);
+      const knee = kneeKmh[k];
+      const step = (dt * motion[k]) / Math.hypot(1, east / knee, north / knee);
       const offset = k === 1 ? 2 : 0;
       const out = k === 2 ? cirrusDrift : cloudDrift;
       out[offset] += step * (east * ca - north * sa);

@@ -12,7 +12,7 @@ void main(){
   float skyArea=min(outside,photoAperture(p,zone.r)*features.y);
   float surfaceArea=outside-skyArea;
   float landArea=max(0.,surfaceArea-zone.g*features.z);
-  float cloud=surfaceArea>.001 ? cloudShadow(p,lightDir.xyz) : 0.;
+  float cloud=surfaceArea>.001 ? cloudShadow(p,lightDir.xyz,depthData) : 0.;
   vec3 result=vec3(0.);
   if(landArea>.001)result+=landArea*materialAt(p,zone,detail,cloud,pixel);
 #ifdef SCENE_LIGHTING
@@ -27,7 +27,7 @@ void main(){
 #endif
   frag=vec4(result,cloud);
 #else
-  float cloud=zone.r>.999 ? 0. : cloudShadow(p,lightDir.xyz);
+  float cloud=zone.r>.999 ? 0. : cloudShadow(p,lightDir.xyz,depthData);
   // Use unneeded water RGB for off-frame sky rays. Evaluate the sky only
   // once, including fractional coverage along the trees and mountains.
   bool extra=skyLens.z>.5 && features.x>.5 && habitat.y>.5 && habitat.z<.5 &&

@@ -95,7 +95,13 @@ vec2 lakeSlope(vec2 p,vec2 pixel,float range,float shelter,float rain,float fetc
     shortWave+=.42*lead*micro*smoothstep(.18,.73,range);
   }
   vec2 fineWave=shortWave*(.79+.62*breeze.x+.31*rain)*clamp(1.+.31*longWave.y,.64,1.5);
+  // Raise only short-wave contrast on exposed open water. Keep the
+  // advected spectrum, shore protection, long swell and ice intact.
   vec2 amplitude=.083*breeze;
+  amplitude.x*=1.+.46*sq(1.-sat(energy.x))*fetch*sqrt(shelter);
+  // A local gust raises the short crests first. The two spatial gust
+  // maps still drive shelter, propagation, and decay of the longer swell.
+  amplitude.x*=1.+.28*lensWarp.w*fetch*patchWind;
   vec2 wave=longWave*amplitude.y+fineWave*amplitude.x;
   float strength=(.29+.71*sqrt(range))*(.74+.52*patchWind);
   // Residual rolling water between fresh wind streaks has little glint.

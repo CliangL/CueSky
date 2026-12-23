@@ -15,7 +15,7 @@ vec4 traceDeck(vec2 p,int layer){
   vec2 drift=ice?cirrusDrift.xy:(mid?cloudDrift.zw:cloudDrift.xy);
   float t=air.x*cloudForm.y*(ice?.00084:(mid?.0021:.0031));
   vec2 slope=columnSlope(p);
-  vec2 center=slope-drift*vec2(3.25,2.25);
+  vec2 center=slope-deckTravel(drift);
 #if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
   vec2 travel=vec2(0.);
   if(ice){
@@ -88,6 +88,21 @@ vec4 traceDeck(vec2 p,int layer){
     start.xy+=vec2(.062*curl,.075*billow);
   }
 #endif
+  // Moist updrafts roll through the low deck even in still air. Sample
+  // in the drifting parcel, not screen space. The sheared column keeps
+  // its centroid so a wind change doesn't displace the cloud base.
+  if(layer==0){
+    float wet=smoothstep(.38,.91,amount)*lowerAir.z;
+    vec3 parcel0=vec3(center*vec2(.41,.57)+seed,.19+1.75*t);
+    float lift0=textureLod(shapeTexture,parcel0,0.).r-.8;
+    float curl0=textureLod(shapeDetailTexture,parcel0.yzx*1.72+vec3(.0,-t,t),0.).r-.71;
+    vec2 shear0=wet*vec2(.13*curl0-.06*lift0,.14*lift0+.04*curl0);
+    start.xy-=.5*shear0;
+    stepV.xy+=shear0;
+    start.z+=wet*(.14*lift0+.055*curl0);
+    feed+=wet*(.21*lift0-.12*curl0);
+    shapeDetailOffset.z-=wet*(.21*curl0+.22*lift0);
+  }
   vec4 coverage=ice?vec4(0,0,.60*feed,0):mid?vec4(0,feed+.09,0,0):vec4(feed,0,0,0);
   vec3 L=normalize(cloudLight.xyz);
   vec3 lightStep=L*vec3(scale,.57)*.081;
@@ -186,17 +201,32 @@ vec4 traceDeck(vec2 p,int layer){
 // Four cumulative segments, to stop at the depth of the photographed
 // receiver. The valley model controls where water can condense.
 vec4 fogColumn(vec2 p){
-  vec3 ray=vec3(p.x-.5,1.,camera.y-p.y);
+  vec3 ray=vec3(valleyRay(p.x),valleyHorizon()-p.y);
+  // Keep the world coordinates of a parcel independent of viewing range.
+  // Ground and low air are separately integrated. Do not multiply wind
+  // travel by the view distance, which would stretch fog as time passes.
+  vec2 ground=vec2(air.y,lensWarp.z);
+  vec2 drift=mix(ground,cloudDrift.xy,.38);
+  float time=air.x*.001;
   float sum=0.;
   vec4 depths;
-  for(int i=0;i<8;i++){
-    float dist=.40+(float(i)+.5)*.075;
+  // Integrate four intervals up to the land depth, with four samples
+  // per interval. A closer bank terminates the ray before the rear veil.
+  for(int i=0;i<16;i++){
+    float dist=.40+(float(i)+.5)*.0375;
     vec3 q=ray*dist;
-    q.xy-=mix(vec2(air.y,lensWarp.z),cloudDrift.xy,.36*dist);
-    q.z-=air.x*.00053;
-    float f=textureLod(shapeTexture,q*vec3(1.5,1.34,5.6),0.).r;
-    sum+=smoothstep(.62,.96,f);
-    if(i%2==1)depths[i/2]=sum/8.;
+    q.xy-=drift;
+    float bubble=field(q.xy*vec2(2.35,3.1)+vec2(-3.,4.)*time)-.5;
+    // Lift is local to the passing billow. The centre of the bank stays
+    // at its calibrated altitude, including a long run of calm weather.
+    q.z+=.038*bubble;
+    q.x+=.026*bubble;
+    vec3 cell=q*vec3(1.24,1.42,6.8);
+    float f=textureLod(shapeTexture,cell+vec3(.0,.0,-1.6*time),0.).r;
+    float billow=textureLod(shapeTexture,cell*.51+vec3(.51,.17,1.2*time),0.).r;
+    float mass=smoothstep(.64,.94,.67*f+.33*billow);
+    sum+=mass;
+    if(i%4==3)depths[i/4]=sum/16.;
   }
   return depths;
 }
@@ -206,5 +236,5 @@ void main(){
     int layer=int(row);
     float v=fract(row)*(layer==2?2.:1.);
     frag=traceDeck(vec2(uv.x,v*max(.15,skyHorizon()+.067)-.036),layer);
-  }else frag=fogColumn(vec2(uv.x,camera.y-.23+(row-2.5)*.46));
+  }else frag=fogColumn(vec2(uv.x,valleyHorizon()-.23+(row-2.5)*.46));
 }

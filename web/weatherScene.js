@@ -10,7 +10,7 @@ import {
 } from "./weatherTiming.js";
 import { createEnvironmentTrack } from "./environment.js";
 import { cloudMotion } from "./landscape/cloud-state.js";
-import { expand, lunarTilt, project } from "./landscape/regions.js";
+import { expand, gustEnvelope, lunarTilt, project } from "./landscape/regions.js";
 import { canvasLight, particleProfile } from "./landscape/conditions.js";
 import { createGlass } from "./glass.js";
 import { glassRefresh, sampleGlass } from "./glassLens.js";
@@ -682,7 +682,7 @@ export function createWeather(canvas, image, world, host = {}) {
     );
     if (quiet && !changing && !skyChanging) dt = 0;
     t += dt;
-    const gust = 0.5 + 0.32 * sin(t * 1.3) + 0.18 * sin(t * 2.75);
+    const gust = gustEnvelope(t);
     const config = options.config || {};
     const indoor = skyMap?.type === "interior";
     const native = skyMap?.native || skyMap?.resources?.version === 2;

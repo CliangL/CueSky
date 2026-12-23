@@ -3,7 +3,7 @@
 uniform sampler2D opticsData;
 uniform vec4 skyLens; // horizon, horizontal FOV, optics present, visibility loss
 uniform vec4 opticalAtlas; // cirrus and deck extents in normalised texture rows
-uniform vec4 lensWarp; // vertical limit, radians per unit, forward surface drift
+uniform vec4 lensWarp; // vertical limit, radians per unit, forward surface drift, surface gust
 uniform vec4 lowerAir; // ceiling descent, scud, moisture, mixing
 uniform vec4 deckDay, deckWarm, deckMoon; // low, middle, high, ground fog
 
@@ -24,22 +24,6 @@ vec4 skyStrip(vec2 q,float lod) {
   return a;
 }
 
-// Displacement along the line of sight approaches zero at the two ends
-// of the field. Two overlapping parcels take turns entering from overhead.
-// No folding, reversal at texture edges, or drift proportional to uptime.
-vec4 parcel(vec2 q,vec2 wind,float extent,float lod) {
-  float s=fract(.5+wind.y*2.6)-.5;
-  float travel=.93*q.y*(1.-q.y);
-  vec2 a=vec2(q.x-wind.x,(q.y-s*travel)*extent);
-  vec4 primary=skyStrip(a,lod);
-  float blend=smoothstep(.055,.445,abs(s));
-  if(blend<=.0)return primary;
-  vec2 b=vec2(a.x+.413,a.y+.5*sign(s)*travel*extent);
-  return mix(primary,skyStrip(b,lod),blend);
-}
-
-vec4 parcel(vec2 q,vec2 wind,float extent){return parcel(q,wind,extent,0.);}
-
 #ifdef VOLUME_CLOUDS
 // All rays (including reflection and shadow lookups) share this projection.
 // Soften the pole on panoramic photographs. Keep the calibrated elevation
@@ -57,10 +41,54 @@ vec2 columnSlope(vec2 p){
   float up=max(0.,sin(elev));
   return vec2(sin(az),cos(az))*cos(elev)*inversesqrt(.045+up*up);
 }
+// Follow the same horizontal distance through a cloud in either wind
+// direction. The angular displacement is set by the ray/height ratio.
+vec2 deckTravel(vec2 drift){return 3.25*drift;}
+#endif
+
+// Optical detail is authored in camera coordinates. Trace a ray backwards
+// through the moving deck, in the original lens, before sampling the strip.
+// The near limit keeps the turnover above the camera outside the kernel.
+vec3 parcelLens(vec2 p,float span){
+#ifdef VOLUME_CLOUDS
+  vec2 ray=columnSlope(p);
+  float inverseRange=inversesqrt(.87+dot(ray,ray));
+  vec2 axis=ray*inversesqrt(.002+dot(ray,ray));
+  return vec3(1.25*inverseRange*axis,span/skyFov());
+#else
+  return vec3(0.,0.,0.);
+#endif
+}
+vec2 traceParcel(vec2 q,vec3 lens,float phase,float extent){
+#ifndef VOLUME_CLOUDS
+  return vec2(q.x,(q.y-.93*phase*q.y*(1.-q.y))*extent);
+#else
+  vec2 past=lens.xy*phase;
+  // atan resolves apparent expansion to either side of the camera.
+  // Integrate elevation between the fixed zenith and horizon instead of
+  // translating every pixel down by a constant amount.
+  q.x+=lens.z*atan(past.x,1.-past.y);
+  q.y*=(1.-past.y)/(1.-past.y*q.y);
+  return vec2(q.x,q.y*extent);
+#endif
+}
+// Two overlapping parcels enter from overhead. Fade the outgoing one
+// before wrapping, including when the integrated wind reverses.
+vec4 parcel(vec2 q,vec2 wind,vec3 lens,float extent,float lod){
+  float s=fract(.5+wind.y*2.6)-.5;
+  q.x-=wind.x;
+  vec4 primary=skyStrip(traceParcel(q,lens,s,extent),lod);
+  float blend=smoothstep(.055,.445,abs(s));
+  if(blend<=.0)return primary;
+  vec2 other=traceParcel(q+vec2(.413,0.),lens,s-.5*sign(s),extent);
+  return mix(primary,skyStrip(other,lod),blend);
+}
+
+#ifdef VOLUME_CLOUDS
 vec4 volumeAt(vec2 p,float layer){
   vec2 q=vec2(p.x,(p.y+.036)/max(.15,skyHorizon()+.067));
   vec2 drift=layer==2.?cirrusDrift.xy:mix(cloudDrift.xy,cloudDrift.zw,layer);
-  vec2 v=columnSlope(p)-drift*vec2(3.25,2.25);
+  vec2 v=columnSlope(p)-deckTravel(drift);
   vec2 flow=vec2(.0041,-.0031)*air.x*cloudForm.y;
   float roll=field(v*vec2(1.46,1.36)+flow*.43)-.5;
   float grain0=field(v*vec2(4.4,4.8)+flow+.24*roll)-.5;
@@ -96,8 +124,21 @@ float cloudFace(vec2 p, float layer, vec4 medium){
   float visible=medium.y*(medium.z-.42);
   return (.62*(shade-lit)+.46*visible+.52*rim+.40*toward-.12)*(.5+.5*direct());
 }
+// The riverbank can be well below the valley. Project and read the
+// fog strip from exactly the same origin as the receiving slope.
+float valleyHorizon(){
+#ifdef PHOTO_LIGHTING
+  return skyHorizon();
+#else
+  return camera.y;
+#endif
+}
+vec2 valleyRay(float x){
+  float az=(x-.5)*skyFov();
+  return vec2(sin(az),cos(az));
+}
 float suspended(vec2 p,float path){
-  float v=clamp((p.y-camera.y+.23)/.23,.003,.997);
+  float v=clamp((p.y-valleyHorizon()+.23)/.23,.003,.997);
   vec4 d=textureLod(volumeAtlas,vec2(p.x,(2.5+.5*v)/3.),0.);
   float s=clamp((path-.40)/.15,0.,4.);
   float a=mix(mix(.0,d.x,sat(s)),d.y,sat(s-1.));
@@ -113,7 +154,7 @@ vec2 iceAxes(vec2 q){
   return .56*vec2(dot(q,axis),dot(q,vec2(-axis.y,axis.x)));
 }
 vec2 iceTravel(){
-  return iceAxes(cirrusDrift.xy*vec2(3.25,2.25));
+  return iceAxes(deckTravel(cirrusDrift.xy));
 }
 vec2 iceParcel(vec2 slope,vec2 travel){
   // Transport the intersection with the ice deck, in lens space.
@@ -191,7 +232,7 @@ float iceCloud(vec2 p,out vec2 structure){
   if(hasSkyAtlas()){
     vec2 q=vec2(.044+.909*p.x,.017+1.83*min(.52,abs(p.y)));
     q.y+=.008*eddy;
-    sheet=parcel(q,drift,opticalAtlas.x).a;
+    sheet=parcel(q,drift,parcelLens(p,.909),opticalAtlas.x,0.).a;
   }else{
     float stripe=field(v*vec2(.65,6.5)+vec2(.15*eddy,.07*eddy));
     sheet=sat(1.46*(stripe+.64*eddy-.36));
@@ -258,8 +299,9 @@ vec2 middleCloud(vec2 p){
     float h=sat(abs(p.y)/max(.18,skyLens.x));
     vec2 q=vec2(.37+1.15*p.x,.09+.82*h)+.026*(medium.w-.35);
     vec2 wind=cloudDrift.zw;
-    float fine=parcel(q,wind,1.).r;
-    float body=parcel(q,wind,1.,4.).r;
+    vec3 lens=parcelLens(p,1.15);
+    float fine=parcel(q,wind,lens,1.,0.).r;
+    float body=parcel(q,wind,lens,1.,4.).r;
     vec2 mid=cloudRelief(medium,fine,body);
     float face=cloudFace(p,1.,medium);
     mid.x+=cloudForm.w*(.035+.32*face-.085*medium.y)+.58*deckMoon.y*face;
@@ -288,13 +330,14 @@ vec2 middleCloud(vec2 p){
     q+=vec2(.012,.009)*shapeSeed.yw*(roll+eddy);
 #endif
     q.y=clamp(q.y,.006,extent-.007);
-    vec2 c=parcel(vec2(q.x,q.y/extent),drift,extent).rg;
+    vec3 lens=parcelLens(p,.909);
+    vec2 c=parcel(vec2(q.x,q.y/extent),drift,lens,extent,0.).rg;
 #ifdef VOLUME_CLOUDS
     vec2 center=vec2(q.x,clamp(q.y/extent,.06,.94));
-    vec2 face=parcel(center,drift,extent,4.5).rg;
+    vec2 face=parcel(center,drift,lens,extent,4.5).rg;
     vec2 lightRay=weatherUV(sun.xy-p);
     vec2 towardSun=lightRay*inversesqrt(.0001+dot(lightRay,lightRay));
-    vec2 shoulder=parcel(center+towardSun*vec2(.012,.042),drift,extent,4.5).rg;
+    vec2 shoulder=parcel(center+towardSun*vec2(.012,.042),drift,lens,extent,4.5).rg;
     float exposure=clamp((shoulder.g-face.g)*1.8+(shoulder.r-face.r),-.65,.65);
     // Preserve the original fine fibres, replace part of the baked light.
     c.r+=cloudForm.w*(.62*(.70-face.r)+.26*cloudFace(p,1.,medium)+.18*exposure);
@@ -365,6 +408,12 @@ vec4 lowCloud(vec2 p,out float aspectLight){
   vec2 shear=vec2(field(v*1.49+vec2(layerT,-layerT)),field(v*1.63+vec2(-layerT,.31*layerT)))-.5;
   q+=vec2(.009,.018)*shear+vec2(.007*(m.w-.33),.007*(m.w-.39))+.003*(m.y-.5);
   q+=vec2(.012,.017)*shapeSeed.xz*shear;
+  // Drive cloud detail with the evolving optical column. Keep the plate
+  // sharp and its top and bottom registered through a full wrap.
+  float boil=lowerAir.z*smoothstep(.38,.91,cover.y);
+  float vapor=field(v*vec2(2.6,1.7)+vec2(-2.4,3.1)*layerT+.17*shear)-.5;
+  float fold=field(v*vec2(4.8,3.1)+vec2(4.,-2.8)*layerT+.18*vapor)-.5;
+  q+=boil*vec2(.012*fold-.008*vapor,h*(1.-h)*(.108*vapor+.061*fold));
   q.y=clamp(q.y,.005,.994);
 #endif
   float fine,body,puff=0.,fibres=0.;
@@ -373,12 +422,13 @@ vec4 lowCloud(vec2 p,out float aspectLight){
 #endif
   if(hasSkyAtlas() || (skyLens.z<.5 && textureSize(opticsData,0).x>1)){
     float extent=hasSkyAtlas()?opticalAtlas.y:1.;
-    vec3 detail=parcel(q,drift,extent).rgb;
+    vec3 lens=parcelLens(p,.909);
+    vec3 detail=parcel(q,drift,lens,extent,0.).rgb;
     fine=mix(detail.b,detail.r,fibres);
     // Mips never bleed across the horizon into the forest or lake.
     vec2 coarse=vec2(q.x,clamp(q.y,.041,.955));
     float lod=hasSkyAtlas()?4.7:4.;
-    vec3 bulk=parcel(coarse,drift,extent,lod).rgb;
+    vec3 bulk=parcel(coarse,drift,lens,extent,lod).rgb;
     body=mix(bulk.b,bulk.r,fibres);
     // A detached fair-weather cloud carries cumulus fibres in the same
     // parcel as the low deck. Keep just one opacity and one wind vector.
@@ -394,7 +444,7 @@ vec4 lowCloud(vec2 p,out float aspectLight){
     vec2 side=offset*inversesqrt(.002+dot(offset,offset));
     vec2 lit=coarse+vec2(.0065,.020)*side;
     lit.y=clamp(lit.y,.041,.955);
-    vec3 sideFace=parcel(lit,drift,extent,lod).rgb;
+    vec3 sideFace=parcel(lit,drift,lens,extent,lod).rgb;
     float shoulder=mix(sideFace.b,sideFace.r,fibres);
     aspectLight=clamp(4.1*(shoulder-body),-1.,1.);
     // Ragged fragments below the main ceiling. A separate footprint and
@@ -406,7 +456,7 @@ vec4 lowCloud(vec2 p,out float aspectLight){
       uv0+=vec2(.011*scud,.042*roll);
       vec2 flow=.57*drift+.18*vec2(air.y,lensWarp.z);
       uv0.y=clamp(uv0.y,.035,.96);
-      float rags=parcel(uv0,flow,extent,1.65).b;
+      float rags=parcel(uv0,flow,parcelLens(p,.627),extent,1.65).b;
       float bank=smoothstep(.07,.78,.46+.82*scud+.45*roll+.84*(.61-rags));
       float opacity=lowerAir.y*(.32+.91*bank);
       fine=mix(fine,rags-.063*bank,opacity);
@@ -419,6 +469,11 @@ vec4 lowCloud(vec2 p,out float aspectLight){
   }
   // Broken stratus is cut by the large-scale humidity field. A sunlit
   // wisp on a dark roll must remain visible even when its luminance rises.
+#ifdef VOLUME_CLOUDS
+  float billow=boil*(.084*vapor+.044*fold+.06*(m.w-.35));
+  fine+=billow;
+  body+=.74*billow;
+#endif
   float relief=fine-body;
 #ifdef PORTABLE_CLOUDS
   vec2 deck=cloudRelief(m,fine,body);

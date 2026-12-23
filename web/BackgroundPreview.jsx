@@ -8,6 +8,7 @@ import React, {
 import { createPortal } from "react-dom";
 import {
   ChevronDown,
+  ArrowUp,
   ChevronUp,
   Cloud,
   CloudDrizzle,
@@ -47,6 +48,7 @@ const icons = {
   storm: CloudLightning,
   snow: CloudSnow,
 };
+const directions = ["北", "东北", "东", "东南", "南", "西南", "西", "西北"];
 const times = [
   ["dawn", "晨曦"],
   ["sunrise", "日出"],
@@ -88,6 +90,7 @@ function Controls({ config, mobile, show, saveSet, exit }) {
   const [weather, setWeather] = useState("cloudy");
   const [highCloud, setHighCloud] = useState(false);
   const [wind, setWind] = useState(null);
+  const [windFrom, setWindFrom] = useState(null);
   const [point, setPoint] = useState("sunset");
   const [alpine, setAlpine] = useState(false);
   const custom = (mobile && config.mobileWall) || config.wall;
@@ -113,11 +116,13 @@ function Controls({ config, mobile, show, saveSet, exit }) {
   const reading = useMemo(
     () =>
       previewReading(
-        { weather, wind: speed, minute, highCloud: overcast && highCloud },
+        { weather, wind: speed, windFrom, minute, highCloud: overcast && highCloud },
         day,
       ),
-    [day, weather, speed, minute, overcast, highCloud],
+    [day, weather, speed, windFrom, minute, overcast, highCloud],
   );
+  const heading = reading.live.wind_direction_10m;
+  const direction = directions[Math.round(heading / 45) % 8] + "风";
   const time = clock(minute);
   const solar =
     day.sunrise != null && day.sunset != null && day.sunrise < day.sunset;
@@ -312,6 +317,30 @@ function Controls({ config, mobile, show, saveSet, exit }) {
                   <RotateCcw size={16} />
                 </button>
               )}
+            </div>
+            <div className="sceneBearing">
+              <label>
+                <ArrowUp size={17} aria-hidden="true" style={{transform: `rotate(${heading}deg)`}} />
+                风向
+                <input
+                  type="range"
+                  aria-label="风向"
+                  aria-valuetext={`${direction}，来向 ${heading} 度`}
+                  min="0" max="359"
+                  value={heading}
+                  onChange={(e) => setWindFrom(e.target.valueAsNumber)}
+                />
+                <span>{direction} {heading}°</span>
+              </label>
+              <button
+                aria-label="恢复分层风向"
+                title="恢复各高度的默认风向"
+                onClick={() => setWindFrom(null)}
+                disabled={windFrom === null}
+              >
+                <RotateCcw size={14} />
+                分层风
+              </button>
             </div>
             {overcast && (
               <div className="sceneChoice sceneClouds">

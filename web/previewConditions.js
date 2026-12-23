@@ -122,7 +122,7 @@ function solarDay(config, season, year, month, day) {
 }
 
 export function previewReading(
-  { weather, wind, minute, highCloud = false },
+  { weather, wind, windFrom, minute, highCloud = false },
   day,
 ) {
   const now = day.midnight + minute * minuteMs;
@@ -132,6 +132,9 @@ export function previewReading(
     samples[weather === "overcast" && highCloud ? "highOvercast" : weather];
   const { sun } = climate(null, day.lat, day.lon, now);
   const speed = Math.min(60, Math.max(0, wind ?? selected.wind));
+  // A manual bearing is the meteorological source, clockwise from north.
+  // Align the layers for controlled tests but retain their speed ratios.
+  const heading = Number.isFinite(windFrom) ? ((windFrom % 360) + 360) % 360 : null;
   // An isolated summer snow shower must not freeze the lake. For winter
   // rain, leave open water and some ice after several milder days.
   const winter = day.season === "winter";
@@ -157,14 +160,14 @@ export function previewReading(
     cloud_cover_mid: mid,
     cloud_cover_high: high,
     wind_speed_10m: speed,
-    wind_direction_10m: 98,
+    wind_direction_10m: heading ?? 98,
     wind_gusts_10m: speed * (weather === "storm" ? 1.8 : 1.25),
     wind_speed_850hPa: speed * 1.4,
-    wind_direction_850hPa: 86,
+    wind_direction_850hPa: heading ?? 86,
     wind_speed_600hPa: speed * 2.1,
-    wind_direction_600hPa: 252,
+    wind_direction_600hPa: heading ?? 252,
     wind_speed_300hPa: speed * 3.2,
-    wind_direction_300hPa: 274,
+    wind_direction_300hPa: heading ?? 274,
   };
   return { live, now };
 }

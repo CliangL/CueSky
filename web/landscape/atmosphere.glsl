@@ -182,7 +182,48 @@ vec3 cloudAt(vec2 p){
 float depthCloud(vec3 c){
   return 1.-(1.-c.x)*(1.-c.y)*(1.-c.z);
 }
-float cloudShadow(vec2 p,vec3 direction){
+// Broken daylight only. Leave closed skies, moonlight, rain and snow
+// on the calibrated path, including scenes without a mountain profile.
+float brokenLight(){
+#ifdef VOLUME_CLOUDS
+  float sunward=features.y*cloudLayout.z*smoothstep(4.,18.,sun.z)*smoothstep(.04,.48,direct());
+  float gaps=smoothstep(.035,.24,cover.y)*(1.-smoothstep(.63,.91,cover.x));
+  return sunward*gaps*(1.-smoothstep(0.,.10,climate.y+focus.w+climate.z));
+#else
+  return 0.;
+#endif
+}
+#ifdef VOLUME_CLOUDS
+// A light above/outside the camera can clamp the original shadow ray to
+// a single atlas edge. Project a finite footprint onto the same evolving
+// decks, filtering only opacity. Keep each kernel inside its own strip.
+vec2 softFootprint(vec2 p,vec3 direction,float path){
+  vec2 origin=vec2(.5,.42)+vec2(.14*direction.x,-.16*direction.y);
+  float scale=clamp(.31/max(.08,cloudLayout.y),.65,1.18);
+  // Looking farther along the ground goes up the picture, but down
+  // towards the horizon in the cloud atlas. Preserve the wind sign.
+  vec2 offset=vec2((p.x-.5)*.54,(skyHorizon()-p.y)*.63+.24*(path-.54));
+  vec2 q=clamp(origin+scale*offset,vec2(.022,.055),vec2(.978,.945));
+  q.y/=3.;
+  const vec2 d=vec2(.010,.009);
+  float body=textureLod(volumeAtlas,q,0.).y;
+  float edge=textureLod(volumeAtlas,q+d,0.).y+textureLod(volumeAtlas,q-d,0.).y
+           +textureLod(volumeAtlas,q+vec2(d.x,-d.y),0.).y
+           +textureLod(volumeAtlas,q+vec2(-d.x,d.y),0.).y;
+  float low=smoothstep(.02,.66,.36*body+.16*edge);
+  // A higher layer spans more ground. Keep its own drift and attenuation
+  // even where the sun is outside the photographed field of view.
+  float mid=0.;
+  if(cover.z>.001){
+    vec2 m=clamp(origin+.44*offset,vec2(.04,.08),vec2(.96,.92));
+    m.y=(1.+m.y)/3.;
+    mid=.5*textureLod(volumeAtlas,m,0.).y
+       +.25*(textureLod(volumeAtlas,m+d,0.).y+textureLod(volumeAtlas,m-d,0.).y);
+  }
+  return vec2(low,mid);
+}
+#endif
+float cloudShadow(vec2 p,vec3 direction,sampler2D ranges){
   if(cover.x<=.002 || direction.z<=0.)return 0.;
   // A shadow follows the illuminated point across the ground, while the
   // elevation of the light ray is independent of the receiving pixel.
@@ -201,6 +242,17 @@ float cloudShadow(vec2 p,vec3 direction){
   vec4 lower=lowCloud(lens+lowFootprint);
   float footprint=baseCoverage(1.,elevation,lower);
   vec2 middle=middleCloud(lens+ground*vec2(.29,.38));
+#ifdef VOLUME_CLOUDS
+  float light=brokenLight();
+  if(light>.001){
+    float path=textureLod(ranges,p,3.).r;
+    float slope=smoothstep(.16,.45,path);
+    // Blend before combining layer extinction. The reflection and full-size land pass share this alpha.
+    vec2 deck=softFootprint(p,direction,path);
+    footprint=mix(footprint,deck.x,.86*light*slope);
+    middle.y=mix(middle.y,deck.y,.58*light*slope);
+  }
+#endif
   float high=iceCloud(lens+ground*vec2(.16,.20));
   float eclipse=depthCloud(vec3(footprint*(.99-.12*lower.x),
         middle.y*(.98-.24*middle.x),high*.58));
