@@ -62,14 +62,16 @@ test("only a signed-in owner can request the exact available release",async t=>{
   assert.equal((await send({...install,image:"other"})).status,400);
   assert.equal((await send({...install,version:"99.0.1"})).status,409);
   assert.equal((await send(install)).status,503);
-  assert.equal((await send({action:"rollback",version:target})).status,409);
+  assert.equal((await send({action:"rollback",version:target})).status,400);
 });
 
 test("a disconnected poll is redelivered, but only one agent can claim it",async t=>{
   const {send,poll,ready,base,target,version,update}=await setup(t);
   await send({action:"check"});
-  const first=poll();
+  const first=poll({previous:target});
   await ready();
+  assert(!Object.hasOwn((await send()).body, "previous"));
+  assert.equal((await send({action:"rollback",version:target})).status,400);
   const install={action:"install",version:target};
   assert.equal((await send(install)).status,202);
   const job=JSON.parse((await first).text);
@@ -81,7 +83,7 @@ test("a disconnected poll is redelivered, but only one agent can claim it",async
   assert.equal(await approved(job,{version},base),true);
   update(version);
   assert.equal(await approved(job,{version},base),false);
-  assert.equal(await approved({...job,action:"rollback"},{version},base),false);
+  assert.equal(await approved({...job,action:"rollback"},{version,previous:target,previousId:"a".repeat(64)},base),false);
   const last=poll({result:{id:job.id,state:"restored",at:Date.now()}});
   await ready();
   const state=(await send()).body;

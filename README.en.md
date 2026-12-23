@@ -17,7 +17,7 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bo
 | [Desktop layout](#your-browser-desktop) | Search and import bookmarks, switch between LAN and external addresses, and arrange shortcuts and cards |
 | [Widgets](#desktop-widgets) | Read news and RSS feeds, play local music, track tasks and compare cities side by side |
 | [Family access](#using-cuesky-on-a-nas) | Manage shared wallpapers, control access and connect your own monitoring and network dashboards |
-| [Installation](#install-with-docker) | Choose an image or offline bundle, change the port, back up your desktop, [upgrade or roll back](community/UPGRADE.md) |
+| [Installation](#install-with-docker) | Choose an image or offline bundle, change the port, back up your desktop, [upgrade or migrate](community/UPGRADE.md) |
 
 [Seasonal gallery](#one-river-bend-four-seasons) · [How it works](#how-the-landscape-comes-together) · [FAQ](#faq) · [License and feedback](#license-and-feedback)
 

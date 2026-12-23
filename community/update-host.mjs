@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Opt-in host process. The only operation accepted over the private poll is
-// installation of the independently checked release or the recorded rollback.
+// installation of the independently checked release.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
-import { realpath, readFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { createUpdates, newerVersion } from "./updates.mjs";
 import { officialCenter } from "./gallery/sources.mjs";
@@ -30,23 +30,12 @@ async function instance(dir) {
   if (config.split(",")[0] !== join(dir,"community/compose.release.yaml")) throw Error("安装目录不符");
   const image = await docker("inspect","--format","{{.Image}}",id);
   const version = await label(image);
-  let previous = null, previousId;
-  try {
-    const selected = await readFile(join(dir,"community/compose.selected.yaml"),"utf8");
-    const [,format,,current,,prev] = selected.split("\n")[0].split(" ");
-    if (["CueSky-v1","CueSky-v2"].includes(format) && "sha256:"+current === image && digest.test(prev)) {
-      previous = await label("cuesky-kept:"+prev);
-      previousId = prev;
-    }
-  } catch { /* No local rollback available. */ }
-  return {id,version,previous,previousId};
+  return {id,version};
 }
 
 export async function approved(job, current, base) {
   if (!job || Object.keys(job).sort().join(",") !== "action,id,version" ||
       typeof job.id !== "string" || !/^[a-f0-9-]{36}$/.test(job.id) || !validVersion(job.version)) return false;
-  if (job.action === "rollback")
-    return digest.test(current.previousId) && job.version === current.previous;
   if (job.action !== "install" || !newerVersion(job.version,current.version)) return false;
   const checker = createUpdates({base,version:current.version});
   try {
@@ -58,11 +47,10 @@ export async function approved(job, current, base) {
 async function work(dir, job, current) {
   if (!await approved(job,current,process.env.CUESKY_CENTER_URL || officialCenter))
     return {state:"rejected"};
-  const action = job.action === "install" ? job.version : "rollback";
   const env = {...process.env,CUESKY_INSTALL_DIR:dir,CUESKY_EXPECT_CONTAINER:current.id,
-    CUESKY_EXPECT_PREVIOUS:current.previousId || "",CUESKY_MIGRATE:""};
+    CUESKY_MIGRATE:""};
   try {
-    const {stdout} = await run("sh",[join(import.meta.dirname,"upgrade.sh"),action],{env,maxBuffer:16*1024*1024});
+    const {stdout} = await run("sh",[join(import.meta.dirname,"upgrade.sh"),job.version],{env,maxBuffer:16*1024*1024});
     return {state:"success",backup:stdout.includes("已核验冷备卷")};
   } catch (err) {
     // Docker/Compose output may contain private configuration. Never forward it.
@@ -79,7 +67,7 @@ if (import.meta.main) {
     try {
       const current = await instance(dir);
       const raw = await docker("exec","-i",current.id,"node","community/system-update.mjs",
-        JSON.stringify({previous:current.previous,result}));
+        JSON.stringify({result}));
       disconnected = false;
       const job = JSON.parse(raw);
       if (job.id) {

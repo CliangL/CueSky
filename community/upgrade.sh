@@ -17,10 +17,10 @@ release() {
     *) return 1 ;;
   esac
 }
-[ "$#" = 1 ] || fail '用法：sh community/upgrade.sh 版本号或镜像摘要 | rollback | up'
+[ "$#" = 1 ] || fail '用法：sh community/upgrade.sh 版本号或镜像摘要 | up'
 action=$1
 case "$action" in
-  up|rollback) ;;
+  up) ;;
   *)
     case "$action" in
       "$repo"[:@]*) target=$action ;;
@@ -242,11 +242,6 @@ case "$action" in
     start "$current" "$saved_hash" || fail '当前版本未通过启动检查。'
     printf '已启动 %s。\n' "$source"
     exit 0 ;;
-  rollback)
-    hex "$previous" || fail '尚无可回退的版本。'
-    [ -z "${CUESKY_EXPECT_CONTAINER:-}" ] || [ "$previous" = "${CUESKY_EXPECT_PREVIOUS:-}" ] ||
-      fail '回退目标已变化。'
-    target=$prior_source next=$previous ;;
   upgrade)
     [ "$(inspect '{{.State.Health.Status}}')" = healthy ] || fail '原服务尚未健康，请先检查。' ;;
 esac
@@ -273,9 +268,22 @@ if [ "$action" = upgrade ]; then
   next=${pulled#sha256:}
   [ -z "${CUESKY_OFFLINE_IMAGE_ID:-}" ] || [ "$pulled" = "$CUESKY_OFFLINE_IMAGE_ID" ] || exit 1
   hex "$next" || fail '无法验证新镜像。'
-  if [ -n "${CUESKY_EXPECT_CONTAINER:-}" ] || [ "${CUESKY_MIGRATE:-}" = 1 ]; then
-    version=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$pulled")
-    [ "$version" = "${target##*:}" ] || fail '发行版本与镜像标签不一致。'
+  version=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$pulled")
+  case "$target" in
+    *@sha256:*) ;;
+    *) tag=${target##*:}; [ "$version" = "${tag#v}" ] || fail '发行版本与镜像标签不一致。' ;;
+  esac
+  if [ "$current" != "$next" ]; then
+    docker exec "$container" node -e '
+      const parse = v => {
+        const m = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v);
+        if (!m) process.exit(1);
+        return m.slice(1).map(n => n === undefined ? Infinity : Number(n));
+      };
+      const a = parse(process.argv[1]), b = parse(require("./package.json").version);
+      const i = a.findIndex((n,i) => n !== b[i]);
+      if (i < 0 || a[i] < b[i]) process.exit(1);
+    ' -- "$version" || fail '只允许升级到更高版本，未切换服务。'
   fi
 fi
 if [ "$current" = "$next" ]; then printf '已是同一镜像，无需切换。\n'; exit 0; fi
@@ -286,9 +294,9 @@ selection "$current" "$source" "$previous" "$prior_source" pending >"$lock/resto
 restore_hash=$(config_hash "cuesky-kept:$current" -f "$lock/restore")
 selection "$current" "$source" "$previous" "$prior_source" "$restore_hash" >"$lock/restore"
 if [ "${CUESKY_MIGRATE:-}" = 1 ]; then format=CueSky-v2; fi
-selection "$next" "$target" "$current" "$source" pending >"$lock/next"
+selection "$next" "$target" - - pending >"$lock/next"
 next_hash=$(config_hash "cuesky-kept:$next" -f "$lock/next")
-selection "$next" "$target" "$current" "$source" "$next_hash" >"$lock/next"
+selection "$next" "$target" - - "$next_hash" >"$lock/next"
 [ "$(container_id)" = "$container" ] && [ "$(live_hash)" = "$actual_hash" ] &&
   [ "$(inspect '{{.State.Health.Status}}')" = healthy ] || fail '运行状态已改变，未切换。'
 # Compose records the actual file list on the container. Include the stable

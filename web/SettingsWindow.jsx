@@ -81,7 +81,7 @@ const sections = [
       "设置密码 更改登录密码 后台",
     ],
     ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面"],
-    ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载 回退"],
+    ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载"],
     ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
   ],
 ];
@@ -582,15 +582,11 @@ export function SystemUpdate() {
           return;
         }
         if (j && !next.busy && !next.result && !next.connected && !next.login) {
-          // The previous UI can still be open when rolling back to an older release.
+          // Wait for the host to report recovery if startup failed.
           if (Date.now()-j.start < 90000) return;
         }
         if (!next.busy) job.current = null;
-        setConfirm(choice => {
-          if (!choice || next.busy) return null;
-          const target = choice.action === "install" ? next.latest : next.previous;
-          return choice.version === target && (choice.action === "install" || target !== next.latest) ? choice : null;
-        });
+        setConfirm(choice => !next.busy && choice?.version === next.latest ? choice : null);
         setData(next);
       } catch {
         if (!c.signal.aborted && (!job.current || Date.now()-job.current.start > 180000))
@@ -646,17 +642,14 @@ export function SystemUpdate() {
       {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
         {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
       {confirm ? <div className="settingsGroup updateConfirm">
-        <strong>{confirm.action==="install"?"更新至":"回退至"} v{confirm.version}</strong>
-        <small>将先备份数据卷，再重启服务。{confirm.action==="rollback"
-          ? "回退保留当前数据，请确认旧版能读取当前数据库。":"新版本启动失败时将尝试恢复原版本与数据。"}</small>
+        <strong>更新至 v{confirm.version}</strong>
+        <small>将先备份数据卷，再重启服务。新版本启动失败时将尝试恢复原版本与数据。</small>
         <div className="row"><button type="button" className="pill" onClick={()=>setConfirm(null)}>取消</button>
           <button type="button" disabled={busy||!data.connected} className="primary" onClick={()=>run(confirm)}>
-            {confirm.action==="install"?"确认更新":"确认回退"}</button></div>
+            确认更新</button></div>
       </div> : <div className="row">
         {data.connected && data.latest && <button type="button" className="primary" disabled={busy}
           onClick={()=>setConfirm({action:"install",version:data.latest})}>立即更新</button>}
-        {data.connected && data.previous && data.previous !== data.latest && <button type="button" className="pill" disabled={busy}
-          onClick={()=>setConfirm({action:"rollback",version:data.previous})}>回退到 v{data.previous}</button>}
       </div>}
     </>}
   </div>;

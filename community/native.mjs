@@ -4,14 +4,15 @@ import {cpSync,existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,realpathS
   renameSync,rmdirSync,writeFileSync} from "node:fs";
 import {join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
+import {newerVersion} from "./updates.mjs";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import assert from "node:assert/strict";
 
 process.umask(0o077);
 const [action,target]=process.argv.slice(2);
-assert(["select","rollback","run","status"].includes(action) && process.env.CUESKY_HOME,
-  "Set CUESKY_HOME and choose select <verified kit>, rollback, run or status");
+assert(["select","run","status"].includes(action) && process.env.CUESKY_HOME,
+  "Set CUESKY_HOME and choose select <verified kit>, run or status");
 const base=resolve(process.env.CUESKY_HOME);
 mkdirSync(base,{mode:0o700,recursive:true});
 const home=realpathSync(base);
@@ -39,9 +40,9 @@ async function probe(entry){
 }
 mkdirSync(lock);
 try {
-  const {current,previous}=existsSync(state)?json(state):{};
+  const {current}=existsSync(state)?json(state):{};
   if(action==="status"){
-    console.log(JSON.stringify({current:current?.version,previous:previous?.version}));
+    console.log(JSON.stringify({current:current?.version}));
   } else if(action==="run"){
     assert(current,"Select a release first");
     const child=spawn(process.execPath,[service(current)],{
@@ -51,22 +52,19 @@ try {
     const [code]=await once(child,"exit");
     process.exitCode=code??1;
   } else {
-    let next=previous;
-    if(action==="select"){
-      const kit=realpathSync(target);
-      assert(kit!==home && !home.startsWith(kit+sep) && !kit.startsWith(home+sep));
-      const pkg=json(join(kit,"package.json"));
-      assert.equal(pkg.name,"cuesky");
-      assert.ok(pkg.version && kit!==current?.kit,"Use a separate version directory");
-      const dest=mkdtempSync(join(home,"data-"));
-      if(current) cpSync(data(current),dest,{recursive:true,verbatimSymlinks:true,
-        filter(file){assert(!lstatSync(file).isSymbolicLink(),"Unexpected link in data");return true}});
-      next={kit,version:pkg.version,folder:dest.slice(home.length+1)};
-    }
-    assert(next,"No previous generation");
+    const kit=realpathSync(target);
+    assert(kit!==home && !home.startsWith(kit+sep) && !kit.startsWith(home+sep));
+    const pkg=json(join(kit,"package.json"));
+    assert.equal(pkg.name,"cuesky");
+    assert.ok(pkg.version && kit!==current?.kit,"Use a separate version directory");
+    if (current) assert(newerVersion(pkg.version,current.version),"Choose a newer version");
+    const dest=mkdtempSync(join(home,"data-"));
+    if(current) cpSync(data(current),dest,{recursive:true,verbatimSymlinks:true,
+      filter(file){assert(!lstatSync(file).isSymbolicLink(),"Unexpected link in data");return true}});
+    const next={kit,version:pkg.version,folder:dest.slice(home.length+1)};
     await probe(next);
     const tmp=join(lock,"selection.json");
-    writeFileSync(tmp,JSON.stringify({current:next,previous:current}),{flag:"wx"});
+    writeFileSync(tmp,JSON.stringify({current:next}),{flag:"wx"});
     renameSync(tmp,state);
     console.log("CueSky",next.version);
   }

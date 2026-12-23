@@ -20,7 +20,7 @@ if (import.meta.main) {
 }
 
 export function systemUpdate(accounts, updates, version) {
-  let listener, waiting, previous, result, busy, claimed = false, timeout;
+  let listener, waiting, result, busy, claimed = false, timeout;
   function expire() {
     if (busy) result = {id:busy.id,state:"disconnected",at:Date.now()};
     busy = null;
@@ -44,7 +44,6 @@ export function systemUpdate(accounts, updates, version) {
         clearTimeout(timeout);
         busy = null;
         claimed = false;
-        previous = info.previous || null;
         if (info.result && (!result || info.result.at >= result.at)) result = info.result;
         waiting = res;
         const timer = setTimeout(() => res.end("{}"), 25000);
@@ -85,8 +84,8 @@ export function systemUpdate(accounts, updates, version) {
           if (action === "check") await updates.check(true);
           else await updates.automatic(action === "resume");
         } else {
-          requireThat(["install","rollback"].includes(action) && Object.keys(body).length === 2, 400, "无效操作");
-          const target = action === "install" ? updates.version() : previous;
+          requireThat(action === "install" && Object.keys(body).length === 2, 400, "无效操作");
+          const target = updates.version();
           requireThat(target && target === body.version, 409, "版本已变化，请重新检查");
           requireThat(waiting && !waiting.destroyed && !waiting.writableEnded, 503, "请先启动宿主机更新服务");
           busy = {id: randomUUID(), action, version:target};
@@ -97,7 +96,7 @@ export function systemUpdate(accounts, updates, version) {
         }
       }
       res.end(JSON.stringify({version, ...updates.info(), latest:updates.version(),
-        connected:!!waiting, previous, result, busy}));
+        connected:!!waiting, result, busy}));
     } catch (err) {
       req.resume();
       res.statusCode = err instanceof RequestError ? err.status : 500;
