@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, readdir, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { streamSource } from "./sources.mjs";
+import { streamSource, officialCenter, githubRelease } from "./sources.mjs";
 import { infoOrNull, requireValue as check, sha } from "./store.mjs";
 
 export const partBytes = 16 * 1024 ** 2;
@@ -79,9 +79,14 @@ async function matches(file, entry, scratch) {
   return hash.digest("hex") === entry.hash;
 }
 
-async function fetchPart(source, hash, part) {
+async function fetchPart(source, hash, part, relayParts) {
   let size = 0;
-  for await (const chunk of streamSource(source, partName(hash), part.length)) {
+  for await (const chunk of streamSource(
+    source,
+    partName(hash),
+    part.length,
+    relayParts,
+  )) {
     check(size + chunk.length <= part.length, "分片过大");
     part.set(chunk, size);
     size += chunk.length;
@@ -101,7 +106,12 @@ async function staging(folder, path) {
   return old ? openExisting(path, old, true) : open(path, "wx+", 0o600);
 }
 
-export async function downloadParts({ folder, source, entry }) {
+export async function downloadParts({
+  folder,
+  source,
+  entry,
+  relayParts = false,
+}) {
   validateParts(entry);
   check(isHash(entry.hash), "壁纸摘要无效");
   const objects = join(folder, "objects");
@@ -149,7 +159,25 @@ export async function downloadParts({ folder, source, entry }) {
         await at(stage, part, offsets.get(hash));
         check(sha(part) === hash, "本地分片内容已变化");
       } else {
-        await fetchPart(source, hash, part);
+        try {
+          try {
+            await fetchPart(source, hash, part, relayParts);
+          } catch (err) {
+            // A response can stall after HTTP 200. Discard the partial buffer
+            // and read the same immutable part once with a fresh deadline.
+            if (!relayParts || source !== officialCenter + "wallpapers/" ||
+                !(err?.name === "TimeoutError" ||
+                  ["UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT", "ECONNRESET"].includes(err?.cause?.code)))
+              throw err;
+            await fetchPart(source, hash, part, relayParts);
+          }
+        } catch (error) {
+          // Only signed, immutable gallery-v1 parts have a known secondary origin.
+          // Never override withdrawal (404), an integrity failure or a custom feed.
+          if (!relayParts || source !== officialCenter + "wallpapers/" ||
+              entry.revision !== 1 || !error?.retryAtMirror) throw error;
+          await fetchPart(githubRelease, hash, part, false);
+        }
         received += part.length;
       }
       await at(stage, part, start, true);

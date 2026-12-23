@@ -11,8 +11,6 @@ import { publicKey, sha } from "./gallery/store.mjs";
 const clientList =
   "129b38cfc772a2bc7dc994ab4df196700e321d209a6ad01b759bc0d2c0550c0c";
 const pins = {
-  "docs/screenshots/film.webp":
-    "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
   "docs/telegram.jpg":
     "3e5c8baba63c74ea6c389c13284bb9c93eb14bebad3fb01b5d5fab1c4aafc744",
   "docs/screenshots/preview.webp":
@@ -121,8 +119,8 @@ const folders = new Set([
 const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/ci\.ya?ml)$/,
   /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release|config))?\.yaml|UPGRADE\.md|upgrade\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
-  /^community\/(?:accounts|profiles|metrics|inbox|broker|control|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
-  /^community\/(?:assets|desktop|playback-cache|weather-edge)\.test\.mjs$/,
+  /^community\/(?:accounts|profiles|metrics|inbox|broker|control|native|extensions|updates|version|build|mount|news|server|sessions|starter|validate|safety)(?:\.test)?\.mjs$/,
+  /^community\/(?:assets|desktop|environment|playback-cache|weather-edge)\.test\.mjs$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
@@ -251,9 +249,13 @@ async function scanFile(name, absolute, info, frontend) {
     scanText(
       text
         .replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()")
-        .replace(/\]\(https:\/\/cliangl\.github\.io\/CueSky\/(?:\?lang=en)?\)/g, "]()")
         .replace(/\]\(https:\/\/t\.me\/\+oIwRaWavrcQ3ZTM9\)/g, "]()"),
     );
+  } else if (name === "community/gallery/sources.mjs") {
+    scanText(text.replace(
+      /^export const officialCenter = "https:\/\/cueskyupdates[.]cliang[.]fun\/";$/m,
+      "",
+    ));
   } else scanText(text);
 }
 

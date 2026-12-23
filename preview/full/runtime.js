@@ -1,3 +1,4 @@
+export let previewOnly = false;
 let catalog = {wallpapers: []};
 let loading;
 async function loadCatalog(){
@@ -161,10 +162,10 @@ function legacyState() {
 function savedState() {
   try {
     return (
-      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? (accountId ? structuredClone(defaults) : legacyState())
+      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? (accountId || previewOnly ? structuredClone(defaults) : legacyState())
     );
   } catch {
-    return temporary ?? (accountId ? structuredClone(defaults) : legacyState());
+    return temporary ?? (accountId || previewOnly ? structuredClone(defaults) : legacyState());
   }
 }
 
@@ -396,7 +397,11 @@ function storeProfile(data,sync) {
 }
 
 async function loadDesktop() {
-  const [,items,remote] = await Promise.all([loadCatalog(),loadStarter(),remoteDesktop().catch(()=>null)]);
+  const [,items,host] = await Promise.all([loadCatalog(),loadStarter(),
+    fetch("/api/runtime",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
+  previewOnly = host?.previewOnly === true;
+  if (previewOnly) stateKey = "cuesky.demo.v1";
+  const remote = previewOnly ? null : await remoteDesktop().catch(()=>null);
   if (remote?.user?.id) {
     accountId=remote.user.id;
     stateKey="cuesky.profile.v1."+accountId;

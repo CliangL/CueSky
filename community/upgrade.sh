@@ -33,10 +33,11 @@ esac
 
 base=$PWD/community/compose.release.yaml
 lan=$PWD/community/compose.lan.yaml
+config=$PWD/community/compose.config.yaml
 folders=$PWD/community/compose.folders.yaml
 selected=$PWD/community/compose.selected.yaml
 lock=$PWD/community/.cuesky-upgrade.lock
-for file in "$base" "$lan" "$folders" "$selected" .env community/.env; do
+for file in "$base" "$lan" "$folders" "$config" "$selected" .env community/.env; do
   [ ! -L "$file" ] && { [ ! -e "$file" ] || [ -f "$file" ]; } || fail '请使用普通配置文件。'
 done
 [ -f "$base" ] || fail '请在原发行版安装目录运行。'
@@ -49,17 +50,56 @@ for file in .env community/.env; do
 done
 mkdir "$lock" || fail '升级锁已存在，或安装目录不可写。请先检查是否有其他升级进程。'
 switching=no
+stopped=no
+# Keep the original data volume mounted only while the app is stopped.
+# No network, host path or Docker socket is available to these helper jobs.
+cold_backup() {
+  [ "$(docker ps -q --no-trunc --filter volume=cuesky_cuesky-data)" = "$container" ] || return 1
+  snapshot=$(docker volume create --label cuesky.backup="$current") || return 1
+  hex "$snapshot" || return 1
+  stopped=yes
+  docker stop "$container" >/dev/null || return 1
+  docker run --rm --network none --read-only --user 0 \
+    -v cuesky_cuesky-data:/original:ro -v "$snapshot:/snapshot" \
+    --entrypoint sh "cuesky-kept:$current" -ec '
+      cp -a /original/. /snapshot/
+      diff -qr /original /snapshot
+    ' || return 1
+  printf '已核验冷备卷 %s，保留至手动清理。\n' "$snapshot"
+}
+recover_data() {
+  failed=$(container_id) || return 1
+  if [ -n "$failed" ]; then
+    hex "$failed" && docker stop "$failed" >/dev/null || return 1
+  fi
+  [ -z "$(docker ps -q --filter volume=cuesky_cuesky-data)" ] || return 1
+  docker volume inspect "$snapshot" >/dev/null || return 1
+  docker run --rm --network none --read-only --user 0 \
+    -v cuesky_cuesky-data:/original -v "$snapshot:/snapshot:ro" \
+    --entrypoint sh "cuesky-kept:$current" -ec '
+      cd /original
+      failed=$(mktemp -d .failed-XXXXXXXX)
+      for item in * .[!.]* ..?*; do
+        [ "$item" != "$failed" ] || continue
+        if [ -e "$item" ] || [ -L "$item" ]; then mv -- "$item" "$failed/"; fi
+      done
+      cp -a /snapshot/. /original/
+      diff -qr --exclude="$failed" /snapshot /original
+    '
+}
 cleanup() {
   trap - EXIT HUP INT TERM
   if [ "$switching" = yes ]; then
     printf '未能切换版本，正在恢复原镜像。\n' >&2
-    if cp "$lock/restore" "$lock/next" && mv "$lock/next" "$selected" &&
+    if recover_data && cp "$lock/restore" "$lock/next" && mv "$lock/next" "$selected" &&
       start "$current" "$restore_hash"; then
       printf '已恢复 %s，健康检查通过。\n' "$source" >&2
     else
       printf '自动恢复失败。已保留本地镜像和升级锁，请按 UPGRADE.md 检查。\n' >&2
       exit 2
     fi
+  elif [ "$stopped" = yes ]; then
+    docker start "$container" >/dev/null || exit 2
   fi
   for file in "$lock/next" "$lock/restore"; do
     if [ -f "$file" ]; then rm "$file"; fi
@@ -77,8 +117,19 @@ compose() (
     base) ;;
     lan) set -- -f "$lan" "$@" ;;
     folders) set -- -f "$folders" "$@" ;;
+    config) set -- -f "$config" "$@" ;;
     lan-folders) set -- -f "$lan" -f "$folders" "$@" ;;
+    lan-config) set -- -f "$lan" -f "$config" "$@" ;;
     folders-lan) set -- -f "$folders" -f "$lan" "$@" ;;
+    folders-config) set -- -f "$folders" -f "$config" "$@" ;;
+    config-lan) set -- -f "$config" -f "$lan" "$@" ;;
+    config-folders) set -- -f "$config" -f "$folders" "$@" ;;
+    lan-folders-config) set -- -f "$lan" -f "$folders" -f "$config" "$@" ;;
+    lan-config-folders) set -- -f "$lan" -f "$config" -f "$folders" "$@" ;;
+    folders-lan-config) set -- -f "$folders" -f "$lan" -f "$config" "$@" ;;
+    folders-config-lan) set -- -f "$folders" -f "$config" -f "$lan" "$@" ;;
+    config-lan-folders) set -- -f "$config" -f "$lan" -f "$folders" "$@" ;;
+    config-folders-lan) set -- -f "$config" -f "$folders" -f "$lan" "$@" ;;
     *) exit 1 ;;
   esac
   if [ -n "$env_file" ]; then set -- --env-file "$env_file" "$@"; fi
@@ -137,8 +188,19 @@ if [ -n "$container" ]; then
     "$base") found=base ;;
     "$base,$lan") found=lan ;;
     "$base,$folders") found=folders ;;
+    "$base,$config") found=config ;;
     "$base,$lan,$folders") found=lan-folders ;;
+    "$base,$lan,$config") found=lan-config ;;
     "$base,$folders,$lan") found=folders-lan ;;
+    "$base,$folders,$config") found=folders-config ;;
+    "$base,$config,$lan") found=config-lan ;;
+    "$base,$config,$folders") found=config-folders ;;
+    "$base,$lan,$folders,$config") found=lan-folders-config ;;
+    "$base,$lan,$config,$folders") found=lan-config-folders ;;
+    "$base,$folders,$lan,$config") found=folders-lan-config ;;
+    "$base,$folders,$config,$lan") found=folders-config-lan ;;
+    "$base,$config,$lan,$folders") found=config-lan-folders ;;
+    "$base,$config,$folders,$lan") found=config-folders-lan ;;
     *) fail '请从原安装目录升级，仅支持发行版及原有 LAN 和目录挂载配置。' ;;
   esac
   live=$(inspect '{{.Image}}')
@@ -171,9 +233,15 @@ case "$action" in
 esac
 keep "$current"
 if [ "$action" = upgrade ]; then
-  docker pull "$target" || fail '镜像拉取失败，原容器保持运行。'
+  if [ -n "${CUESKY_OFFLINE_IMAGE_ID:-}" ]; then
+    hex "${CUESKY_OFFLINE_IMAGE_ID#sha256:}" &&
+      [ "$(image_id "$target")" = "$CUESKY_OFFLINE_IMAGE_ID" ] || fail '离线镜像 ID 不一致。'
+  else
+    docker pull "$target" || fail '镜像拉取失败，原容器保持运行。'
+  fi
   pulled=$(image_id "$target")
   next=${pulled#sha256:}
+  [ -z "${CUESKY_OFFLINE_IMAGE_ID:-}" ] || [ "$pulled" = "$CUESKY_OFFLINE_IMAGE_ID" ] || exit 1
   hex "$next" || fail '无法验证新镜像。'
 fi
 if [ "$current" = "$next" ]; then printf '已是同一镜像，无需切换。\n'; exit 0; fi
@@ -184,7 +252,9 @@ selection "$current" "$source" "$previous" "$prior_source" "$restore_hash" >"$lo
 selection "$next" "$target" "$current" "$source" "$next_hash" >"$lock/next"
 # Compose records the actual file list on the container. Include the stable
 # override path so NAS restarts and re-creations can reuse the same image.
+cold_backup || fail '冷备失败，取消切换。请检查数据卷、其他写入者和剩余空间。'
 switching=yes
 mv "$lock/next" "$selected" && start "$next" "$next_hash" || exit 1
+stopped=no
 switching=no
 printf '已切换至 %s，健康检查通过。下次可用 sh community/upgrade.sh up 启动。\n' "$target"

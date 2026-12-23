@@ -134,10 +134,35 @@ function DeviceForm({ id, name, Icon, href, enabled, profileId }) {
   );
 }
 
+function OperatorLinks() {
+  const [links,setLinks]=useState({});
+  useEffect(()=>{
+    const abort=new AbortController();
+    async function load(){
+      setLinks({});
+      const res=await fetch("/api/services",{signal:abort.signal,cache:"no-store",redirect:"error"});
+      if (res.ok) setLinks(await res.json());
+    }
+    const refresh=()=>load().catch(()=>{});
+    refresh();
+    window.addEventListener("cuesky-account",refresh);
+    return ()=>{abort.abort();window.removeEventListener("cuesky-account",refresh)};
+  },[]);
+  const items=[["monitor","监控"],["topology","家庭拓扑"],["music","音乐库"]]
+    .map(([key,title])=>[title,deviceURL(links[key],location.origin)])
+    .filter(([,url])=>url);
+  return items.length ? <>
+    <h3>此服务器的服务 · 仅管理员</h3>
+    {items.map(([title,url])=><a className="pill" href={url} key={title}
+      target="_blank" rel="noreferrer noopener">{title} <ExternalLink size={15} /></a>)}
+  </> : null;
+}
+
 export function DeviceSettings({ profileId }) {
   const connections = useDeviceConnections(profileId);
   return (
     <>
+      <OperatorLinks />
       <Metrics />
       <Containers />
       <h3>主页导航 · 仅本浏览器</h3>

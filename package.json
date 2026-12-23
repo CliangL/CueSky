@@ -1,6 +1,6 @@
 {
   "name": "cuesky",
-  "version": "0.1.0-beta.3",
+  "version": "0.2.0-beta.1",
   "type": "module",
   "private": true,
   "license": "MPL-2.0",
@@ -8,12 +8,13 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "node community/safety.mjs && npm run check:rights",
+    "check": "node community/version.mjs && node community/safety.mjs && npm run check:rights",
     "build": "node community/build.mjs",
     "start": "node community/server.mjs",
     "test": "node --test \"community/**/*.test.mjs\"",
     "check:rights": "node community/rights/audit.mjs",
-    "prepublishOnly": "node community/rights/audit.mjs --release --channel source"
+    "prepublishOnly": "node community/rights/audit.mjs --release --channel source",
+    "version:sync": "node community/version.mjs --sync"
   },
   "dependencies": {
     "react": "19.3.1",

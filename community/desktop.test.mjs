@@ -50,7 +50,7 @@ test("custom engines require one placeholder outside the origin", () => {
     assert.throws(() => searchProviders([{ name: "Docs", template }]));
   assert.throws(() => searchProviders([...rows, ...rows]));
 });
-import { dimensions } from "../web/layout.js";
+import { dimensions, makeLayout } from "../web/layout.js";
 test("category aesthetics scoped to the active desktop grid", () => {
   const original = dimensions(1440, true);
   const custom = dimensions(1440, true, { columns: 2, icon: 50, gap: 8 });
@@ -81,6 +81,7 @@ test("account documents retain layout but omit local routes and reject concurren
     config: {
       city: "上海",
       opacity: 80,
+      mobileScene: "alpine",
       wall: "/api/files/" + "a".repeat(64) + ".png",
     },
     widgets: [
@@ -93,6 +94,12 @@ test("account documents retain layout but omit local routes and reject concurren
     left = structuredClone(base),
     right = structuredClone(base);
   assert.equal(base.scene, state.config.wall);
+  assert.equal(validateProfile(base).desktop.config.mobileScene, "alpine");
+  const phone = structuredClone(base);
+  phone.desktop.config.mobileScene = state.config.wall;
+  assert.equal(validateProfile(phone).desktop.config.mobileScene, state.config.wall);
+  phone.desktop.config.mobileScene = "https://example.com/";
+  assert.throws(() => validateProfile(phone));
   assert.equal(base.desktop.items[0].lan, undefined);
   assert.equal(base.desktop.widgets[1].images, undefined);
   left.desktop.grids["desk-A"].cells.n.x = 2;
@@ -131,4 +138,26 @@ test("scene schedule skips missing artwork, crosses midnight and respects manual
     activeScene({ ...c, autoScenes: false }, [w], { mode: "下雨" }, 22).wall,
     undefined,
   );
+});
+
+test("phone grid keeps rail, targets, order and saved slots across folding", () => {
+  const icons = Array.from({ length: 36 }, (_, i) => ({ id: "a" + i }));
+  const layout = (width, saved) =>
+    makeLayout(width, icons, [], saved, {}, { mobile: true, centered: false });
+  const { cols, cells } = layout(358);
+  assert.equal(cols, 4);
+  const saved = { cols, cells };
+  const before = structuredClone(saved);
+  for (const width of [246, 288, 343, 358, 394, 568, 696, 810, 972, 1160]) {
+    const grid = layout(width, saved);
+    assert.ok(grid.inset > grid.rail && grid.cell >= 60);
+    assert.ok(grid.sz >= 40 && grid.sz <= 60);
+    assert.ok(Math.abs(grid.inset + grid.pitch * grid.cols - grid.gap - width) < 0.1);
+    for (const [i, { id }] of icons.entries()) {
+      const { x, y } = grid.cells[id];
+      assert.equal(y * grid.cols + x, i);
+    }
+  }
+  assert.deepEqual(saved, before);
+  assert.deepEqual(layout(358, saved).cells, before.cells);
 });

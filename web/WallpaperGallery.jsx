@@ -142,7 +142,7 @@ export default function WallpaperGallery({
             installed,
             update,
           } = item;
-          const selected = !available && (value.wall || "") === wall;
+          const selected = !available && !value.following && (value.wall || "") === wall;
           const waiting = pending?.id === id;
           const removable = writable && installed?.hash && !installed.builtin;
           const download = available ? "下载" + title : title;

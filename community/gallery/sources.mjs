@@ -49,6 +49,24 @@ async function keygen(folder) {
   return { fingerprint: sha(publicKey.export(pem)) };
 }
 
+export const officialCenter = "https://cueskyupdates.cliang.fun/";
+// A transient origin failure must not hide the gallery for the next six hours.
+// Only retry our own idempotent GETs, never other feeds, 4xx or invalid data.
+export async function fetchUpdate(url, options) {
+  if (!String(url).startsWith(officialCenter)) return fetch(url, options);
+  for (let attempt = 0; ; attempt++) {
+    options.signal?.throwIfAborted();
+    try {
+      const response = await fetch(url, options);
+      if (response.status < 500 || attempt >= 2) return response;
+      await response.body?.cancel();
+    } catch (error) {
+      if (attempt >= 2 || options.signal?.aborted) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
+  }
+}
+
 export const githubRelease =
   "https://github.com/CliangL/CueSky/releases/download/gallery-v1/";
 const assetOrigin = "https://release-assets.githubusercontent.com";
@@ -139,7 +157,7 @@ function githubAttachment(location, filename) {
   return url;
 }
 
-export async function* streamSource(source, name, max) {
+export async function* streamSource(source, name, max, relayParts = false) {
   const root = sourceRoot(source);
   if (!/^https?:/.test(root)) {
     const file = join(root, name);
@@ -160,6 +178,9 @@ export async function* streamSource(source, name, max) {
     "订阅资源路径无效",
   );
   const github = root === githubRelease;
+  // Only an explicit center may hand a signed part to the fixed official repository.
+  // An override, catalog or thumbnail cannot opt itself in with a redirect.
+  const handoff = relayParts && !github && name.startsWith("parts/");
   const filename = github ? name.slice(name.lastIndexOf("/") + 1) : name;
   const options = {
     credentials: "omit",
@@ -168,10 +189,28 @@ export async function* streamSource(source, name, max) {
     // Immutable parts can be cached by a mirror. The signed release stays fresh.
     ...(name === "release.json" ? { cache: "no-store" } : {}),
   };
-  let response = await fetch(new URL(filename, root), {
+  const mirror = handoff && root === officialCenter + "wallpapers/";
+  let response = await fetchUpdate(new URL(filename, root), {
     ...options,
-    redirect: github ? "manual" : "error",
+    redirect: github || handoff ? "manual" : "error",
+  }).catch((cause) => {
+    if (!mirror) throw cause;
+    throw Object.assign(Error("更新中心连接失败"), { retryAtMirror: true });
   });
+  if (mirror && response.status >= 500) {
+    await response.body?.cancel();
+    throw Object.assign(Error("更新中心暂不可用"), { retryAtMirror: true });
+  }
+  if (handoff && response.status === 302) {
+    await response.body?.cancel();
+    const resource = name.slice("parts/".length);
+    check(
+      response.headers.get("location") === githubRelease + resource,
+      "壁纸分片转交地址无效",
+    );
+    yield* streamSource(githubRelease, name, max);
+    return;
+  }
   if (github && response.status === 302) {
     await response.body?.cancel();
     const url = githubAttachment(response.headers.get("Location"), filename);

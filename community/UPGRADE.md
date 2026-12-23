@@ -14,10 +14,10 @@
 从可信的发行说明中取得版本号或镜像摘要。将下面的版本号替换为目标版本。在同一镜像上重复执行不会重建容器。
 
 ```sh
-sh community/upgrade.sh 0.1.0-beta.3
+sh community/upgrade.sh 0.2.0-beta.1
 ```
 
-可直接传入 `ghcr.io/cliangl/cuesky:0.1.0-beta.3`。按摘要安装时，传入 `sha256:` 加 64 位小写十六进制数，或对应的完整 `ghcr.io/cliangl/cuesky@sha256:…` 引用。脚本只从该官方仓库拉取，拒绝其他仓库和 `latest`。
+可直接传入 `ghcr.io/cliangl/cuesky:0.2.0-beta.1`。按摘要安装时，传入 `sha256:` 加 64 位小写十六进制数，或对应的完整 `ghcr.io/cliangl/cuesky@sha256:…` 引用。脚本只从该官方仓库拉取，拒绝其他仓库和 `latest`。
 
 脚本按本地镜像 ID 保留新旧镜像，给它们加上 `cuesky-kept` 本地标签。拉取失败时原容器继续运行。切换后等待健康检查，最长 120 秒，并核对镜像 ID、服务配置和数据卷。新版本未通过检查时自动尝试恢复原镜像。即使恢复成功，未完成的升级仍返回非零状态。
 
@@ -44,3 +44,22 @@ sh community/upgrade.sh rollback
 - 配置核对失败时，检查项目路径、所用 Compose 版本、环境变量、挂载和数据卷。先恢复与原安装相同的配置，再运行脚本。不要用新卷代替丢失的原卷。
 - 自动恢复失败会退出并返回 2，保留 `community/.cuesky-upgrade.lock/`。意外断电也可能留下该目录。先确认没有升级进程，检查容器日志、证书权限、磁盘空间和备份，保留该目录及现有版本记录。
 - 如果锁目录内有 `restore`，它是切换前版本的 Compose 覆盖文件。核对内容、镜像及卷后，保留旧记录副本，将 `restore` 复制为 `community/compose.selected.yaml`。在原启动命令的所有配置参数之后、`up` 之前追加 `-f community/compose.selected.yaml`，用 `up -d --no-build --pull never --wait --wait-timeout 120` 恢复。确认服务、数据和原访问范围正常后，移走升级锁目录，再用上面的 `up` 命令复核。
+
+## v0.2.0-beta.1 本机升级保护
+
+脚本支持叠加 compose.config.yaml。切换前会停服，将数据冷备至单独的 Docker 卷并逐文件比较。备份失败则取消切换并尝试重启旧容器。备份卷有 cuesky.backup 标签，含私人数据，须自行管理空间与保留周期。外部只读配置、证书和挂载目录仍需单独保管。已导入官方镜像且独立核验完整镜像 ID 后，可将 CUESKY_OFFLINE_IMAGE_ID 设为该 ID（含 sha256 前缀）进行离线切换。
+
+新容器检查失败会尝试恢复冷备与旧镜像。失败写入保留在数据卷的 .failed- 前缀隔离目录。手动 rollback 仅切换相容镜像，沿用当前数据。不可逆数据库升级请先在独立卷验证。不要在维护窗口内同时写入或启动其他实例。
+
+## Linux Node.js 24 独立安装
+
+将校验过的发行包分别解压到不同只读目录，给 CUESKY_HOME 指定全新的独立私有目录（权限 0700），使用同一套外部配置。用 v0.2.0-beta.1 的脚本管理全部版本。首次 select 创建空数据目录，不自动接管已有的 CUESKY_DATA。
+
+~~~sh
+export CUESKY_HOME="$HOME/.cuesky-managed"
+node community/native.mjs select /opt/cuesky/verified
+node community/native.mjs status
+node community/native.mjs run
+~~~
+
+升级前停止 run，再对新目录执行 select。脚本复制上一份数据并在回环地址验收新版本，通过后原子切换记录。失败保留原选择。停止后执行 node community/native.mjs rollback 切回上一版和当时的数据，再执行 run。后续写入仍在另一独立目录。异常断电留下 busy 目录时，先确认没有任何实例使用数据。此流程不下载程序，不自动清理历史数据。

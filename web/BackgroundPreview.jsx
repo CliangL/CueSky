@@ -74,7 +74,7 @@ export default function Background({ config, live, mobile, previewing, saveSet, 
         preview={preview}
       />
       {previewing && (
-        <Controls saveSet={saveSet} config={config} mobile={mobile} show={show} exit={exit} />
+        <Controls key={config.previewHash} saveSet={saveSet} config={config} mobile={mobile} show={show} exit={exit} />
       )}
     </>
   );
@@ -102,15 +102,14 @@ function Controls({ config, mobile, show, saveSet, exit }) {
     [config, custom, alpine],
   );
   const selected = weathers.find((w) => w.id === weather);
-  const choices = mobile ? weathers.filter((w) => !w.desktopOnly) : weathers;
-  const rain = !mobile && selected.mmPerHour;
+  const rain = selected.mmPerHour;
   const speed = wind ?? selected.wind;
   const day = useMemo(() => {
     const date = previewDay(config, season);
     return { ...date, night: (date.noon + 660) % 1440 };
   }, [config, season]);
   const minute = typeof point === "number" ? point : (day[point] ?? day.noon);
-  const overcast = !mobile && weather === "overcast";
+  const overcast = weather === "overcast";
   const reading = useMemo(
     () =>
       previewReading(
@@ -155,6 +154,7 @@ function Controls({ config, mobile, show, saveSet, exit }) {
     <dialog
       ref={pane}
       className="wallPreview scenePreview"
+      data-phone={mobile || undefined}
       aria-label="背景预览"
       onKeyDown={(e) => e.stopPropagation()}
       onCancel={(e) => {
@@ -192,8 +192,8 @@ function Controls({ config, mobile, show, saveSet, exit }) {
                 : (config.city || "成都") + " · " + day.date}
             </span>
             <span>
-              {folded ? "背景预览" : "模拟天气 · 北京时间"}
-              {!folded && rain && ` · 基准雨强 ${rain} mm/h`}
+              {folded ? "背景预览" : mobile ? "模拟天气" : "模拟天气 · 北京时间"}
+              {!folded && rain && (mobile ? ` · ${rain} mm/h` : ` · 基准雨强 ${rain} mm/h`)}
             </span>
           </div>
           <button
@@ -253,9 +253,9 @@ function Controls({ config, mobile, show, saveSet, exit }) {
               className="sceneWeather"
               role="group"
               aria-label="天气"
-              style={{ "--weather-count": choices.length }}
+              style={{ "--weather-count": weathers.length }}
             >
-              {choices.map(({ id, label, mmPerHour }) => {
+              {weathers.map(({ id, label, mmPerHour }) => {
                 const Icon = icons[id];
                 return (
                   <button
@@ -336,7 +336,7 @@ function Controls({ config, mobile, show, saveSet, exit }) {
                 </div>
               </div>
             )}
-            {!mobile && saveSet && <div className="sceneChoice">
+            {saveSet && <div className="sceneChoice">
               <button onClick={()=>saveSet({wind:speed,minute,season,weather,highCloud,alpine})}>保存预览组合</button>
               {config.previewSet && <button onClick={()=>{
                 const s=config.previewSet;

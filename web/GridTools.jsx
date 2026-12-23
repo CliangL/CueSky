@@ -1,4 +1,3 @@
-import { LanButton } from "./LanSwitch";
 import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutGrid,
@@ -37,15 +36,43 @@ function CategoryDock({ children, label, mobile }) {
   const [mode, setMode] = useState("closed");
   const open = mode !== "closed";
   const trigger = useRef(null);
-  // Phones expand into the page from the left edge. Desktops have
-  // room for the labels to the left of the rail.
+  React.useLayoutEffect(() => {
+    if (!mobile) return;
+    const dock = trigger.current.parentElement;
+    const board = dock.parentElement;
+    // Measure the row's normal position, not the sticky rail while scrolling.
+    const fit = () => {
+      const top = board.getBoundingClientRect().top + window.scrollY + document.body.scrollTop;
+      // Reserve the handle and fit whole 44 px rows separated by 3 px.
+      const rows = Math.max(1, Math.floor((window.innerHeight - top - 72) / 47));
+      dock.style.setProperty("--rail-room", (60 + 47 * rows) + "px");
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(board.previousElementSibling);
+    observer.observe(board.parentElement);
+    window.addEventListener("resize", fit);
+    fit();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      dock.style.removeProperty("--rail-room");
+    };
+  }, [mobile]);
   const Arrow = open !== mobile ? ChevronsRight : ChevronsLeft;
+  useEffect(() => {
+    if (!mobile || !open) return;
+    const outside = (e) => {
+      if (!e.target.closest(".categoryDock")) setMode("closed");
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [mobile, open]);
   return (
     <div
       className="categoryDock"
       data-open={open || undefined}
       onClick={(e) => {
-        if (mobile && e.target.closest(".tabs button")) setMode("closed");
+        if (mobile && e.target.closest(".phoneRail button")) setMode("closed");
       }}
       onPointerOver={(e) => {
         if (
@@ -77,13 +104,6 @@ function CategoryDock({ children, label, mobile }) {
         }
       }}
     >
-      {mobile && open && (
-        <div
-          className="categoryShield"
-          aria-hidden="true"
-          onClick={() => setMode("closed")}
-        />
-      )}
       <button
         ref={trigger}
         type="button"
@@ -106,14 +126,20 @@ export function Categories({ data, tab, choose, add, change, mobile = false }) {
     const row = active.current;
     if (!row) return;
     const list = row.parentElement;
-    const box = row.getBoundingClientRect();
-    const bounds = list.getBoundingClientRect();
-    if (box.top < bounds.top) list.scrollTop += box.top - bounds.top;
-    if (box.bottom > bounds.bottom)
-      list.scrollTop += box.bottom - bounds.bottom;
-  }, [tab, data.groups]);
+    const reveal = () => {
+      const box = row.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      if (box.top < bounds.top) list.scrollTop += box.top - bounds.top;
+      if (box.bottom > bounds.bottom) list.scrollTop += box.bottom - bounds.bottom;
+    };
+    reveal();
+    if (!mobile) return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [tab, data.groups, mobile]);
   const menu = (
-    <aside className="glass tabs" aria-label="网址分类">
+    <aside className={mobile ? "glass phoneRail" : "glass tabs"} aria-label="网址分类">
       <div>
         {[...groups, ...data.groups].map((g) => {
           const key = Object.hasOwn(data.groupIcons || {}, g)
@@ -151,7 +177,6 @@ export function Categories({ data, tab, choose, add, change, mobile = false }) {
           );
         })}
       </div>
-      <LanButton />
       <footer className="categoryActions">
         <button aria-label="添加网址" title="添加网址" onClick={add}>
           <Plus size={18} />

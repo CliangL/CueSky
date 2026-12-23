@@ -15,7 +15,7 @@ const root = join(import.meta.dirname, "../../web/sample");
 
 async function fixture(
   t,
-  { protectedMode = false, mounted = false, builtin = false, loadLibrary } = {},
+  { protectedMode = false, mounted = false, builtin = false, updateHours = 0, loadLibrary } = {},
 ) {
   const work = await mkdtemp(join(tmpdir(), "cue-manager-"));
   t.after(() => rm(work, { recursive: true, force: true }));
@@ -55,6 +55,7 @@ async function fixture(
     publicKey,
     feed,
     managerToken,
+    updateHours,
     weather: false,
   });
   await once(server.listen(0, "127.0.0.1"), "listening");
@@ -308,4 +309,27 @@ test("内置首套与可选下载分离，缩略图地址不能用作读取成�
   await post("cover", { hash: item.parts[0] }, {}, 404);
   assert.equal((await fetch(origin + "/bundled/alpine.cuesky")).status, 404);
   assert.equal((await get()).installed[0].builtin, true);
+});
+
+test("签名目录区分新作品与已安装更新，撤回后不提示，桌面保持原版", async (t) => {
+  const { get, post, title, pack, input, feed, privateKey, origin } =
+    await fixture(t, { updateHours: 6 });
+  await pack(2, input);
+  await runChannel(["publish", input, feed, privateKey, "1", "--allow-distribution"]);
+  const notice = async () => (await (await fetch(origin + "/api/updates")).json()).wallpapers;
+  assert.equal(await notice(), null);
+  await post("check");
+  const first = await notice();
+  assert.equal(first.additions, 1);
+  assert.equal(first.updates, 0);
+  assert.equal((await get()).installed.length, 0);
+  await post("import", await pack(1));
+  const second = await notice();
+  assert.equal(second.additions, 0);
+  assert.equal(second.updates, 1);
+  assert.notEqual(first.marker, second.marker);
+  await rm(join(feed,"release.json"));
+  await post("check", {}, {}, "invalid");
+  assert.equal(await notice(), null);
+  assert.equal(await title(), "校验场景 1");
 });

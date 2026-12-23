@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
+**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.1) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -116,14 +116,14 @@ flowchart TD
 支持 Linux `amd64` 和 `arm64`。安装 Docker Compose 后运行以下命令。
 
 ```sh
-git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/CliangL/CueSky.git
+git clone --depth 1 --branch v0.2.0-beta.1 https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 在安装主机上用支持 WebGL 2 的桌面浏览器打开 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。把它设为浏览器主页，启动时就能看到自己的桌面。
 
-[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.1) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## 在 NAS 上使用
 

@@ -49,3 +49,19 @@ export function wallpaper(config, mobile, width = 1600) {
       aspectOf(sky) ?? (size?.path === path ? aspectOf(size) : null) ?? 1.6,
   };
 }
+
+// Persist just the phone's choice. A seasonal scene must always get its
+// metadata from the currently installed catalogue, never from a backup.
+export function phoneScene(config, installed) {
+  const id = config.mobileScene;
+  if (!id) return config;
+  const match = installed?.find((w) => w.wall === id && w.wallSky?.path === id);
+  if (!match && id !== "alpine") return config;
+  return {
+    ...config,
+    mobileWall: "",
+    wall: match?.wall || "",
+    wallSky: match?.wallSky,
+    wallSize: match?.wallSize,
+  };
+}

@@ -19,7 +19,7 @@ docker compose -f community/compose.release.yaml up -d
 docker compose -f community/compose.release.yaml ps
 ```
 
-首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.0-beta.3`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与回退](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
+首次启动会拉取 `ghcr.io/cliangl/cuesky:0.2.0-beta.1`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与回退](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
 
 ### 从源码构建
 
@@ -174,7 +174,7 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 ## 启用壁纸中心
 
 - 从管理后台点击「管理壁纸」，或打开桌面「设置 → 壁纸与天气」。网页导入时 `wallpapers/` 应为空。配置 `CUESKY_FEED` 或提供签名 `library/` 可启用在线选装或局域网离线源，见[壁纸中心使用说明](gallery/README.md)。没有来源时仍可使用内置雪山湖泊和导入单文件。删除作品会影响所有使用者。
-- 可选设置 `CUESKY_UPDATE_HOURS=24`，服务每天查一次签名清单，桌面壁纸中心显示新增和可更新的作品。默认为 0，关闭定时检查。开启后仍需手动安装。首次启动后会先等 10 至 60 秒。
+- 可选设置 `CUESKY_UPDATE_HOURS=24`，服务每天查一次签名清单，桌面壁纸中心显示新增和可更新的作品。默认每 6 小时检查一次，0 关闭定时检查。开启后仍需手动安装。首次启动后会先等 10 至 60 秒。
 - 命令行管理与服务必须指向同一数据目录。不要把该目录暴露为静态站点。
 
 ## 订阅、私密性与网络
@@ -183,11 +183,11 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 - `community/publisher.pub` 是验证文件来源的公钥。请从可信来源获得程序和公钥。单文件携带播放所需信息，方便离线使用。接收方可以读取播放内容，浏览器也能拿到渲染所需的图像与数据。解密响应设置为 `private, no-store`，仍然无法阻止截屏或另存。不要在壁纸内放入秘密或无权分发的内容。
 - 官方预构建包默认开启天气。自建源码版请用 `CUESKY_USER_AGENT` 提供应用名、版本和维护者的有效联系方式，并先阅读 [MET Norway 条款](https://api.met.no/doc/TermsOfService)。服务端按城市坐标向 MET Norway 请求预报、向 NASA POWER 请求历史气温。设置 `CUESKY_WEATHER=off` 可关闭，仍可使用手动预览。修改环境变量后按原来的完整配置重建容器或重启 Node 服务。
 - 官方版使用项目 Issues 作为天气联系地址，所有安装共享上游配额。请勿批量轮询。大规模部署前请联系项目和天气提供方。本地缓存和上游退避无法保证跨安装的总请求量。
-- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
+- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.1)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
 
 ## 桌面配置目录与账号数据库
 
-Beta 3 沿用原有 `/data` 卷。服务启动时在 `profiles/desktop.sqlite` 自动建库或按版本升级。单个实例独占本地数据卷。原有壁纸、管理密码和浏览器桌面继续保留。无需额外数据库服务。
+新版沿用原有 `/data` 卷。服务启动时在 `profiles/desktop.sqlite` 自动建库或按版本升级。单个实例独占本地数据卷。原有壁纸、管理密码和浏览器桌面继续保留。无需额外数据库服务。
 
 可选配置放在单独目录的 `desktop.json`，例如 `{"maxProfiles":16,"rememberDays":30}`。人数可设 1 到 100，记住登录可设 1 到 90 天。修改后重启。原生安装将 `CUESKY_CONFIG` 指向此目录。源码 Compose 可在仓库根目录运行
 
@@ -223,3 +223,17 @@ docker compose -f community/compose.yaml -f community/compose.config.yaml up -d 
 - `BROKER_FILE` 为由管理者保存的 0600 JSON 文件，放在构建上下文、网页目录和挂载目录之外。包含 `engine`（本机引擎套接字绝对路径）、`code`（独立随机授权码，可用 Node 的 randomBytes 生成 32 字节后转为 base64url）和 `targets`（最多 16 个对象，逐项填写完整 64 位容器 `id` 和显示名 `name`）。重建容器后须重新授权新 ID。
 - `BROKER_SOCKET` 是扩展监听的绝对路径。限制父目录和用户组，仅允许运行端与管理者访问。原生安装将 `CUESKY_CONTROL_SOCKET` 指向此套接字。源码 Compose 配置可将扩展套接字放在只读配置挂载目录中，容器内设置 `CUESKY_CONTROL_SOCKET=/config/control.sock`。请勿把引擎套接字或授权码放入此目录。
 - 管理员登录后在「监控与设备」查看授权列表。每次启动、停止或重启都要确认并输入独立授权码。操作失败先刷新状态，避免重复执行。扩展只接受白名单上完整 ID 的三种操作，不提供通用代理、命令执行或创建、删除容器的接口。
+
+### 多端共用的服务入口
+
+在只读配置目录中，和 desktop.json 并列放置可选的 services.json。允许 monitor、topology、music 三个键，值为服务首页的 HTTPS 或内网 HTTP 地址。只填无需凭据的网址，查询串和片段不可用。配置变更后重启。未配置时关闭。仅设置站点密码并登录的管理员可在「监控与设备」中打开这些链接。外部服务自行认证，CueSky 不代为连接或保存其密码。
+
+以 CUESKY_MODE=preview 单独启动演示实例。仅挂载用于演示的成品，使用独立域名。演示不读取正式用户目录，不支持管理或账号写入。
+
+### 统一更新服务
+
+可通过 `CUESKY_CENTER_URL` 指定可信的 HTTPS 服务或本机回环地址。默认使用 CueSky 官方更新中心。每个服务进程启动时取一次程序清单，首次定时检查壁纸目录在启动后 10 到 60 秒。默认每 6 小时复查。浏览器通过本站读取提醒，打开壁纸页也能手动检查。新版只提示，安装和升级仍需手动确认。
+
+程序清单请求仅用 CueSky/版本号标明客户端。中心按 UTC 日汇总成功请求、版本分布和壁纸下载发起次数，保留近 30 天。没有独立统计请求、安装标识或账号统计。服务提供者仍能看到连接来源。设置 `CUESKY_CENTER_URL=off` 可关闭中心和默认壁纸源，设置 `CUESKY_UPDATE_HOURS=0` 可关闭自动查新，`CUESKY_FEED=off` 可同时禁用在线选装。已安装壁纸可继续使用。
+
+默认从更新中心直取已签名的壁纸。首批目录分片在连接失败或服务端出错时可重试官方 GitHub，撤回或校验失败时停止。中心目录来自 wallpapers/，优先使用显式配置的 `CUESKY_FEED`。仅在使用中心目录并手动安装时，中心可将清单中指定的壁纸分片转交 CueSky 官方 GitHub 发行附件。安装前照常校验签名、分片和完整包。设置中「壁纸与天气」显示新增和更新数量，点击「知道了」只在当前浏览器记住本批提示。

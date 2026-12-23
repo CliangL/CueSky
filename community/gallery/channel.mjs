@@ -765,13 +765,14 @@ async function client(command, args, folder, validatePacks, pub, hasBuiltin) {
     const additions = [];
     let selected, pin, segmented;
     if (command === "pick") {
-      const [source, hash] = args;
+      const [source, hash, relayParts] = args;
       const remote = await readRelease(source, state, verifier);
       selected = galleryEntries(remote.release).find((x) => x.hash === hash);
       check(selected, "所选壁纸不在当前签名清单中，请重新检查更新");
       pin = remote.pin;
       const entry = remote.release.files.find((f) => f.hash === hash);
-      if (entry.parts) segmented = new Map([[hash, { source, entry }]]);
+      if (entry.parts)
+        segmented = new Map([[hash, { source, entry, relayParts }]]);
       const { bytes } = selected;
       additions.push({
         item: { hash, bytes },
@@ -874,6 +875,7 @@ async function client(command, args, folder, validatePacks, pub, hasBuiltin) {
 
 export async function pickChannel({
   source,
+  relayParts = false,
   dataDir,
   publicKey: pub = trustFile(),
   hash,
@@ -886,7 +888,14 @@ export async function pickChannel({
   );
   const folder = folderOf(dataDir);
   return exclusive(folder, () =>
-    client("pick", [source, hash], folder, validatePacks, pub, hasBuiltin),
+    client(
+      "pick",
+      [source, hash, relayParts],
+      folder,
+      validatePacks,
+      pub,
+      hasBuiltin,
+    ),
   );
 }
 

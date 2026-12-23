@@ -67,9 +67,21 @@ function completedDays(live) {
   return days.reverse();
 }
 
+// All playback hosts use the same units. Invalid readings must stay missing
+// so the sky model can infer them instead of treating them as clear or calm.
+function reading(field, value) {
+  if (!Number.isFinite(value)) return null;
+  const unit = observationUnits[field];
+  if (unit === "%" && (value < 0 || value > 100)) return null;
+  if (unit === "°" && (value < 0 || value > 360)) return null;
+  if (field === "interval" && value <= 0) return null;
+  if (field !== "elevation" && unit !== "°C" && value < 0) return null;
+  return value;
+}
+
 function observation(live, config, preview) {
   const ambient = !live || live.ambient;
-  let source = "met-norway";
+  let source = live?.source === "open-meteo" ? "open-meteo" : "met-norway";
   if (preview) source = "preview";
   else if (ambient) source = "ambient";
   else if (live.source === "studio") source = "studio";
@@ -77,7 +89,7 @@ function observation(live, config, preview) {
   const readings = {};
   for (const field of Object.keys(observationUnits)) {
     const value = ambient ? null : live[field];
-    readings[field] = Number.isFinite(value) ? value : null;
+    readings[field] = reading(field, value);
   }
   return {
     version: ENVIRONMENT_VERSION,

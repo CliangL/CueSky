@@ -7,6 +7,7 @@ import {
   Undo2,
   LockKeyhole,
 } from "lucide-react";
+import { UpdateContext } from "./SettingsWindow";
 import WallpaperGallery from "./WallpaperGallery";
 import { readAccount } from "./lib";
 import "./wallpaperCenter.css";
@@ -144,6 +145,7 @@ export default function WallpaperCenter({
   upload,
   onChanged,
 }) {
+  const { wallpapers, unread, dismiss, refresh } = React.useContext(UpdateContext);
   const [library, setLibrary] = useState(null);
   const [offers, setOffers] = useState([]);
   const [token, setToken] = useState("");
@@ -180,12 +182,33 @@ export default function WallpaperCenter({
       if (!status(data) || signal.aborted) return;
       setLibrary(data);
       // Browsing is explicit. Never fetch wallpaper bytes when opening Settings.
-      if (data.mode === "local" && data.configured)
-        await run("check", null, signal);
+      if (data.mode === "local" && data.configured) {
+        const n = data.notices;
+        if (n?.checkedAt && !n.failed && Date.now() - n.checkedAt < 300000)
+          setOffers([...n.additions, ...n.updates]);
+        else await run("check", null, signal);
+      }
     }
     open().catch(() => {}); // Static exports have no package service.
     return () => controller.abort();
   }, []);
+  // The server's next verified catalogue can arrive while Settings is open.
+  // Only administrators may read the offers. Other viewers get counts only.
+  useEffect(() => {
+    if (mode !== "local" || !wallpapers?.marker || pending) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/gallery", { signal, cache: "no-store", redirect: "error" })
+      .then(res => res.ok && res.json())
+      .then(data => {
+        if (signal.aborted || data?.mode !== "local") return;
+        const n = data.notices;
+        if (!n?.checkedAt || n.failed) return;
+        setLibrary(data);
+        setOffers([...n.additions, ...n.updates]);
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [mode, wallpapers?.marker, pending]);
   async function run(action, item, signal) {
     setError("");
     setPending({ action, id: item?.id });
@@ -227,7 +250,10 @@ export default function WallpaperCenter({
             : e.message,
       );
     } finally {
-      if (!signal?.aborted) setPending(null);
+      if (!signal?.aborted) {
+        setPending(null);
+        refresh?.();
+      }
     }
   }
   const choices = new Map(options.map((item) => [item.id, { ...item }]));
@@ -328,6 +354,19 @@ export default function WallpaperCenter({
   );
   return (
     <section className="wcCenter" aria-label="壁纸中心">
+      {unread > 0 && (
+        <div role="status" className="wcNotice">
+          <ImagePlus size={18} />
+          <div>
+            <b>{[
+              wallpapers.additions && ("发现 " + wallpapers.additions + " 张新壁纸"),
+              wallpapers.updates && (wallpapers.updates + " 张壁纸可更新"),
+            ].filter(Boolean).join(" · ")}</b>
+            <small>{writable ? "选择卡片下载，当前壁纸保持不变。" : "请联系此设备的管理员下载。"}</small>
+          </div>
+          <button type="button" onClick={dismiss}>知道了</button>
+        </div>
+      )}
       <WallpaperGallery
         options={[...choices.values()]}
         value={value}

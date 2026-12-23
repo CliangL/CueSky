@@ -1,4 +1,5 @@
 import { Server, Users } from "lucide-react";
+import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings } from "./Account";
 import { LanSettings } from "./LanSwitch";
 import React, { useLayoutEffect, useRef, useState } from "react";
@@ -85,6 +86,45 @@ const sections = [
 export const isSetting = (key) =>
   sections.some((group) => group.some(([id]) => id === key));
 
+export const UpdateContext = React.createContext({});
+
+function useUpdates() {
+  const [state, set] = useState({});
+  const [seen, remember] = useState(() => {
+    try { return localStorage.getItem("cue.gallery.seen"); } catch { return null; }
+  });
+  const [revision, refresh] = React.useReducer(n => n + 1, 0);
+  React.useEffect(() => {
+    if (previewOnly) return;
+    const c = new AbortController();
+    async function read() {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/api/updates", { cache:"no-store", redirect:"error", signal:c.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!c.signal.aborted && data && Object.hasOwn(data, "wallpapers")) set(data);
+      } catch { /* Offline and static desktops do not require this endpoint. */ }
+    }
+    read();
+    document.addEventListener("visibilitychange", read);
+    const timer = setInterval(read, 30000);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", read);
+      c.abort();
+    };
+  }, [revision]);
+  const { wallpapers, program } = state;
+  const count = wallpapers ? wallpapers.additions + wallpapers.updates : 0;
+  function dismiss() {
+    if (!wallpapers) return;
+    remember(wallpapers.marker);
+    try { localStorage.setItem("cue.gallery.seen", wallpapers.marker); } catch {}
+  }
+  return { wallpapers, program, refresh, dismiss, unread: wallpapers?.marker !== seen ? count : 0 };
+}
+
 export default function SettingsWindow({
   type,
   title,
@@ -95,6 +135,7 @@ export default function SettingsWindow({
   blocked,
   children,
 }) {
+  const updates = useUpdates();
   const [query, filter] = useState("");
   const [expanded, expand] = useState(false);
   const [peek, showDesktop] = useState(false);
@@ -104,7 +145,8 @@ export default function SettingsWindow({
   const nested = type !== section;
   const needle = query.trim().toLowerCase();
   const results = sections.map((group) =>
-    group.filter(([id, label, , , terms]) =>
+    group.filter(([id]) => !previewOnly || !["devices","password","profile"].includes(id))
+      .filter(([id, label, , , terms]) =>
       (label + " " + terms).toLowerCase().includes(needle),
     ),
   );
@@ -248,6 +290,7 @@ export default function SettingsWindow({
                 <div>
                   <b>CueSky</b>
                   <small>{homeVersion}</small>
+                  {updates.program && <small role="status">可更新至 v{updates.program}</small>}
                 </div>
               </div>
             )}
@@ -269,6 +312,9 @@ export default function SettingsWindow({
                           <Icon size={16} />
                         </span>
                         {label}
+                        {id === "look" && updates.unread > 0 && (
+                          <b className="wcUpdateCount" aria-hidden="true">{updates.unread}</b>
+                        )}
                         {id === "background" && (
                           <ArrowUpRight size={14} aria-hidden="true" />
                         )}
@@ -297,7 +343,7 @@ export default function SettingsWindow({
               {name}
             </h2>
           </div>
-          {children}
+          <UpdateContext.Provider value={updates}>{children}</UpdateContext.Provider>
         </div>
       </section>
     </div>
@@ -456,7 +502,7 @@ export function GeneralSettings({
       <div className="settingsGroup" style={{ paddingInline: 15 }}>
         <LanSettings />
       </div>
-      <AccessSettings busy={busy} />
+      {!previewOnly && <AccessSettings busy={busy} />}
       <h3>桌面内容</h3>
       <div className="settingsGroup">
         <button

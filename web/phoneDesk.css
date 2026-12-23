@@ -11,10 +11,10 @@
     env(safe-area-inset-left),
     env(safe-area-inset-right)
   );
-  width: min(100% - 2 * var(--side), 920px);
+  width: min(100% - 2 * var(--side), 1160px);
   /* Preserve the same space for the top buttons when editing. */
   margin-top: calc(max(12px, env(safe-area-inset-top)) + 80px);
-  padding-bottom: 24px;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
 }
 .phoneDesk .homeTop {
   grid-template-columns: minmax(0, 1fr);
@@ -56,83 +56,135 @@ body:has(.phoneDesk) .linkFields :is(input:not([type="checkbox"]), select) {
 .phoneDesk ~ .dailyQuote .quoteText {
   align-items: flex-end;
 }
-.phoneDesk .desktopBody {
+body:has(.phoneDesk) .deskTop .actions .pill {
+  width: 44px;
+  height: 44px;
+}
+body:has(.phoneDesk) .deviceNav:has(> button:only-child) {
+  display: none;
+}
+body:has(.phoneDesk) .deviceNav:has(> button:only-child) + .actions {
+  width: 100%;
+  pointer-events: none;
+  gap: 8px;
+}
+body:not([data-desk-idle]):has(.phoneDesk) .deskTop .actions button {
+  pointer-events: auto;
+}
+body:has(.phoneDesk) .deviceNav:has(> button:only-child) + .actions > :first-child {
+  margin-right: auto;
+}
+.homeDesk.phoneDesk .desktopBody {
   grid-template-columns: var(--inset) minmax(0, 1fr);
   margin-inline: 0;
 }
 .phoneDesk .bloc .shortcut,
 .phoneDesk .gridAdd {
   gap: 4px;
-  font-size: clamp(11px, 3cqw, 13px);
+  font-size: clamp(12px, 3.6cqw, 14px);
+  text-shadow: 0 1px 4px #04152eee, 0 1px 10px #05172bbd;
   -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 .phoneDesk .categoryDock {
   --icon-col: 44px;
-  --rail-space: min(54svh, 100svh - 340px);
+  --safe-top: max(10px, env(safe-area-inset-top));
+  --max-rail: calc(100dvh - var(--safe-top) - max(10px, env(safe-area-inset-bottom)));
   --rail: 54px;
-  --expanded: min(204px, 76cqw);
-  top: max(10px, env(safe-area-inset-top));
-  margin-right: clamp(8px, 3cqw, 16px);
-}
-@media (orientation: portrait) {
-  .phoneDesk:has(+ .dailyQuote) .categoryDock {
-    --rail-space: min(54svh, max(222px, 100svh - 442px), 100svh - 328px);
-  }
-}
-.phoneDesk .categoryDock[data-open] {
-  --rail: var(--expanded);
-  /* Keep the left edge fixed while the menu opens into the page. */
-  width: 54px;
-}
-.categoryShield {
-  position: fixed;
-  inset: 0;
-  background: #08193640;
-}
-.phoneDesk .categoryDock .tabs.glass {
-  max-height: max(
-    120px,
-    var(--rail-space) - env(safe-area-inset-bottom) - env(safe-area-inset-top)
-  );
-  padding: 4px;
-  gap: 4px;
-  border-radius: 20px;
-}
-.phoneDesk .categoryDock[data-open] .tabs {
-  background-color: #142b45ed;
-}
-.phoneDesk .categoryDock .tabs.glass > div button {
-  flex-direction: row;
-  border-radius: 15px;
-}
-.phoneDesk .categoryDock .tabs.glass > div button span {
-  font-size: 14px;
-  padding-inline: 9px;
-}
-.phoneDesk .categoryDock .tabs.glass .categoryActions {
-  display: flex;
-  justify-content: flex-end;
-  padding: 4px 0 0 44px;
-  gap: 0;
-  min-height: 49px;
+  top: var(--safe-top);
+  margin: 0;
+  width: var(--rail);
+  justify-self: start;
 }
 .phoneDesk .categoryDock .categoryHandle {
   inset: auto auto 5px 5px;
   height: 44px;
+  border-radius: 15px;
 }
-.phoneDesk .categoryDock:not([data-open]) .tabs.glass .categoryActions button {
-  display: none;
+.phoneDesk .categoryDock[data-open] .categoryHandle {
+  background: #ffffff14;
 }
-.phoneDesk .categoryDock .tabs.glass .categoryActions button {
-  height: 44px;
-  flex: 1;
+.phoneRail {
+  display: flex;
+  flex-direction: column;
+  width: 54px;
+  max-height: min(var(--rail-room, 60svh), var(--max-rail));
+  padding: 4px;
+  border: 1px solid #ffffff4d;
+  background: linear-gradient(150deg, #d9eeff24, #1d3b571f), #10284270;
+  border-radius: 21px;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: inset 0 1px 1px #ffffff54, 0 6px 18px #061a3329;
+}
+.phoneRail > div {
+  min-height: 0;
+  display: flex;
   flex-direction: column;
   gap: 3px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-x: none;
+  touch-action: pan-y pinch-zoom;
+  scrollbar-width: none;
+  scroll-snap-type: y proximity;
 }
-.phoneDesk .categoryDock .categoryActions button span {
-  display: inline;
-  font-size: 10px;
+.phoneRail > div::-webkit-scrollbar { display: none; }
+.phoneRail button {
+  flex: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 15px;
+  font-size: 14px;
+  color: white;
+  text-shadow: 0 1px 4px #102a4799;
+  scroll-snap-align: start;
 }
+.phoneRail > div button span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding-right: 10px;
+}
+.phoneRail > div button svg { flex: none; width: 44px; height: 19px; }
+.phoneRail button.active {
+  background: linear-gradient(#49adff, #0874ec);
+  box-shadow: inset 0 1px 1px #ffffff6b;
+}
+.phoneRail button.active::after { content: none; }
+.phoneRail button.active .lucide-star { fill: currentColor; }
+.phoneRail button:active { background-color: #ffffff30; }
+.phoneDesk .categoryDock:not([data-open]) .phoneRail :is(button span,footer button) {
+  display: none;
+}
+.phoneDesk .categoryDock[data-open] .phoneRail {
+  width: min(226px, 90cqw);
+  background-color: #102942ec;
+}
+.phoneRail .categoryActions {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  height: 49px;
+  border-top: 1px solid #ffffff30;
+  margin-top: 4px;
+  padding-left: 44px;
+}
+.phoneDesk .phoneRail .categoryActions button {
+  flex: 1;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+.phoneDesk .phoneRail .categoryActions span { display: inline; }
 .phoneDesk:not(.editing) .bloc {
   transition: none;
 }
@@ -163,9 +215,6 @@ body:has(.phoneDesk) .linkSheet summary {
   margin-top: 4px;
 }
 @media (max-height: 540px) and (orientation: landscape) {
-  .phoneDesk .categoryDock {
-    --rail-space: calc(100svh - 150px);
-  }
   .homeDesk.phoneDesk {
     margin-top: calc(74px + env(safe-area-inset-top));
   }
@@ -180,5 +229,83 @@ body:has(.phoneDesk) .linkSheet summary {
   .phoneDesk .finder {
     justify-self: end;
     width: min(100%, 440px);
+  }
+}
+
+.phoneDesk .bloc.editable, .phoneDesk .bloc.editable .shortcut { touch-action: none; }
+.phoneDesk.editing { padding-bottom: max(116px, env(safe-area-inset-bottom)); }
+.phoneDesk.editing .editbar button { min-width: 42px; min-height: 42px; }
+.phoneDesk.editing .editbar { padding-block: 2px; }
+@media (max-width: 400px) {
+  body:has(.phoneDesk) .deskTop .actions { gap: 2px; }
+}
+body:has(.phoneDesk) .deskTop {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+body:has(.phoneDesk) .deskTop .actions { margin-left: auto; }
+@media (max-width: 401px) {
+  body:has(.deskTop .deviceNav > button:nth-child(3)):has(.deskTop .actions > button:nth-child(5)) .phoneDesk {
+    margin-top: calc(max(12px, env(safe-area-inset-top)) + 114px);
+  }
+}
+@media (max-width: 358px) {
+  body:has(.deskTop .deviceNav > button:nth-child(3)) .phoneDesk,
+  body:has(.deskTop .deviceNav > button:nth-child(2)):has(.deskTop .actions > button:nth-child(5)) .phoneDesk {
+    margin-top: calc(max(12px, env(safe-area-inset-top)) + 114px);
+  }
+}
+/* Give the wallpaper a single fixed containing layer. Cover Safari's
+   expanded viewport even as the address bar moves during a long swipe. */
+html:has(.phoneDesk), body:has(.phoneDesk) {
+  overscroll-behavior-y: none;
+  overflow-x: clip;
+}
+#root:has(> .phoneDesk) {
+  isolation: isolate;
+}
+#root:has(> .phoneDesk) > .atmos {
+  height: 100vh;
+  height: 100lvh;
+  min-height: 100%;
+  bottom: auto;
+  transform: translateZ(0);
+}
+#root:has(> .phoneDesk) > .atmos > * { position: absolute; }
+
+.followWallpaper { min-height: 44px; }
+.followWallpaper[aria-pressed="true"] { background-color: #0876e5; }
+body:has(.phoneDesk) .panel :is(.wcBar, .wcTools) { flex-wrap: wrap; }
+body:has(.phoneDesk) .panel :is(.wcTools button,.wcFilter) {
+  min-height: 44px;
+  min-width: 44px;
+}
+body:has(.phoneDesk) .panel :is(.wallCards,.wallFilters,.wallGallery,.wcCenter) {
+  min-width: 0;
+  max-width: 100%;
+}
+body:has(.phoneDesk) .panel .wallCards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+body:has(.phoneDesk) .panel :is(.wcCaption,.wallCards button span) {
+  font-size: 12px;
+}
+
+/* Mobile Safari paints the document colour behind its floating controls at
+   the end of a page. Keep the actual wallpaper behind that area. Only the
+   content scrolls, with the last row padded back into the visible region. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    html:has(.phoneDesk) {
+      height: 100%;
+      overflow: hidden;
+    }
+    body:has(.phoneDesk) {
+      --phone-extent: max(100lvh, 100svh + 116px);
+      height: var(--phone-extent);
+      overflow-y: auto;
+      padding-bottom: calc(var(--phone-extent) - 100dvh);
+      position: relative;
+    }
+    body:has(.phoneDesk):has(dialog[open]) { overflow-y: hidden; }
+    #root:has(> .phoneDesk) > .atmos { height: var(--phone-extent); }
   }
 }

@@ -294,11 +294,17 @@
   }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* Keep the tilt independent of the hover lift and press feedback. */
+  @keyframes shortcutTilt {
+    0%, 100% { rotate: 0deg; }
+    35% { rotate: -5deg; }
+    65% { rotate: 3deg; }
+  }
   .homeDesk .tile .appIcon {
     transition: transform 160ms ease-out;
   }
   .homeDesk .tile :is(a, button).shortcut:hover .appIcon {
-    animation: none;
+    animation: shortcutTilt 460ms ease;
     transform: translateY(-2px) scale(1.045);
   }
   .homeDesk .tile :is(a, button).shortcut:active .appIcon {

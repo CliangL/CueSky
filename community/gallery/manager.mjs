@@ -3,7 +3,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { githubRelease } from "./sources.mjs";
+import { githubRelease, officialCenter } from "./sources.mjs";
 import { createNotices } from "./notices.mjs";
 import { prepareLibrary } from "../mount.mjs";
 import {
@@ -132,6 +132,7 @@ export function createManager({
   root,
   publicKey,
   feed,
+  relayParts = false,
   managerToken,
   accountSession,
   updateHours = 0,
@@ -172,7 +173,7 @@ export function createManager({
       : access(req, managerToken, dataDir, library()?.mounted);
     const status = async (summary) => ({
       mode,
-      ...(feed === githubRelease && { official: true }),
+      ...((feed === githubRelease || feed === officialCenter + "wallpapers/") && { official: true }),
       configured: !!feed,
       notices: notices.status(),
       installed: library()?.entries || [],
@@ -193,7 +194,7 @@ export function createManager({
         !accountSession(req)
       )
         return result(res, 200, {
-          ...(feed === githubRelease && { official: true }),
+          ...((feed === githubRelease || feed === officialCenter + "wallpapers/") && { official: true }),
           mode: "readonly",
           installed: library()?.entries || [],
         });
@@ -262,6 +263,7 @@ export function createManager({
               ? await run("rollback")
               : await pickChannel({
                   ...source,
+                  relayParts,
                   hash: body.hash,
                   hasBuiltin: !!builtinFile,
                   validatePacks: verify,
@@ -302,5 +304,5 @@ export function createManager({
       if (candidate) await candidate.close().catch(() => {});
     }
   }
-  return { manage, start: notices.start, stop: notices.stop };
+  return { manage, notices: notices.status, start: notices.start, stop: notices.stop };
 }

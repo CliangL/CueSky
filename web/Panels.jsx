@@ -10,8 +10,7 @@ import SettingsWindow, {
 import { Badge, catalog } from "./WidgetKit";
 import { ItemIcon } from "./ItemIcon";
 import { iconGlass, iconGlassProps } from "./iconGlass";
-import { wallpaper } from "./wallpaper";
-import WallpaperGallery from "./WallpaperGallery";
+import { phoneScene, wallpaper } from "./wallpaper";
 import WallpaperCenter from "./WallpaperCenter";
 import { landscapePosition } from "./skyProjection.js";
 import { capabilities } from "./landscape/regions.js";
@@ -26,6 +25,7 @@ import {
   Trash2,
   Upload,
   CloudSun,
+  Check,
   Sunset,
   KeyRound,
   HardDrive,
@@ -1226,38 +1226,44 @@ function Appearance({
     [custom, setCustom] = useState(c),
     k = md ? "mobileWall" : "wall",
     [analyzing, setAnalyzing] = useState(false),
-    { src, sky } = wallpaper(style, md, 960);
-  const choices =
-    !mobile && !md && Array.isArray(wallpapers)
-      ? wallpapers.filter(
-          (w) =>
-            /^\/api\/files\/[a-f0-9]{64}\.(jpg|png|webp|gif)$/.test(w?.wall) &&
-            w.wallSky?.path === w.wall,
-        )
-      : [];
-  const canSwitch = !mobile && !md;
-  if (canSwitch) {
-    choices.unshift({
-      id: "alpine",
-      title: c.title || "内置壁纸",
-      category: "山川湖泊",
-      wall: "",
+    resolved = md ? phoneScene(style, wallpapers) : style,
+    { sky } = wallpaper(resolved, md, 960);
+  const choices = Array.isArray(wallpapers)
+    ? wallpapers.filter((w) =>
+        /^\/api\/files\/[a-f0-9]{64}\.(jpg|png|webp|gif)$/.test(w?.wall) &&
+        w.wallSky?.path === w.wall)
+    : [];
+  choices.unshift({
+    id: "alpine",
+    title: c.title || "内置壁纸",
+    category: "山川湖泊",
+    wall: "",
+  });
+  const photo = custom[k];
+  if (photo && !photo.startsWith("/api/files/") && !choices.some((w) => w.wall === photo)) {
+    choices.push({
+      id: "custom",
+      title: "自定义壁纸",
+      category: "我的上传",
+      wall: photo,
+      wallSky: custom[k + "Sky"],
+      wallSize: custom[k + "Size"],
     });
-    if (
-      custom.wall &&
-      !custom.wall.startsWith("/api/files/") &&
-      !choices.some((w) => w.wall === custom.wall)
-    ) {
-      const { wall, wallSky, wallSize } = custom;
-      choices.push({
-        id: "custom",
-        title: "自定义壁纸",
-        category: "我的上传",
-        wall,
-        wallSky,
-        wallSize,
-      });
-    }
+  }
+  const following = md && !style.mobileWall && resolved === style;
+  const selection = md ? {
+    ...resolved, wall: resolved.mobileWall || resolved.wall, following,
+  } : style;
+  function pickWallpaper(next) {
+    if (!md) return update(next);
+    const upload = next.wall && next.wall === photo &&
+      choices.some((w) => w.id === "custom" && w.wall === photo);
+    update({
+      mobileScene: upload ? "" : next.wall || "alpine",
+      mobileWall: upload ? photo : "",
+      mobileWallSky: upload ? next.wallSky : undefined,
+      mobileWallSize: upload ? next.wallSize : undefined,
+    });
   }
   const areas = capabilities(sky);
   const detected = Object.entries({
@@ -1284,7 +1290,8 @@ function Appearance({
         [k + "Sky"]: result.sky,
         [k + "Size"]: result.size,
       };
-      if (canSwitch) setCustom(next);
+      if (md) next.mobileScene = "";
+      setCustom((prev) => ({ ...prev, ...next }));
       update(next);
     } finally {
       setAnalyzing(false);
@@ -1323,75 +1330,26 @@ function Appearance({
   );
   return (
     <>
-      {!(canSwitch && desktopSettings) && (
-        <div className="row spread">
-          {screenPicker}
-          <button
-            className="pill"
-            disabled={analyzing}
-            onClick={() => job(changeWallpaper)}
-          >
-            {canSwitch && <Upload size={16} />}
-            {canSwitch ? "上传壁纸" : "更换壁纸"}
-          </button>
-          {!canSwitch && (
-            <button
-              disabled={analyzing}
-              onClick={() =>
-                update({
-                  [k]: "",
-                  [k + "Sky"]: undefined,
-                  [k + "Size"]: undefined,
-                })
-              }
-            >
-              默认
-            </button>
-          )}
-        </div>
-      )}
-      {canSwitch ? (
-        desktopSettings ? (
-          <WallpaperCenter
-            options={choices}
-            value={style}
-            disabled={analyzing}
-            change={update}
-            picker={screenPicker}
-            upload={() => job(changeWallpaper)}
-            onChanged={async () => {
-              const reconcile = await libraryChanged();
-              set(reconcile);
-              setCustom(reconcile);
-            }}
-          />
-        ) : (
-          <WallpaperGallery
-            options={choices}
-            value={style}
-            disabled={analyzing}
-            change={update}
-          />
-        )
-      ) : (
-        <div className="preview">
-          <img
-            src={src}
-            alt={md ? "手机壁纸预览" : "电脑壁纸预览"}
-            style={{
-              objectPosition: landscapePosition(sky),
-              filter: "blur(" + (style.blur || 0) / 3 + "px)",
-              opacity: (style.opacity ?? 100) / 100,
-            }}
-          />
-          <div
-            style={{
-              background: style.mask || "#041328",
-              opacity: (style.shade ?? 22) / 100,
-            }}
-          />
-          <span>CueSky</span>
-        </div>
+      <WallpaperCenter
+        options={choices}
+        value={selection}
+        disabled={analyzing}
+        change={pickWallpaper}
+        picker={screenPicker}
+        upload={() => job(changeWallpaper)}
+        onChanged={async () => {
+          const reconcile = await libraryChanged();
+          set(reconcile);
+          setCustom(reconcile);
+        }}
+      />
+      {md && (
+        <button type="button" className="pill followWallpaper"
+          aria-pressed={following} disabled={analyzing}
+          onClick={() => update({ mobileScene: "", mobileWall: "",
+            mobileWallSky: undefined, mobileWallSize: undefined })}>
+          {following && <Check size={16} />} 跟随电脑壁纸
+        </button>
       )}
       {(!desktopSettings || analyzing) && (
         <small className="skyStatus" role="status">
@@ -1408,7 +1366,7 @@ function Appearance({
         </small>
       )}
       {desktopSettings && locationFields}
-      {desktopSettings && canSwitch && <SettingsGroup enabled title="自动选景">
+      {desktopSettings && !md && <SettingsGroup enabled title="自动选景">
         <Toggle name="按时间和天气选景" value={!!style.autoScenes} change={autoScenes=>update({autoScenes})}/>
         {style.autoScenes && <>
           <small>按本机时间从上到下匹配，起止相同表示全天。手动换壁纸会关闭自动选景。</small>

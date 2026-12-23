@@ -618,3 +618,43 @@ test("IP card shows only the direct connection and cannot be cached", async t =>
   assert.match(r.headers.get("cache-control"), /no-store/);
   assert.deepEqual(await r.json(), {ip:"127.0.0.1"});
 });
+
+test("preview serves the shared desktop without admin, member or gallery writes", async t => {
+  const server = await createCueServer({previewOnly:true,weather:false});
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const request=(path,method="GET")=>fetch("http://127.0.0.1:"+server.address().port+path,{method});
+  assert.equal((await request("/")).status,200);
+  assert.equal((await (await request("/api/runtime")).json()).previewOnly,true);
+  for(const path of ["/api/account","/api/profile/desktop","/api/gallery","/api/metrics","/admin"]){
+    assert.equal((await request(path)).status,404);
+    assert.equal((await request(path,"POST")).status,405);
+  }
+  await assert.rejects(createCueServer({accountsEnabled:true,previewOnly:true}));
+});
+
+test("operator shortcuts are opt-in and never part of public settings",async t=>{
+  const {extensions}=await import("./extensions.mjs");
+  const folder=await mkdtemp(join(tmpdir(),"cuesky-config-"));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const file=join(folder,"services.json");
+  await writeFile(join(folder,"desktop.json"),"{}");
+  assert.deepEqual(await extensions(folder),{});
+  for (const data of [{unknown:"x"},{music:"https://example.invalid/?a=b"},{monitor:"javascript:alert()"}]){
+    await writeFile(file,JSON.stringify(data));
+    await assert.rejects(extensions(folder),/services.json/);
+  }
+  const links={monitor:"https://example.invalid/",music:"http://localhost:4800/"};
+  await writeFile(file,JSON.stringify(links));
+  const {origin,get}=await fixture(t,{accountsEnabled:true,configDir:folder});
+  assert.equal((await get("api/services")).status,403);
+  const set=await get("api/account/setup",{method:"POST",
+    headers:{origin,"Content-Type":"application/json","X-CueSky-Action":"account"},
+    body:JSON.stringify({password:randomBytes(20).toString("hex")})});
+  const cookie=set.headers.get("set-cookie").split(";")[0];
+  const response=await get("api/services",{headers:{cookie}});
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await response.json(),links);
+  assert.equal((await get("api/services")).status,403);
+});

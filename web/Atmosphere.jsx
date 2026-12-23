@@ -76,10 +76,12 @@ export default function Atmosphere({
   const native = sceneMap?.native || sceneMap?.resources?.version === 2;
   const preferred = native ? (texture ?? original) : src;
   const fallback = error === preferred;
-  const seasonId = !mobile && native ? sceneMap?.seasonId : undefined;
+  const seasonId = native ? sceneMap?.seasonId : undefined;
   // A failed base image can still use the signed season and camera data.
   const sky = native && fallback && !seasonId ? null : sceneMap;
-  const lightTrial = overrideLighting ?? releasedLighting(sky, mobile);
+  // Signed native scenes use the same material and lighting eligibility
+  // in both orientations. Generic photos continue to use the fallback.
+  const lightTrial = overrideLighting ?? releasedLighting(sky);
   const bg = fallback
     ? native && src !== preferred
       ? src

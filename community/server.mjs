@@ -1,3 +1,4 @@
+import { extensions } from "./extensions.mjs";
 // Standalone server. A single administrator controls the shared wallpaper
 // library. Members can opt in to synchronized desktops.
 import { createServer } from "node:http";
@@ -18,6 +19,7 @@ import { createGzip } from "node:zlib";
 import { isGalleryPath } from "./gallery/store.mjs";
 import { blockSize } from "./gallery/sealed.mjs";
 import { homedir } from "node:os";
+import { createUpdates, summary } from "./updates.mjs";
 import { createManager } from "./gallery/manager.mjs";
 import { selectFeed } from "./gallery/sources.mjs";
 import { mount, packagedAlpine } from "./mount.mjs";
@@ -251,6 +253,18 @@ const publicFiles = new Set([
   "/credits.txt",
 ]);
 
+import { officialCenter } from "./gallery/sources.mjs";
+
+// The executable opts into public checks. Embedded servers and previews stay isolated.
+export function updateDefaults(env) {
+  const disabled = env.CUESKY_CENTER_URL === "off";
+  return {
+    centerUrl: disabled || env.CUESKY_TRUST ? null : env.CUESKY_CENTER_URL || officialCenter,
+    feed: env.CUESKY_FEED || (disabled ? "off" : undefined),
+    updateHours: env.CUESKY_UPDATE_HOURS || 6,
+  };
+}
+
 export async function createCueServer({
   root = resolve(import.meta.dirname, "../dist"),
   dataDir = process.env.CUESKY_DATA || undefined,
@@ -261,9 +275,11 @@ export async function createCueServer({
   publicKey = process.env.CUESKY_TRUST || undefined,
   packsDir = process.env.CUESKY_PACKS || undefined,
   feed = process.env.CUESKY_FEED || undefined,
+  centerUrl = process.env.CUESKY_CENTER_URL || undefined,
   updateHours = process.env.CUESKY_UPDATE_HOURS || 0,
   managerToken = process.env.CUESKY_MANAGER_TOKEN || "",
   accountsEnabled = false,
+  previewOnly = false,
   controlSocket = process.env.CUESKY_CONTROL_SOCKET,
   metricsEnabled = process.env.CUESKY_METRICS === "on",
   inboxEnabled = process.env.CUESKY_INBOX === "on",
@@ -272,12 +288,26 @@ export async function createCueServer({
   lan,
   localPort,
 } = {}) {
+  if (previewOnly) {
+    if (accountsEnabled || lan) throw Error("预览服务不能挂接账号或局域网管理");
+    dataDir = configDir = feed = publicKey = undefined;
+    managerToken = "";
+    updateHours = 0;
+  }
+  const version = JSON.parse(await readFile(join(import.meta.dirname, "../package.json"), "utf8")).version;
   if (lan) {
     if (!accountsEnabled) throw Error("局域网服务必须启用账号");
     const cert = new X509Certificate(lan.tls.cert);
     if (!cert.checkIP(lan.url.hostname))
       throw Error("server.crt 需要包含与 CUESKY_LAN_IP 一致的 IP 地址");
   }
+  const updates = createUpdates({
+    base: previewOnly ? undefined : centerUrl,
+    version, hours: updateHours,
+  });
+  const relayParts = !feed && !!updates.feed;
+  if (!previewOnly) feed ??= updates.feed;
+  const services = accountsEnabled ? await extensions(configDir) : {};
   const dist = await realpath(root);
   const starter = await loadStarter(dataDir);
   if (builtinFile === undefined) builtinFile = await packagedAlpine(dist);
@@ -332,13 +362,14 @@ export async function createCueServer({
         secure: (req) => Boolean(req.socket.encrypted),
       })
     : null;
-  const { manage, start, stop } = createManager({
+  const { manage, start, stop, notices } = createManager({
     updateHours,
     dataDir,
     root: dist,
     builtinFile,
     publicKey,
     feed,
+    relayParts,
     managerToken: accounts ? "" : managerToken,
     accountSession: accounts?.session,
     library: () => current.library,
@@ -359,6 +390,11 @@ export async function createCueServer({
     const { library, catalog } = view;
     view.readers++;
     try {
+      if (previewOnly) {
+        if (!["GET","HEAD"].includes(req.method)) return res.writeHead(405).end();
+        if (/^\/(?:admin|login|api\/(?:account|profile|containers|metrics|system|gallery|ip|lan-test\.js))(?:\/|$)/.test(raw))
+          return res.writeHead(404).end();
+      }
       const page = accounts && accountPages.test(raw);
       if (accounts) {
         if (!validEndpoint(req, lan, localGateway))
@@ -387,6 +423,12 @@ export async function createCueServer({
             return res.writeHead(303, { Location: "/login" }).end();
         }
         if (raw === "/api/containers") return await control(req,res,controlSocket,accounts);
+        if (raw === "/api/services") {
+          if (!admin || !accounts.initialized()) return res.writeHead(403).end();
+          if (req.method !== "GET") return res.writeHead(405).end();
+          return res.writeHead(200, {"Cache-Control":"no-store", "Content-Type":types[".json"]})
+            .end(JSON.stringify(services));
+        }
         if (raw === "/api/metrics") {
           if (!admin || !accounts.initialized()) return res.writeHead(403).end();
           if (req.method !== "GET") return res.writeHead(405).end();
@@ -479,6 +521,12 @@ export async function createCueServer({
           "Cache-Control": "private, no-store",
         }).end(JSON.stringify({ip}));
       }
+      if (raw === "/api/updates" && !previewOnly)
+        return res.writeHead(200, {"Content-Type":types[".json"],"Cache-Control":"private, no-store"})
+          .end(JSON.stringify({ program: updates.version(), wallpapers: summary(notices()) }));
+      if (raw === "/api/runtime")
+        return res.writeHead(200, {"Content-Type":types[".json"],"Cache-Control":"no-store"})
+          .end(JSON.stringify({version, previewOnly, accounts:!!accounts}));
       if (raw === "/healthz") return res.writeHead(204).end();
       if (raw === "/api/desktop-starter" || raw.startsWith("/starter-icons/")) {
         const index = raw === "/api/desktop-starter";
@@ -571,8 +619,10 @@ export async function createCueServer({
     server.once("close", () => secure.close());
   }
   server.once("listening", start);
+  server.once("listening", updates.start);
   server.once("close", () => {
     stop();
+    updates.stop();
     accounts?.close();
     members?.close();
     profiles?.close();
@@ -604,8 +654,11 @@ if (import.meta.main) {
     !["127.0.0.1", "localhost", "::1"].includes(host)
   )
     throw Error("请通过 CUESKY_LAN_IP 配置局域网 HTTPS，HTTP 仅允许本机访问");
+  const previewOnly = process.env.CUESKY_MODE === "preview";
   const server = await createCueServer({
-    accountsEnabled: true,
+    accountsEnabled: !previewOnly,
+    ...updateDefaults(process.env),
+    previewOnly,
     localGateway:
       process.env.CUESKY_CONTAINER === "1"
         ? bridgeGateway(

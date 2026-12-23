@@ -61,3 +61,31 @@
 .wcSpin {
   animation: wcSpin 0.9s linear infinite;
 }
+.wcUpdateCount {
+  margin-left: auto;
+  padding: 1px 6px;
+  min-width: 18px;
+  text-align: center;
+  background: #e34248;
+  border-radius: 99px;
+  color: white;
+  font-size: 11px;
+}
+.wcNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, #2689ff 10%, var(--group));
+  border: 1px solid color-mix(in srgb, #2689ff 25%, transparent);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.wcNotice small {
+  display: block;
+  margin-top: 2px;
+}
+.wcNotice button {
+  margin-left: auto;
+  white-space: nowrap;
+}

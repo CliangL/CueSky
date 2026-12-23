@@ -3,7 +3,8 @@ import { refreshCatalogue } from "../preview/full/runtime.js";
 import { DevicePage, useDeviceConnections } from "./DeviceConnections";
 import { CloudSun, Images } from "lucide-react";
 import "../preview/full/desktop.css";
-import { NetworkPreference, useLan } from "./LanSwitch";
+import { phoneScene } from "./wallpaper";
+import { LanButton, NetworkPreference, useLan } from "./LanSwitch";
 import cueSkyLogo from "./cuesky.svg?inline";
 import GlassTime from "./GlassTime";
 import QuoteFooter from "./QuoteFooter";
@@ -245,10 +246,70 @@ function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
   );
 }
 
+function deskScroller() {
+  return getComputedStyle(document.body).getPropertyValue("--phone-extent")
+    ? document.body : document.scrollingElement;
+}
+
 const phoneViewport = matchMedia(
-  "(max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)",
+  "(max-width: 767px), (pointer: coarse) and (hover: none), (horizontal-viewport-segments: 2), (vertical-viewport-segments: 2)",
 );
 import { syncDesktop } from "../preview/full/runtime.js";
+// Resolve only approved public scenes. Do not accept URLs, coordinates or
+// arbitrary wallpaper IDs from the fragment.
+function linkedScene(catalog) {
+  const hash = location.hash;
+  const config = {
+    city: "成都",
+    lat: 30.67,
+    lon: 104.06,
+    landscape: true,
+    weatherFx: true,
+    opacity: 100,
+    shade: 0,
+    previewHash: hash,
+  };
+  if (hash === "#preview-jiangnan") {
+    const scene = catalog.wallpapers?.find((w) => w.id === "w-f67db774d480");
+    if (!scene) return null;
+    config.wall = scene.wall;
+  } else if (hash !== "#preview-alpine") return null;
+  // The caller has a desktop config, not a pristine scene catalog. A saved
+  // wall, city or shade must never override the requested preview.
+  const {alpine,title,wallpapers=[]}=catalog;
+  return publicConfig(config, {alpine,title,wallpapers});
+}
+
+// Keep the preview separate from saved desktop settings and live weather.
+// The regular controls already start at the cloudy summer sunset.
+function usePublicModal(catalog) {
+  const [linked, setLinked] = useState(() => linkedScene(catalog));
+  const [modal, open] = useState(linked ? "background" : "");
+  useEffect(() => {
+    function sync() {
+      const next = linkedScene(catalog);
+      if (!next && !linked) return;
+      setLinked(next);
+      open(next ? "background" : "");
+    }
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [linked,catalog]);
+  function exitPreview() {
+    if (linked) {
+      if (location.hash === linked.previewHash)
+        history.replaceState(
+          history.state,
+          "",
+          location.pathname + location.search,
+        );
+      setLinked(null);
+    }
+    open("");
+  }
+  return [modal, open, linked, exitPreview];
+}
+
 function Desktop({ initial, locked }) {
   const [sync,setSync]=useState({});
   const [d, set] = useState(() => {
@@ -261,7 +322,7 @@ function Desktop({ initial, locked }) {
     [wallpapers, listWallpapers] = useState(initial.config?.wallpapers),
     [page, go] = useState(0),
     [mobile, setMobile] = useState(phoneViewport.matches),
-    [modal, open] = useState(""),
+    [modal, open, linkedScene, exitPreview] = usePublicModal(initial.config),
     [edit, mode] = useState(false),
     [tab, pick] = useState("常用"),
     [preview, previewWeather] = useState(null),
@@ -277,7 +338,7 @@ function Desktop({ initial, locked }) {
     drag = useRef(null),
     timeout = useRef(null),
     box = useRef(null),
-    timer = useRef(null),
+    hold = useRef(null),
     swallow = useRef(false);
   const notify = (t) => {
     toast(t);
@@ -295,8 +356,10 @@ function Desktop({ initial, locked }) {
     place = preview || c,
     { live, notice } = useWeather(place.lat, place.lon),
     [hour,setHour]=useState(()=>new Date().getHours()),
-    current = React.useMemo(()=>preview || (mobile ? c : activeScene(c,wallpapers,live,hour)),
-      [preview,mobile,c,wallpapers,live,hour]),
+    current = React.useMemo(() => {
+      const scene = preview || activeScene(c, wallpapers, live, hour);
+      return mobile ? phoneScene(scene, wallpapers) : scene;
+    }, [preview, mobile, c, wallpapers, live, hour]),
     widgets = mobile ? [] : d.widgets,
     device = mobile ? "phone" : width <= 970 ? "tablet" : "desk",
     key = device + "-" + tab;
@@ -452,7 +515,7 @@ function Desktop({ initial, locked }) {
     widgets,
     mobile ? phoneGrid(saved, d.widgets, d.locks) : saved,
     d.locks,
-    { centered: !mobile, style: !mobile ? d.groupStyles?.[tab] : undefined },
+    { mobile, centered: !mobile, style: !mobile ? d.groupStyles?.[tab] : undefined },
   );
   const shown = moving
     ? rearrange(grid, moving.id, moving.next, d.locks)
@@ -552,14 +615,35 @@ function Desktop({ initial, locked }) {
     merge("");
     highlight(folder);
   }
+  function releaseHold() {
+    clearTimeout(hold.current?.timer);
+    hold.current = null;
+  }
+  useEffect(() => {
+    // A second finger, scroll, or view change cancels a pending long press.
+    const interrupt = (e) => { if (!e.isPrimary) releaseHold(); };
+    window.addEventListener("pointerdown", interrupt, true);
+    window.addEventListener("scroll", releaseHold, true);
+    return () => {
+      releaseHold();
+      window.removeEventListener("pointerdown", interrupt, true);
+      window.removeEventListener("scroll", releaseHold, true);
+    };
+  }, [tab, page, edit, width, modal]);
   function down(e, id) {
+    releaseHold();
     if (e.button !== 0 || !e.isPrimary) return;
     if (!edit) {
-      if (e.pointerType === "touch" && grid.icons.includes(id))
-        timer.current = setTimeout(() => {
-          start();
-          highlight(id);
-        }, 550);
+      if (e.pointerType === "touch" && grid.icons.includes(id)) {
+        hold.current = {
+          x: e.clientX, y: e.clientY,
+          timer: setTimeout(() => {
+            hold.current = null;
+            start();
+            highlight(id);
+          }, 550),
+        };
+      }
       return;
     }
     if (
@@ -571,21 +655,25 @@ function Desktop({ initial, locked }) {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     highlight(id);
+    const scroller = deskScroller();
     drag.current = {
       id,
+      scroller,
       pointer: e.pointerId,
       x: e.clientX,
-      y: e.clientY + scrollY,
+      y: e.clientY + scroller.scrollTop,
       origin: grid.cells[id],
       cols: grid.cols,
     };
   }
   function motion(e) {
-    clearTimeout(timer.current);
+    const touch = hold.current;
+    if (touch && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > 9)
+      releaseHold();
     const p = drag.current;
     if (!p || e.pointerId !== p.pointer || p.cols !== grid.cols) return;
     const dx = e.clientX - p.x,
-      dy = e.clientY + scrollY - p.y;
+      dy = e.clientY + p.scroller.scrollTop - p.y;
     if (!p.moved && Math.hypot(dx, dy) < 5) return;
     p.moved = true;
     const next = {
@@ -596,14 +684,14 @@ function Desktop({ initial, locked }) {
       ),
       y: clamp(p.origin.y + Math.round(dy / grid.pitch), 0, grid.rows + 1),
     };
-    if (e.clientY > innerHeight - 36) window.scrollBy(0, 16);
-    if (e.clientY < 30) window.scrollBy(0, -16);
+    if (e.clientY > innerHeight - 36) p.scroller.scrollBy(0, 16);
+    if (e.clientY < 30) p.scroller.scrollBy(0, -16);
     if (p.next?.x === next.x && p.next?.y === next.y) return;
     p.next = next;
     move({ id: p.id, next });
   }
   function up(e) {
-    clearTimeout(timer.current);
+    releaseHold();
     const p = drag.current;
     if (!p || p.pointer !== e.pointerId) return;
     drag.current = null;
@@ -644,12 +732,15 @@ function Desktop({ initial, locked }) {
           zIndex: moving?.id === id ? 50 : active ? 40 : undefined,
         }}
         onPointerDown={(e) => down(e, id)}
+        onContextMenu={(e) => {
+          if (mobile && icon && (hold.current || edit)) e.preventDefault();
+        }}
         onPointerMove={motion}
         onPointerUp={up}
         onPointerCancel={() => {
           drag.current = null;
           move(null);
-          clearTimeout(timer.current);
+          releaseHold();
         }}
         onClickCapture={(e) => {
           if (edit && !e.target.closest(".editbtn,.scale")) {
@@ -810,7 +901,7 @@ function Desktop({ initial, locked }) {
                 className={page === i ? "on" : ""}
                 aria-current={page === i ? "page" : undefined}
                 onClick={() =>
-                  i === 0 && !page ? window.scrollTo(0, 0) : go(i)
+                  i === 0 && !page ? deskScroller().scrollTo(0, 0) : go(i)
                 }
               >
                 <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
@@ -837,6 +928,7 @@ function Desktop({ initial, locked }) {
         ) : (
           <>
             {!page && <WallpaperPreview disabled={!!modal} />}
+            {!page && <LanButton />}
             {!page && <button type="button" className="pill" title="调节天气与时刻" aria-label="调节天气与时刻" onClick={() => open("background")}>
               <CloudSun size={19} strokeWidth={1.8} aria-hidden="true" />
             </button>}
@@ -866,12 +958,12 @@ function Desktop({ initial, locked }) {
   return (
     <NetworkPreference value={network}>
       <Background
-        config={current}
+        config={linkedScene ?? current}
         live={live}
         mobile={mobile}
         saveSet={value=>settings({previewSet:value},false)}
         previewing={modal === "background"}
-        exit={() => open("")}
+        exit={exitPreview}
       />
       {m.player}
       {!phoneEdit && toolbar}

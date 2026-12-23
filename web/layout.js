@@ -180,15 +180,29 @@ export function closestSize(kind, cell, cols) {
   }
   return choice;
 }
+// The strip and its gutter are outside the drag surface. Use board width
+// after safe areas, not device pixels, to preserve usable touch targets.
+export function phoneDimensions(width) {
+  const rail = 54;
+  const inset = rail + (width >= 500 ? 16 : 8);
+  const available = Math.max(0, width - inset);
+  const cols = clamp(Math.floor(available / 80), available < 208 ? 2 : available < 272 ? 3 : 4, 12);
+  const gap = clamp(Math.round(available / 55), 5, 10);
+  const pitch = (available + gap) / cols;
+  const cell = pitch - gap;
+  const sz = Math.round(clamp(Math.min(cell - 20, cell * 0.74), 38, 60));
+  return { rail, inset, cols, pitch, cell, gap, sz };
+}
+
 export function makeLayout(
   width,
   entries,
   widgets,
   saved = {},
   locks = {},
-  { centered, style } = {},
+  { centered, style, mobile } = {},
 ) {
-  const metrics = dimensions(width, centered, style),
+  const metrics = mobile ? phoneDimensions(width) : dimensions(width, centered, style),
     { cols } = metrics;
   const { place, cells } = packer(cols);
   const icons = entries.map((x) => x.id),
@@ -209,6 +223,13 @@ export function makeLayout(
   for (const id of [...cards, ...icons]) {
     const old = saved.cells?.[id];
     if (!old) continue;
+    // Reflow phone shortcuts in reading order without writing a layout on
+    // rotation. An unfolded screen can fit more items on each row.
+    if (mobile && saved.cols && cols !== saved.cols && !spans[id]) {
+      const slot = old.y * saved.cols + old.x;
+      existing[id] = constrain({ x: slot % cols, y: Math.floor(slot / cols) }, cols, true);
+      continue;
+    }
     const x = saved.cols ? (old.x * cols) / saved.cols : old.x;
     existing[id] = constrain({ ...old, x, ...spans[id] }, cols, !spans[id]);
   }

@@ -1,65 +1,29 @@
-.categoryDock .tabs.glass .lanBtn {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-direction: row-reverse;
-  gap: 6px;
-  flex: 0 0 34px;
-  color: #eef8ff;
-  white-space: nowrap;
-  border-radius: 11px;
-  padding: 0 calc((var(--icon-col) - 18px) / 2);
-  overflow: hidden;
+.deskTop .actions .lanToggle {
+  overflow: visible;
 }
-.lanBtn svg {
-  flex: none;
-}
-.lanBtn span {
-  flex: 1;
-  text-align: left;
-  font-size: 12px;
-}
-.lanBtn i {
+.lanToggle span {
   position: absolute;
-  right: 6px;
-  top: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #8fd7ff;
-}
-.categoryDock:not([data-open]) .lanBtn span {
-  display: none;
-}
-.categoryDock .lanBtn:is(:hover, [aria-expanded="true"]) {
-  background: #ffffff25;
-}
-.phoneDesk .categoryDock .tabs.glass .lanBtn {
-  flex-direction: row;
-  flex-basis: 42px;
-}
-.lanCard {
-  position: fixed;
-  z-index: 900;
-  box-sizing: border-box;
-  width: min(292px, 100vw - 20px);
-  max-height: calc(100dvh - 20px);
-  overflow: auto;
-  background: #172537f2;
-  backdrop-filter: blur(24px);
-  box-shadow: 0 8px 36px #0711224f;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 13px;
+  padding: 6px 11px;
+  border-radius: 12px;
   color: white;
-  border-radius: 22px;
-  padding: 18px;
-  font-size: 14px;
+  background: #10253ee8;
+  box-shadow: 0 3px 14px #00153333;
+  opacity: 0;
+}
+.lanToggle:focus-visible span { opacity: 1; }
+@media (hover: hover) {
+  .lanToggle:hover span { opacity: 1; }
 }
 .lanPrefs {
   display: grid;
   gap: 10px;
   padding: 14px 0;
-}
-.lanCard .lanPrefs {
-  padding-bottom: 0;
 }
 .lanPrefs small {
   display: block;
@@ -86,8 +50,7 @@
   padding: 3px;
   border-radius: 12px;
 }
-.lanPrefs .lanModes button,
-.lanCard button {
+.lanPrefs .lanModes button {
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1,11 +1,9 @@
 import React, {
   useContext,
-  useRef,
   useState,
   useEffect,
   createContext,
 } from "react";
-import { createPortal } from "react-dom";
 import { Globe2, Network, RefreshCw, Check, Radar } from "lucide-react";
 import { lanPreference, lanOrigin, useLocalRoute } from "./lanTarget";
 import "./lanSwitch.css";
@@ -189,75 +187,20 @@ export function LanSettings() {
   );
 }
 export function LanButton() {
-  const s = useContext(Lan),
-    btn = useRef(),
-    card = useRef();
-  const [pos, place] = useState(null);
-  useEffect(() => {
-    if (!pos) return;
-    const close = (e) => {
-      if (!card.current?.contains(e.target) && !btn.current?.contains(e.target))
-        place(null);
-    };
-    const escape = (e) => {
-      if (e.key === "Escape") {
-        place(null);
-        btn.current?.focus();
-      }
-    };
-    window.addEventListener("pointerdown", close, true);
-    window.addEventListener("keydown", escape);
-    window.addEventListener("resize", close);
-    return () => {
-      window.removeEventListener("pointerdown", close, true);
-      window.removeEventListener("keydown", escape);
-      window.removeEventListener("resize", close);
-    };
-  }, [pos]);
+  const s = useContext(Lan);
   if (!s) return null;
   const Icon = s.lan ? Network : Globe2;
-  const text = (s.mode === "auto" ? "自动 · " : "") + (s.lan ? "内网" : "外网");
+  const label = (s.mode === "auto" ? "自动 · " : "") + (s.lan ? "内网" : "外网");
   return (
-    <>
-      <button
-        className="lanBtn"
-        ref={btn}
-        aria-label={"切换网络 · " + text}
-        aria-expanded={!!pos}
-        title={text + " · 切换网络"}
-        onClick={() => {
-          const r = btn.current.getBoundingClientRect();
-          place(
-            pos
-              ? null
-              : {
-                  left: Math.max(10, Math.min(innerWidth - 302, r.right + 14)),
-                  bottom: Math.max(
-                    10,
-                    Math.min(innerHeight - 290, innerHeight - r.bottom),
-                  ),
-                },
-          );
-        }}
-      >
-        <Icon size={18} />
-        <span>{text}</span>
-        {s.mode === "auto" && <i />}
-      </button>
-      {pos &&
-        createPortal(
-          <aside
-            ref={card}
-            className="lanCard"
-            style={pos}
-            role="dialog"
-            aria-label="访问方式"
-          >
-            <strong>访问方式</strong>
-            <LanSettings />
-          </aside>,
-          document.body,
-        )}
-    </>
+    <button
+      type="button"
+      className="pill lanToggle"
+      aria-label={label + "，切换到" + (s.lan ? "外网" : "内网")}
+      aria-pressed={s.lan}
+      onClick={() => s.change(s.lan ? "wan" : "lan")}
+    >
+      <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+      <span aria-hidden="true">{label}</span>
+    </button>
   );
 }

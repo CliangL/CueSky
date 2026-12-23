@@ -189,3 +189,119 @@ test("cover and part validation still reject corrupted bytes after a GitHub redi
     data,
   );
 });
+
+test("only an enabled center can hand off the exact signed part to the official release", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "cue-relay-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await mkdir(join(folder, "objects"));
+  const payload = Buffer.from("part");
+  const file = hash + ".bin",
+    source = "https://example.invalid/wallpapers/";
+  const download = () =>
+    downloadParts({
+      folder,
+      source,
+      relayParts: true,
+      entry: { hash, parts: [hash], bytes: payload.length },
+    });
+  const calls = [];
+  let destination, body;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push(url.href);
+    assert.equal(options.credentials, "omit");
+    if (url.href === source + partName(hash))
+      return Response.redirect(destination);
+    if (url.href === root + file) return Response.redirect(attachment(file));
+    assert.equal(url.href, attachment(file));
+    return new Response(body);
+  });
+  for (destination of [
+    "https://example.invalid/" + file,
+    root + "other.bin",
+    root + file + "?extra=1",
+    attachment(file),
+  ]) {
+    await assert.rejects(download(), /转交地址无效/);
+  }
+  assert.equal(calls.length, 4);
+  destination = root + file;
+  body = Buffer.from("fake");
+  await assert.rejects(download(), /分片长度或摘要不符/);
+  body = payload;
+  assert.equal((await download()).received, 4);
+  assert.deepEqual(calls.slice(-3), [
+    source + partName(hash),
+    root + file,
+    attachment(file),
+  ]);
+});
+
+test("official center fallback respects withdrawal, hashes and custom feeds", async (t) => {
+  const { officialCenter } = await import("./sources.mjs");
+  const { updateDefaults } = await import("../server.mjs");
+  assert.equal(updateDefaults({}).centerUrl, officialCenter);
+  assert.equal(updateDefaults({ CUESKY_CENTER_URL: "off" }).feed, "off");
+  assert.equal(updateDefaults({ CUESKY_TRUST: "own" }).centerUrl, null);
+  assert.equal(updateDefaults({ CUESKY_UPDATE_HOURS: "0" }).updateHours, "0");
+  const folder = await mkdtemp(join(tmpdir(), "center-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await mkdir(join(folder,"objects"));
+  const source = officialCenter + "wallpapers/";
+  let mode = 404, fallbacks = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url) === root + hash + ".bin") {
+      fallbacks++;
+      return new Response("part");
+    }
+    return new Response("oops", {status: mode});
+  });
+  const run = (address) => downloadParts({ folder, source: address, relayParts: true,
+    entry: { revision: 1, hash, bytes: 4, parts: [hash] } });
+  await assert.rejects(run(source));
+  mode = 200;
+  await assert.rejects(run(source));
+  mode = 503;
+  await assert.rejects(run(officialCenter + "other/"));
+  assert.equal(fallbacks, 0);
+  assert.equal((await run(source)).received, 4);
+  assert.equal(fallbacks, 1);
+});
+
+test("transient official GET is retried, withdrawal is final", async (t) => {
+  const { officialCenter, fetchUpdate } = await import("./sources.mjs");
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++attempts === 1) throw TypeError("network");
+    return new Response(null, { status: 404 });
+  });
+  const response = await fetchUpdate(officialCenter + "updates.json", {});
+  assert.equal(response.status, 404);
+  assert.equal(attempts, 2);
+});
+
+test("one interrupted official response body restarts at the same part, with a fresh deadline", async t => {
+  const { officialCenter } = await import("./sources.mjs");
+  const folder = await mkdtemp(join(tmpdir(), "interrupted-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await mkdir(join(folder, "objects"));
+  const source = officialCenter + "wallpapers/";
+  const signals = [];
+  t.mock.method(globalThis, "fetch", async (url, { signal }) => {
+    assert.equal(String(url), source + partName(hash));
+    signals.push(signal);
+    if (signals.length === 2) return new Response("part");
+    let sent = false;
+    return new Response(new ReadableStream({
+      pull(controller) {
+        if (sent) return controller.error(new DOMException("timeout", "TimeoutError"));
+        sent = true;
+        controller.enqueue(Buffer.from("xx"));
+      },
+    }));
+  });
+  const result = await downloadParts({ folder, source, relayParts: true,
+    entry: { revision: 1, hash, bytes: 4, parts: [hash] } });
+  assert.equal(result.received, 4);
+  assert.equal(signals.length, 2);
+  assert.notEqual(signals[0], signals[1]);
+});

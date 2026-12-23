@@ -280,6 +280,7 @@ function project(data, importing) {
           landscape: bool,
           weatherFx: bool,
           autoScenes: bool,
+          mobileScene: (v) => v === "alpine" ? v : selectedScene(v),
           sceneRules: array(8, (r) =>
             fields(
               r,

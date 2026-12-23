@@ -316,3 +316,51 @@ dialog.scenePreview[open] {
     padding-block: 10px;
   }
 }
+
+.scenePreview[data-phone] .sceneBar button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.scenePreview[data-phone] .sceneSeasons button,
+.scenePreview[data-phone] .sceneTimes button { min-height: 42px; }
+.scenePreview[data-phone] .sceneTime { min-height: 32px; }
+.scenePreview[data-phone] .sceneDock { max-height: calc(100dvh - 32px - env(safe-area-inset-bottom)); }
+@media (max-width: 590px) {
+  .scenePreview[data-phone] .sceneWeather {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .scenePreview[data-phone] .sceneWeather button {
+    flex-direction: column;
+    height: 52px;
+    gap: 3px;
+    font-size: 12px;
+    padding: 0;
+  }
+  .scenePreview[data-phone] .sceneBar { gap: 4px; }
+  .scenePreview[data-phone] .sceneContext span { overflow-wrap: anywhere; }
+}
+@media (max-height: 540px) {
+  .scenePreview[data-phone] .sceneBar {
+    position: sticky;
+    z-index: 1;
+    top: -10px;
+    background-color: #172c42f0;
+    border-radius: 20px;
+  }
+}
+@media (max-width: 590px) {
+  .scenePreview[data-phone] .sceneFooter {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .scenePreview[data-phone] .sceneSeasons,
+  .scenePreview[data-phone] .sceneWind:last-child { grid-column: 1 / -1; }
+  .scenePreview[data-phone] .sceneWind { gap: 5px; min-width: 0; min-height: 44px; }
+  .scenePreview[data-phone] .sceneWind input { min-width: 0; flex: 1; }
+  .scenePreview[data-phone] .sceneResetWind {
+    width: 44px;
+    min-height: 44px;
+    margin: 0;
+  }
+}
