@@ -84,6 +84,23 @@ test("仅双语主页可以链接已核验的体验站及两个预览入口", as
   );
 });
 
+test("只允许双语主页链接本项目的中英文影片页", async (t) => {
+  const film = "https:" + "//cliangl.github.io/CueSky/";
+  const link = (url) => "[![CueSky](docs/screenshots/film.webp)](" + url + ")";
+  for (const name of ["README.md", "README.en.md"]) {
+    const root = await withFile(t, name, link(film) + " " + link(film + "?lang=en"));
+    await assert.rejects(checkSafety(root), /前端模块/);
+    for (const url of [film + "other", film + "?lang=en&extra=1", film.replace("CueSky", "elsewhere")]) {
+      await writeFile(join(root, name), link(url));
+      await assert.rejects(checkSafety(root), /未经审核/);
+    }
+  }
+  await assert.rejects(
+    checkSafety(await withFile(t, "community/server.mjs", link(film))),
+    /未经审核/,
+  );
+});
+
 test("群邀请只放行双语项目页中的指定 Markdown 链接", async (t) => {
   const invite = "https:" + "//t.me/+oIwRaWavrcQ3ZTM9";
   const link = (url) => "[Telegram](" + url + ")";
@@ -104,6 +121,7 @@ test("群邀请只放行双语项目页中的指定 Markdown 链接", async (t) 
 test("不允许替换样例、额外壁纸、源映射、构建缓存或混入制作工程", async (t) => {
   for (const file of [
     "docs/telegram.jpg",
+    "docs/screenshots/film.webp",
     "docs/screenshots/desktop.webp",
     "web/sample/lake.png",
     "web/sample/catalog.json",
