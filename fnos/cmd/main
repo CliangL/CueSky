@@ -1,0 +1,53 @@
+#!/bin/bash
+set -u
+umask 077
+app=${TRIM_APPDEST:?}
+data=${TRIM_PKGVAR:?}
+pidfile=$data/cuesky.pid
+sock=$app/app.sock
+log=$data/cuesky.log
+fail() {
+    printf '%s\n' "$1" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+}
+running() {
+    [[ -r $pidfile ]] && read -r pid < "$pidfile" &&
+        [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null &&
+        [[ /proc/$pid/exe -ef $app/bin/node ]]
+}
+stop() {
+    if running; then
+        kill -TERM "$pid" || return 1
+        for i in {1..100}; do
+            running || break
+            sleep 0.1
+        done
+        if running; then return 1; fi
+    fi
+    rm -f -- "$pidfile" "$sock"
+}
+case "${1:-}" in
+    start)
+        if running; then [[ -S $sock ]] && exit 0; fail '网关尚未就绪，请稍后重试。'; fi
+        [[ -x $app/bin/node && -r $app/server/community/server.mjs ]] || fail '安装包缺少运行环境，请重新安装对应架构的版本。'
+        cd "$app/server" || exit 1
+        mkdir -p "$data" || fail '无法创建应用数据目录。'
+        rm -f -- "$sock" || fail '无法清理旧网关连接。'
+        export HOME="$data" NODE_ENV=production CUESKY_DATA="$data"
+        export CUESKY_MUSIC_DIRS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
+        export CUESKY_FNOS_NATIVE=1 CUESKY_FNOS_SOCKET="$sock" CUESKY_FNOS_PREFIX=/app/com-cliang-cuesky
+        "$app/bin/node" "$app/server/community/server.mjs" </dev/null >>"$log" 2>&1 &
+        pid=$!
+        echo "$pid" > "$pidfile" || { kill -TERM "$pid"; fail '无法写入进程文件。'; }
+        for i in {1..150}; do
+            kill -0 "$pid" 2>/dev/null || break
+            if [[ -S $sock && $(stat -Lc %a "$sock") == 666 ]]; then exit 0; fi
+            sleep 0.1
+        done
+        stop
+        fail 'CueSky 启动失败，请查看应用数据目录中的 cuesky.log。'
+        ;;
+    stop) stop || fail 'CueSky 未能正常退出。' ;;
+    status) running && [[ -S $sock ]] && exit 0; exit 3 ;;
+    *) fail '未知的应用操作。' ;;
+esac

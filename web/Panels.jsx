@@ -1,5 +1,7 @@
-import { previewOnly } from "../preview/full/runtime.js";
-import { AccessSettings, MemberSettings } from "./Account";
+import MusicDeck, { importMusic } from "./MusicDeck";
+import { filterSongs, musicRequest } from "./musicLibrary.js";
+import { previewOnly, feedAddress, missingStarterFeeds } from "../preview/full/runtime.js";
+import { AccessSettings, Management, MemberSettings } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
@@ -15,12 +17,13 @@ import { iconGlass, iconGlassProps } from "./iconGlass";
 import { phoneScene, wallpaper } from "./wallpaper";
 import WallpaperCenter from "./WallpaperCenter";
 import { landscapePosition } from "./skyProjection.js";
-import { capabilities } from "./landscape/regions.js";
+import { appPath } from "./appPath.js";
 import { galacticCentre, galacticTimes } from "./landscape/galactic.js";
 import { LanSettings } from "./LanSwitch";
 import React, { useState, useEffect, useRef } from "react";
 import {
   X,
+  ChevronLeft,
   Music2,
   Settings2,
   ChevronRight,
@@ -91,6 +94,7 @@ export default function Panels(props) {
   const type = modal.type || modal,
     item = modal.item;
   const close = () => open(modal.back || "");
+  if (type === "player") return <MusicDeck {...props} />;
   const names = {
     settings: "设置",
     icons: "图标外观",
@@ -101,6 +105,9 @@ export default function Panels(props) {
     feeds: "RSS 订阅",
     devices: "监控与设备",
     password: "访问与密码",
+    management: "管理后台",
+    network: "服务与网络",
+    permissions: "访问权限",
     profile: "账号与同步",
     backup: "备份与恢复",
     systemUpdate: "系统更新",
@@ -111,7 +118,10 @@ export default function Panels(props) {
   };
 
   const key = type + (item?.id || "");
-  const section = modal.back || type;
+  // Each child carries its parent, not just the sidebar category.
+  let root = modal;
+  while (root.back) root = root.back;
+  const section = root.type || root;
   const card = type === "link" && <PanelPage key={key} {...props} />;
   if (!mobile && !edit && isSetting(section)) {
     const page = card ? section : type;
@@ -122,6 +132,7 @@ export default function Panels(props) {
           title={names[page]}
           blocked={!!card}
           section={section}
+          parent={modal.back}
           open={open}
           busy={busy}
           config={props.d.config || {}}
@@ -162,11 +173,12 @@ export default function Panels(props) {
         className={"panel glass " + (type === "add" ? "pickerPanel" : "")}
       >
         <div className="row spread panelhead">
+          {modal.back && <button type="button" aria-label="返回上一级" onClick={close}><ChevronLeft /></button>}
           <h2>{names[type]}</h2>
           <button
             title="关闭"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={close}
+            onClick={() => open("")}
           >
             <X />
           </button>
@@ -200,6 +212,7 @@ function PanelPage({
   const type = modal.type || modal,
     item = modal.item,
     c = d.config || {};
+  const missingFeeds = type === "feeds" ? missingStarterFeeds(d.feeds) : [];
   const [topic,setTopic]=useState("");
   const [plan,reviewImport]=useState(null);
   const [v, set] = useState(
@@ -243,6 +256,7 @@ function PanelPage({
       wait(false);
     }
   };
+  const push = type => open({ type, back: modal });
   const menu = (key, title, Icon) => (
     <button className="row menu" onClick={() => open(key)}>
       <Icon size={19} />
@@ -431,7 +445,7 @@ function PanelPage({
     <>
       {type === "settings" && desktopSettings && (
         <GeneralSettings
-          {...{ d, wallpapers, open, settings, patch, busy }}
+          {...{ d, wallpapers, open, settings, patch, busy, push }}
         />
       )}
       {type === "settings" && !desktopSettings && (
@@ -446,6 +460,9 @@ function PanelPage({
           {menu("background", "背景预览", Sunset)}
           {!mobile && menu("add", "添加小组件", Layers)}
           {menu("music", "音乐与曲库", Music2)}
+          {!previewOnly && menu("profile", "账号与同步", KeyRound)}
+          {!previewOnly && menu({type:"password",back:"settings"}, "访问与密码", KeyRound)}
+          {!previewOnly && <AccessSettings general mobile {...{busy, push}} />}
           <IdleSetting
             config={c}
             settings={settings}
@@ -485,6 +502,7 @@ function PanelPage({
       )}
       {type === "look" && (
         <Appearance
+          manage={() => push("management")}
           {...{
             c,
             wallpapers,
@@ -494,7 +512,6 @@ function PanelPage({
             job,
             submit,
             mobile,
-            setChoosingCity,
             desktopSettings,
           }}
         />
@@ -711,8 +728,11 @@ function PanelPage({
           )}
         </>
       )}
-      {type === "password" && <AccessSettings busy={busy} />}
-      {type === "devices" && <DeviceSettings profileId={d.profileId}/>}
+      {type === "password" && <AccessSettings {...{busy, push}} />}
+      {["management", "permissions", "network"].includes(type) && (
+        <Management page={type} {...{busy, push}} />
+      )}
+      {type === "devices" && <DeviceSettings profileId={d.profileId || (d.ownerDesktop ? "owner" : "")}/>}
       {type === "profile" && <MemberSettings d={d} />}
       {type === "systemUpdate" && !previewOnly && <SystemUpdate />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
@@ -728,6 +748,16 @@ function PanelPage({
               )}
             </div>
           ))}
+          {missingFeeds.length > 0 && (
+            <div className="row line spread">
+              <span>内置订阅 · {missingFeeds.map((f) => f.title).join("、")}</span>
+              <button className="pill" disabled={busy || loading} onClick={() => {
+                if (d.feeds.length + missingFeeds.length > 20)
+                  return notify(`最多 20 个订阅，请先腾出 ${missingFeeds.length} 个位置`);
+                return patch({ feeds: [...d.feeds, ...missingFeeds] }, false);
+              }}>恢复内置订阅</button>
+            </div>
+          )}
           <SettingsGroup title="添加订阅" enabled={desktopSettings}>
             {input("订阅名称", a, put)}
             {input("订阅分类（选填）", topic, setTopic)}
@@ -740,7 +770,7 @@ function PanelPage({
             const url = new URL(link);
             if (url.protocol !== "https:" || url.username || url.password || url.hash)
               return notify("请使用不含登录信息和片段的 HTTPS 地址");
-            if (d.feeds.some((f) => f.url === url.href))
+            if (d.feeds.some((f) => feedAddress(f.url) === feedAddress(url.href)))
               return notify("已添加该订阅");
             await api("news?source=" + encodeURIComponent(url.href));
             if (await patch({
@@ -877,27 +907,14 @@ function PanelPage({
       {type === "music" && (
         <>
           <div className="row spread">
-            <b>本地曲库</b>
+            <b>浏览器曲库</b>
             <button
               className="pill"
               disabled={loading}
               onClick={() =>
                 job(async () => {
-                  const files = await upload("audio/*,.flac,.mp3,.m4a", true);
-                  if (!files) return;
-                  const tracks = [...d.tracks];
-                  for (const f of files) {
-                    const t = await api(
-                      "audio?ext=" +
-                        encodeURIComponent(f.name.split(".").pop()),
-                      f,
-                    );
-                    if (!t.title)
-                      t.title = f.name.split(".").slice(0, -1).join(".");
-                    if (!tracks.some((i) => i.id === t.id)) tracks.push(t);
-                  }
+                  await importMusic(d, patch);
                   put("");
-                  patch({ tracks }, false);
                 })
               }
             >
@@ -905,6 +922,7 @@ function PanelPage({
               {loading ? "导入中…" : "导入音乐"}
             </button>
           </div>
+          {!previewOnly && <MusicSources m={m} />}
           {song && (
             <>
               <h3>
@@ -937,7 +955,7 @@ function PanelPage({
                   onChange={(e) => (m.audio.current.volume = +e.target.value)}
                 />
               </div>
-              {(!song.remote || d.tracks.some((x) => x.id === song.id)) && (
+              {!song.nas && (
                 <div className="row">
                   {["封面", "歌词"].map((x, j) => (
                     <button
@@ -989,9 +1007,7 @@ function PanelPage({
           ) : (
             <p>导入的歌曲保存在当前浏览器。</p>
           )}
-          {d.tracks.filter((t) =>
-            [t.title, t.artist, t.album].join(" ").toLowerCase().includes(a.toLowerCase()),
-          ).map((t) => (
+          {filterSongs(d.tracks, a).map((t) => (
             <div className="row spread line" key={t.id}>
               <button className="row trackBtn" onClick={() => m.start(t)}>
                 <Play size={15} />
@@ -1215,13 +1231,13 @@ function IconAppearance({ value, change, items, wallpaperSrc, cancel, save }) {
 }
 
 function Appearance({
+  manage,
   desktopSettings,
   c,
   wallpapers,
   libraryChanged,
   settings,
   previewWeather,
-  setChoosingCity,
   job,
   submit,
   mobile,
@@ -1231,8 +1247,7 @@ function Appearance({
     [custom, setCustom] = useState(c),
     k = md ? "mobileWall" : "wall",
     [analyzing, setAnalyzing] = useState(false),
-    resolved = md ? phoneScene(style, wallpapers) : style,
-    { sky } = wallpaper(resolved, md, 960);
+    resolved = md ? phoneScene(style, wallpapers) : style;
   const choices = Array.isArray(wallpapers)
     ? wallpapers.filter((w) =>
         /^\/api\/files\/[a-f0-9]{64}\.(jpg|png|webp|gif)$/.test(w?.wall) &&
@@ -1270,19 +1285,6 @@ function Appearance({
       mobileWallSize: upload ? next.wallSize : undefined,
     });
   }
-  const areas = capabilities(sky);
-  const detected = Object.entries({
-    sky: "天空",
-    mountain: "山体",
-    trees: sky?.vegetation === "evergreen" ? "常绿林" : "树木",
-    water: "水面",
-    window: "窗景",
-    snow: "积雪",
-    mist: "山雾",
-  })
-    .filter(([key]) => areas[key])
-    .map(([, label]) => label)
-    .join("、");
   const changeWallpaper = async () => {
     const file = await upload("image/jpeg,image/png,image/webp,image/gif");
     if (!file) return;
@@ -1303,10 +1305,6 @@ function Appearance({
     }
   };
   const update = (x) => set((v) => ({ ...v, ...x, ...(Object.hasOwn(x,"wall") && {autoScenes:false}) }));
-  const rules=style.sceneRules || [];
-  function ruleAt(index,part) {
-    update({sceneRules:rules.map((r,i)=>index===i?{...r,...part}:r)});
-  }
   useEffect(() => {
     previewWeather(style);
   }, [style, previewWeather]);
@@ -1322,20 +1320,10 @@ function Appearance({
       <option value="true">手机壁纸</option>
     </select>
   );
-  const locationFields = (
-    <SettingsGroup enabled={desktopSettings} title="天气与星空">
-      <WeatherField
-        desktop={!mobile}
-        nightSky
-        place={weatherPlace(style)}
-        onSelect={update}
-        onPending={setChoosingCity}
-      />
-    </SettingsGroup>
-  );
   return (
     <>
       <WallpaperCenter
+        manage={manage}
         options={choices}
         value={selection}
         disabled={analyzing}
@@ -1356,130 +1344,11 @@ function Appearance({
           {following && <Check size={16} />} 跟随电脑壁纸
         </button>
       )}
-      {(!desktopSettings || analyzing) && (
+      {analyzing && (
         <small className="skyStatus" role="status">
-          <CloudSun size={16} />
-          {analyzing
-            ? "正在保存壁纸原图…"
-            : !sky
-              ? "尚无专属模板，已使用通用天气效果"
-              : detected
-                ? "场景已匹配 · " + detected
-                : sky.type === "interior"
-                  ? "室内光照随昼夜变化"
-                  : "通用天气效果"}
+          <CloudSun size={16} /> 正在保存壁纸原图…
         </small>
       )}
-      {desktopSettings && locationFields}
-      {desktopSettings && !md && <SettingsGroup enabled title="自动选景">
-        <Toggle name="按时间和天气选景" value={!!style.autoScenes} change={autoScenes=>update({autoScenes})}/>
-        {style.autoScenes && <>
-          <small>按本机时间从上到下匹配，起止相同表示全天。手动换壁纸会关闭自动选景。</small>
-          {rules.map((r,i)=><div className="prefRow sceneRule" key={i}>
-            <select aria-label="目标壁纸" value={r.wall} onChange={e=>ruleAt(i,{wall:e.target.value})}>
-              {!choices.some(x=>x.wall===r.wall)&& <option value={r.wall}>未安装，跳过</option>}
-              {choices.filter(w=>w.id!=="custom").map(w=><option key={w.wall} value={w.wall}>{w.title}</option>)}
-            </select>
-            {["start","end"].map(k=><select key={k} aria-label={k==="start"?"起始时间":"结束时间"} value={r[k]} onChange={e=>ruleAt(i,{[k]:Number(e.target.value)})}>
-              {Array.from({length:24},(_,n)=><option key={n} value={n}>{n} 时</option>)}
-            </select>)}
-            <select aria-label="匹配天气" value={r.mode} onChange={e=>ruleAt(i,{mode:e.target.value})}>
-              {["","晴天","多云","阴天","大雾","下雨","闪电","下雪"].map(m=><option key={m} value={m}>{m||"全天气"}</option>)}
-            </select>
-            <button className="pill" onClick={()=>update({sceneRules:rules.filter((_,j)=>i!==j)})}>移除规则</button>
-          </div>)}
-          <div className="prefRow"><button className="pill" disabled={rules.length>=8} onClick={()=>update({sceneRules:[...rules,{wall:"",start:0,end:0,mode:""}]})}>添加选景规则</button></div>
-        </>}
-      </SettingsGroup>}
-      <SettingsGroup enabled={desktopSettings} title="画面与动效">
-        {(detected || sky?.type === "interior") && (
-          <Toggle
-            name="壁纸光影与季节"
-            value={style.landscape !== false}
-            change={(landscape) => update({ landscape })}
-          />
-        )}
-        <Toggle
-          name="天气与玻璃动效"
-          value={style.weatherFx !== false}
-          change={(weatherFx) => update({ weatherFx })}
-        />
-        {[
-          ["透明度", "opacity", 100, 100],
-          ["蒙版", "shade", 22, 90],
-          ["模糊", "blur", 0, 30],
-        ].map(([n, k, v, max]) => (
-          <Field key={k} name={n + " " + (style[k] ?? v)}>
-            <input
-              type="range"
-              min="0"
-              max={max}
-              value={style[k] ?? v}
-              onChange={(e) => update({ [k]: +e.target.value })}
-            />
-          </Field>
-        ))}
-        <Field name="蒙版颜色">
-          <input
-            type="color"
-            value={style.mask || "#041328"}
-            onChange={(e) => update({ mask: e.target.value })}
-          />
-        </Field>
-      </SettingsGroup>
-      {!desktopSettings && locationFields}
-      <small>
-        {!desktopSettings && "所选城市的天气驱动背景，壁纸场景单独选择 · "}
-        天气预报由 CueSky 根据{" "}
-        <a href="https://api.met.no/" target="_blank" rel="noreferrer">
-          MET Norway
-        </a>{" "}
-        数据整理（
-        <a
-          href="https://creativecommons.org/licenses/by/4.0/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          CC BY 4.0
-        </a>
-        ）
-        {" · 历史气温 "}
-        <a href="https://power.larc.nasa.gov/" target="_blank" rel="noreferrer">
-          NASA POWER
-        </a>
-        {" · 城市 "}
-        <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">
-          GeoNames
-        </a>
-      </small>
-      <small>
-        星表选编自{" "}
-        <a
-          href="https://github.com/astronexus/HYG-Database/tree/main/hyg"
-          target="_blank"
-          rel="noreferrer"
-        >
-          David Nash · HYG 4.1
-        </a>
-        {" · "}
-        <a
-          href="https://creativecommons.org/licenses/by-sa/4.0/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          CC BY-SA 4.0
-        </a>
-        <br />
-        银河星图来自{" "}
-        <a
-          href="https://svs.gsfc.nasa.gov/4851/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          NASA/Goddard SVS
-        </a>
-        {" · Gaia DR2，ESA/Gaia/DPAC"}
-      </small>
       {submit(async () => {
         await settings({
           ...style,
@@ -1514,4 +1383,52 @@ function GroupAppearance({d,patch,busy,tab}){
     {options.map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>)}
    <button className="pill" onClick={()=>change(null)} disabled={busy}>恢复分组默认外观</button>
  </details>
+}
+
+function MusicSources({ m }) {
+  const [library, setLibrary] = useState(null);
+  const [target, assign] = useState("owner");
+  const [pending, wait] = useState(false);
+  const [message, report] = useState("");
+  const [term, query] = useState("");
+  const [limit, more] = useState(50);
+  async function load(change, refresh=false, signal) {
+    wait(true); report("");
+    try {
+      if (change) await musicRequest("/link",change,signal);
+      const data = await musicRequest(refresh ? "?refresh=1" : "",null,signal);
+      if (signal?.aborted) return;
+      setLibrary(data);
+      m.updateNas(data.songs.map(song=>({...song,src:appPath(song.stream)})));
+      more(50);
+    } catch (error) { if (!signal?.aborted) report(error.message); }
+    finally { if (!signal?.aborted) wait(false); }
+  }
+  useEffect(()=>{
+    const c = new AbortController();
+    load(null,false,c.signal);
+    return ()=>c.abort();
+  },[]);
+  const songs = filterSongs(m.nas, term);
+  return <section className="musicSources">
+      <div className="row spread"><strong>NAS 曲库 · {m.nas.length} 首</strong>
+        <button className="pill" disabled={pending} onClick={()=>load(null,true)}>{pending ? "扫描中…" : "重新扫描"}</button></div>
+      {message && <small role="status">{message}</small>}
+      {library?.owner && <label className="row spread">关联到账号<select value={target} onChange={e=>assign(e.target.value)}>
+        <option value="owner">主管理员（我）</option>{library.users.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
+      </select></label>}
+      {library && !library.folders.length && <small>{!library.owner ? "请让主管理员为此账号关联音乐文件夹。" : library.fnos ? "先在飞牛应用设置中为 CueSky 授权音乐目录，重启应用后在此关联。" : "请在服务端配置 CUESKY_MUSIC_DIRS，Docker 可只读挂载到 /music。重启后在此关联。"}</small>}
+      {library?.folders.map(f=>{
+        const active=f.assigned?.includes(target);
+        return <div className="row spread" key={f.id}><span>{f.path||f.name}
+          {f.failed && <small role="alert">无法读取，请检查目录授权</small>}
+          {f.truncated && <small>目录过大，仅显示前一万首</small>}</span>
+          {library.owner && <button className="pill" disabled={pending} onClick={()=>load({id:f.id,target,enabled:!active})}>{active ? "取消关联" : "关联文件夹"}</button>}
+        </div>;
+      })}
+      {!!m.nas.length && <input type="search" aria-label="搜索 NAS 曲库" placeholder="搜索 NAS 歌名、歌手或目录" value={term} onChange={e=>{query(e.target.value);more(50);}}/>}
+      {songs.slice(0,limit).map(song=><button key={song.id} className="row trackBtn" onClick={()=>m.start(song)}><Play size={15}/><span>{song.title}<small>{[song.artist,song.source].filter(Boolean).join(" · ")}</small></span></button>)}
+      {songs.length>limit && <button className="pill" onClick={()=>more(limit+50)}>显示更多</button>}
+      {!songs.length && !!library?.folders.some(f=>f.active) && <small>{term ? "未找到匹配的歌曲" : "目录中没有找到支持的音频文件"}</small>}
+  </section>;
 }

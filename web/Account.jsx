@@ -7,10 +7,9 @@ import React, {
 } from "react";
 import {
   ArrowRight,
-  ChevronDown,
+  ChevronRight,
   Eye,
   EyeOff,
-  House,
   Images,
   Globe,
   LockKeyhole,
@@ -20,11 +19,13 @@ import {
 } from "lucide-react";
 import "./account.css";
 import { readAccount, sessionChanges } from "./lib";
+import { accessUrls } from "./lanTarget.js";
+import { appPath, appPrefix, appRoute } from "./appPath.js";
 
 async function request(path, data) {
   let response, result;
   try {
-    response = await fetch("/api/" + path, {
+    response = await fetch(appPath("/api/" + path), {
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",
@@ -42,8 +43,6 @@ async function request(path, data) {
     throw new Error("无法连接 CueSky，请检查网络后重试。");
   }
   if (!response.ok) {
-    if (response.status === 401 && path === "system")
-      location.replace("/login?next=/admin");
     throw new Error(
       typeof result?.error === "string" ? result.error : "操作未完成，请重试。",
     );
@@ -151,7 +150,7 @@ function PasswordForm({
         name="password"
         label={change ? "新密码" : "密码"}
         fresh={!login}
-        hint={login ? "请输入访问密码" : "12–128 个字符"}
+        hint={login ? "请输入访问密码" : "请输入密码"}
       />
       {!login && (
         <Secret
@@ -186,7 +185,7 @@ function PasswordForm({
   );
 }
 
-const managePath = "/admin?manage=1";
+const managePath = appPath("/?panel=management");
 const skipKey = "cuesky.password.skipped";
 function skipped() {
   try {
@@ -237,13 +236,13 @@ export function FirstVisit({ account }) {
     >
       <div className="ca-entry">
         <h2 id="ca-welcome-title">
-          <img src="/mark.svg" alt="" width="38" height="38" />
+          <img src={appPath("/mark.svg")} alt="" width="38" height="38" />
           设置访问密码
         </h2>
         <PasswordForm
           action="setup"
           operation={operation}
-          onSuccess={() => setClosed(true)}
+          onSuccess={() => location.reload()}
           onCancel={skip}
         />
       </div>
@@ -255,7 +254,6 @@ function AccessControls({
   account,
   update,
   disabled = false,
-  embedded = false,
 }) {
   const [isPublic, select] = useState(account.publicHome);
   const [editing, edit] = useState(false);
@@ -271,29 +269,17 @@ function AccessControls({
   }
   function logout() {
     submit("logout", {}, (data) =>
-      location.replace(data.publicHome ? "/" : "/login"),
+      location.replace(appPath(data.publicHome ? "/" : "/login")),
     );
   }
   function actions() {
-    if (
-      !account.admin &&
-      !account.canSetup &&
-      account.initialized &&
-      !account.authenticated
-    ) {
-      return (
-        <a href={managePath} className="ca-link">
-          登录管理后台 <ArrowRight size={16} />
-        </a>
-      );
-    }
     if (settingPassword) {
       return (
         <PasswordForm
           action="setup"
           operation={operation}
           disabled={disabled}
-          onSuccess={save}
+          onSuccess={() => location.replace(managePath)}
           onCancel={() => {
             clear();
             select(true);
@@ -343,11 +329,6 @@ function AccessControls({
     if (!account.admin && !account.authenticated) return null;
     return (
       <div className="ca-actions">
-        {account.admin && embedded && (
-          <a href={managePath} className="ca-link">
-            管理后台 <ArrowRight size={15} />
-          </a>
-        )}
         {account.admin && account.initialized && (
           <button
             type="button"
@@ -408,157 +389,116 @@ function AccessControls({
     </>
   );
 }
-export function AccessSettings({ busy }) {
+function useSettingsAccount() {
   const [account, update] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-    readAccount(controller.signal).then((data) => {
+    readAccount(controller.signal).then(data => {
       if (!controller.signal.aborted) update(data);
     });
     return () => controller.abort();
   }, []);
+  return [account, update];
+}
+
+function useSystem(enabled) {
+  const [system, set] = useState(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    request("system").then(data => { if (active) set(data); }, () => { if (active) set(false); });
+    return () => { active = false; };
+  }, [enabled]);
+  return enabled ? system : null;
+}
+
+function Addresses({ system }) {
+  const urls = accessUrls(location.origin, appPrefix, system);
+  return <>
+    <h3>访问地址</h3>
+    <div className="settingsGroup">
+      {[["lan", "局域网地址"], ["public", "公网地址"]].map(([key,label]) => (
+        <div className="prefRow cueAddress" key={key}>
+          <span>{label}</span>
+          {urls[key] ? <a target="_blank" rel="noopener noreferrer" href={urls[key]}>{urls[key]}</a>
+            : <small>{key === "lan" && system?.scope === "local" ? "仅本机访问" : "未检测到"}</small>}
+        </div>
+      ))}
+    </div>
+  </>;
+}
+
+export function AccessSettings({ busy, push, general = false, mobile = false }) {
+  const [account, update] = useSettingsAccount();
+  const system = useSystem(general && account?.admin);
   if (!account) return null;
-  return (
-    <>
+  return <>
+    {general && <Addresses system={system} />}
+    {!mobile && <>
       <h3>主页访问权限</h3>
       <div className="settingsGroup ca-ui ca-inline">
-        <AccessControls
-          account={account}
-          update={update}
-          embedded
-          disabled={busy}
-        />
+        <AccessControls account={account} update={update} disabled={busy} />
       </div>
-    </>
-  );
+    </>}
+    {push && (account.admin || account.initialized) && <div className="settingsGroup">
+      <button className="prefRow cueSubpage" type="button" disabled={busy} onClick={() => push("management")}>
+        {account.admin ? "管理后台" : "登录管理后台"}<ChevronRight size={17} />
+      </button>
+    </div>}
+  </>;
 }
+
 function bytes(size) {
   if (!Number.isFinite(size) || size < 0) return "未知";
   const index = Math.min(4, Math.floor(Math.log2(Math.max(1, size)) / 10));
-  return (
-    (size / 1024 ** index).toFixed(index ? 1 : 0) +
-    " " +
-    ["B", "KiB", "MiB", "GiB", "TiB"][index]
-  );
+  return (size / 1024 ** index).toFixed(index ? 1 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][index];
 }
 
-function SystemInfo({ secure }) {
-  const [system, setSystem] = useState(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    request("system").then(setSystem, (err) => setError(err.message));
-  }, []);
-  if (!system)
-    return (
-      <div className="ca-card" role="status">
-        {error || "正在读取系统信息…"}
-      </div>
-    );
-  return (
-    <>
-      <section className="ca-card">
-        <h2>
-          <Images />
-          壁纸{" "}
-          <a className="ca-link" href="/?panel=wallpapers">
-            管理壁纸 <ArrowRight size={16} />
-          </a>
-        </h2>
-        <p>
-          已安装 {system.installed.length} 套 · 占用{" "}
-          {bytes(system.installedBytes)} · 可用 {bytes(system.freeBytes)}
-        </p>
-        <dl>
-          {system.installed.map((item) => (
-            <div key={item.id}>
-              <dt>
-                {item.title}
-                {item.builtin && <span className="ca-tag">内置</span>}
-              </dt>
-              <dd>{bytes(item.bytes)}</dd>
-            </div>
-          ))}
-          <div>
-            <dt>壁纸下载源</dt>
-            <dd>{system.feed ? "已配置" : "未配置"}</dd>
-          </div>
-        </dl>
-      </section>
-      <section className="ca-card">
-        <h2>
-          <Network />
-          服务与网络
-        </h2>
-        <dl>
-          <div>
-            <dt>当前连接</dt>
-            <dd>{secure ? "HTTPS" : "HTTP"}</dd>
-          </div>
-          <div>
-            <dt>服务版本</dt>
-            <dd>{system.version}</dd>
-          </div>
-          <div>
-            <dt>本机端口</dt>
-            <dd>{system.port} · HTTP</dd>
-          </div>
-          <div>
-            <dt>局域网地址</dt>
-            <dd>
-              {system.scope === "lan" && system.lanUrl
-                ? system.lanUrl
-                : "未开启 · 仅本机"}
-            </dd>
-          </div>
-          <div>
-            <dt>实时天气</dt>
-            <dd>{system.weather ? "已启用" : "已停用"}</dd>
-          </div>
-        </dl>
-        <details>
-          <summary>
-            如何修改端口和访问范围？
-            <ChevronDown size={16} />
-          </summary>
-          <p>
-            在部署配置中用 <code>CUESKY_PORT</code>{" "}
-            设置本机端口。局域网使用独立的 HTTPS 地址，设置{" "}
-            <code>CUESKY_LAN_IP</code> 与 <code>CUESKY_LAN_PORT</code>{" "}
-            后重启服务。使用 Docker 时请同时检查宿主机端口映射。
-          </p>
-        </details>
-      </section>
-    </>
-  );
-}
-
-function Admin({ account, update }) {
-  return (
-    <div className="ca-admin">
-      <div className="ca-title">
-        <h1>管理后台</h1>
-        <a href="/">
-          <House size={17} />
-          返回主页
-        </a>
-      </div>
-      <div className="ca-grid">
-        <div className="ca-column">
-          <section className="ca-card">
-            <h2>
-              <ShieldCheck />
-              访问权限
-            </h2>
-            <AccessControls account={account} update={update} />
-          </section>
-        </div>
-        <div className="ca-column">
-          <SystemInfo secure={account.secure} />
-        </div>
-      </div>
+export function Management({ page, push, busy }) {
+  const [account, update] = useSettingsAccount();
+  const operation = useAction();
+  const system = useSystem(account?.admin && page !== "permissions");
+  if (!account) return <p role="status">正在加载…</p>;
+  if (!account.admin) return account.initialized ? (
+    <div className="settingsGroup ca-ui ca-inline">
+      <PasswordForm action="login" operation={operation} onSuccess={() => location.replace(managePath)} />
     </div>
-  );
+  ) : <p>请使用管理员设备设置访问权限。</p>;
+  if (page === "permissions") return <div className="settingsGroup ca-ui ca-inline">
+    <AccessControls account={account} update={update} disabled={busy} />
+  </div>;
+  if (page === "network") return <>
+    <Addresses system={system} />
+    {system ? <div className="settingsGroup">
+      {[["当前连接", location.protocol === "https:" ? "HTTPS" : "HTTP"],
+        ["服务版本", system.version],
+        ["访问方式", system.scope === "fnos" ? "飞牛统一网关" : system.scope === "lan" ? "局域网 HTTPS" : "本机 HTTP"],
+        ["实时天气", system.weather ? "已启用" : "已停用"]].map(([label, value]) =>
+        <div className="prefRow" key={label}>{label}<small>{value}</small></div>)}
+    </div> : <p role="status">{system === false ? "无法读取服务信息" : "正在加载…"}</p>}
+  </>;
+  return <>
+    <div className="settingsGroup">
+      {[["permissions", "访问权限", ShieldCheck, account.publicHome ? "公开访问" : "密码访问"],
+        ["look", "管理壁纸", Images, system ? `已安装 ${system.installed.length} 套` : ""],
+        ["network", "服务与网络", Network, system?.scope === "fnos" ? "飞牛统一网关" : ""]
+      ].map(([id, title, Icon, detail]) => (
+        <button type="button" className="prefRow cueSubpage" key={id} disabled={busy} onClick={() => push(id)}>
+          <Icon size={18} />{title}<small>{detail}</small><ChevronRight size={17} />
+        </button>
+      ))}
+    </div>
+    {system && <>
+      <h3>壁纸存储</h3>
+      <div className="settingsGroup">
+        <div className="prefRow">已用空间<small>{bytes(system.installedBytes)} · 可用 {bytes(system.freeBytes)}</small></div>
+        {system.installed.map(w => <div className="prefRow" key={w.id}>{w.title}{w.builtin ? " · 内置" : ""}<small>{bytes(w.bytes)}</small></div>)}
+        <div className="prefRow">壁纸下载源<small>{system.feed ? "已配置" : "未配置"}</small></div>
+      </div>
+    </>}
+  </>;
 }
+
 function Landscape() {
   return (
     <svg
@@ -626,16 +566,39 @@ function Landscape() {
   );
 }
 
+function MemberLogin() {
+  const [error, warn] = useState("");
+  const [pending, wait] = useState(false);
+  async function login(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    wait(true);
+    try {
+      await request("profile/login", {name: fields.get("name"), password: fields.get("password"), remember: fields.has("remember")});
+      sessionChanges?.postMessage("profile");
+      location.replace(appPath("/"));
+    } catch (e) { warn(e.message); wait(false); }
+  }
+  return <form className="ca-password" method="post" onSubmit={login}>
+    <label>子账号<input name="name" autoComplete="username" maxLength={32} required /></label>
+    <Secret name="password" label="密码" />
+    <label><input type="checkbox" name="remember" /> 记住登录</label>
+    {error && <p role="alert">{error}</p>}
+    <button className="ca-primary" disabled={pending}>登录子账号</button>
+  </form>;
+}
+
 function Entry({ account }) {
+  const [member, choose] = useState(false);
   const operation = useAction();
   const admin =
-    /^\/admin\/?$/.test(location.pathname) ||
+    /^\/admin\/?$/.test(appRoute()) ||
     new URLSearchParams(location.search).get("next") === "/admin";
   if (!account.initialized || account.authenticated) {
     return (
       <div className="ca-entry">
         <h1>CueSky</h1>
-        <a className="ca-guest" href="/">
+        <a className="ca-guest" href={appPath("/")}>
           返回主页
         </a>
       </div>
@@ -643,16 +606,17 @@ function Entry({ account }) {
   }
   return (
     <div className="ca-entry">
-      <h1>{admin ? "登录管理后台" : "密码登录"}</h1>
-      <PasswordForm
+      <h1>{admin ? "登录管理后台" : member ? "子账号登录" : "密码登录"}</h1>
+      {!admin && member ? <MemberLogin /> : <PasswordForm
         action="login"
         operation={operation}
         onSuccess={(data) =>
-          location.replace(admin && data.admin ? managePath : "/")
+          location.replace(admin && data.admin ? managePath : appPath("/"))
         }
-      />
+      />}
+      {!admin && <button className="ca-guest" onClick={() => choose(!member)}>{member ? "使用管理密码登录" : "使用子账号登录"}</button>}
       {account.publicHome && (
-        <a className="ca-guest" href="/">
+        <a className="ca-guest" href={appPath("/")}>
           直接访问主页
         </a>
       )}
@@ -667,31 +631,23 @@ export default function Account() {
     setError("");
     request("account").then(
       (data) => {
-        document.title =
-          (data.admin
-            ? "管理后台"
-            : data.initialized
-              ? "密码登录"
-              : "主页访问") + " · CueSky";
+        document.title = "登录 · CueSky";
         setAccount(data);
       },
       (err) => setError(err.message),
     );
   }
   useEffect(load, []);
-  const View = account?.admin ? Admin : Entry;
   return (
-    <main
-      className={"ca-ui ca-shell" + (account?.admin ? " ca-management" : "")}
-    >
+    <main className="ca-ui ca-shell">
       <Landscape />
       <div className="ca-frame">
         <div className="ca-brand">
-          <img src="/mark.svg" alt="" width={44} height={44} />
+          <img src={appPath("/mark.svg")} alt="" width={44} height={44} />
           CueSky
         </div>
         {account ? (
-          <View account={account} update={setAccount} />
+          <Entry account={account} />
         ) : (
           <div className="ca-entry" role="status">
             {error || "正在连接 CueSky…"}
@@ -707,7 +663,29 @@ export default function Account() {
   );
 }
 
+function MemberPassword({ user, self, run, pending, close }) {
+  const [error, warn] = useState("");
+  function submit(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const password = fields.get("password");
+    if (password !== fields.get("repeat")) return warn("两次输入的密码不一致");
+    warn("");
+    run(self ? "password" : "reset", { id:user.id, password, currentPassword: fields.get("currentPassword") });
+  }
+  return <form className="settingsGroup accountEditor" method="post" onSubmit={submit}>
+    <div className="prefRow"><b>{self ? "修改" : "重置"} {user.name} 的密码</b><button type="button" className="pill" onClick={close}>取消</button></div>
+    {self && <label className="prefRow">原密码<input type="password" name="currentPassword" required autoComplete="current-password" /></label>}
+    {["password", "repeat"].map((field,i) => <label className="prefRow" key={field}>{i ? "确认密码" : "新密码"}
+      <input type="password" name={field} required placeholder="请输入密码" autoComplete="new-password" /></label>)}
+    <div className="prefRow"><small>{error || "保存后须在所有设备重新登录，桌面数据会保留。"}</small><button className="primary" disabled={pending}>保存密码</button></div>
+  </form>;
+}
+
 export function MemberSettings({ d }) {
+  const [role, setRole] = useState("user");
+  const [editing, edit] = useState(null);
+  const [creating, create] = useState(false);
   const [info, setInfo] = useState(null);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -735,11 +713,14 @@ export function MemberSettings({ d }) {
     try {
       const result = await request("profile/" + action, body);
       setInfo(result);
-      if (action === "login" || action === "logout") {
+      if (["login", "logout", "password"].includes(action)) {
         sessionChanges?.postMessage("profile");
         location.reload();
       }
-      if (action === "create") setStatus("成员已创建，可以登录");
+      if (action === "create") { setStatus("子账号已创建"); create(false); setName(""); setRole("user"); }
+      if (action === "reset") setStatus("密码已重置，旧登录已失效");
+      if (action === "role") setStatus("账号类型已更新，需重新登录");
+      edit(null);
       setPassword("");
       setGroup("");
     } catch (e) {
@@ -772,110 +753,46 @@ export function MemberSettings({ d }) {
       {info && (
         <>
           <h3>我的桌面</h3>
-          <p>
-            登录后同步收藏、布局、组件、城市和壁纸。媒体、设备地址和内外网偏好留在此浏览器。未登录的桌面单独保留，可通过备份导入。
-          </p>
-          {info.user && (
-            <div className="settingsGroup">
-              <div className="prefRow">
-                <span>
-                  <strong>{info.user.name}</strong>
-                  <small>
-                    {d._sync?.dirty ? "等待同步" : "已连接账号桌面"}
-                  </small>
-                </span>
-                <button className="pill" onClick={() => run("logout", {})}>
-                  退出成员账号
-                </button>
-              </div>
+          <p>每个子账号独立同步导航、布局、组件、城市和壁纸。导入的媒体只保存在本浏览器的当前账号下。</p>
+          {info.user && <div className="settingsGroup"><div className="prefRow memberRow">
+            <span><strong>{info.user.name} · {info.user.role === "admin" ? "管理员" : "普通账户"}</strong>
+              <small>{d._sync?.dirty ? "等待同步" : "已连接账号桌面"}</small></span>
+            <button className="pill" onClick={() => edit(info.user)}>修改密码</button>
+            <button className="pill" disabled={pending} onClick={() => run("logout", {})}>退出子账号</button>
+          </div></div>}
+          {info.primary && !creating && <p>当前为主管理员。登录子账号将退出主管理员身份。</p>}
+          {info.admin && <div className="row spread">
+            <h3>子账号管理</h3>
+            <button className="pill" onClick={() => { create(!creating); edit(null); setName(""); setPassword(""); setStatus(""); }}>{creating ? "取消创建" : "添加子账号"}</button>
+          </div>}
+          {(!info.user || creating) && <form className="settingsGroup accountEditor" method="post" key={String(creating)} onSubmit={e => {
+            e.preventDefault(); run(creating ? "create" : "login", creating ? { name, password, role } : { name, password, remember });
+          }}>
+            <label className="prefRow">子账号<input required autoComplete="username" maxLength={32} value={name} onChange={e=>setName(e.target.value)}/></label>
+            <label className="prefRow">密码<input type="password" required autoComplete={creating ? "new-password" : "current-password"} placeholder="请输入密码" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+            {creating && <label className="prefRow">账户类型<select disabled={!info.primary} value={role} onChange={e=>setRole(e.target.value)}>
+              <option value="user">普通账户</option>{info.primary && <option value="admin">管理员</option>}
+            </select></label>}
+            <div className="prefRow memberRow">
+              {creating ? <small>{role === "admin" ? "可管理普通子账号和共享壁纸，不能浏览其他人的桌面。" : "仅管理自己的桌面和获授权的曲库。"}</small> :
+                <label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> 记住登录</label>}
+              <button className="primary" disabled={pending}>{creating ? "创建子账号" : "登录子账号"}</button>
             </div>
-          )}
-          {(!info.user || info.admin) && (
-            <form
-              className="settingsGroup"
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(info.user ? "create" : "login", {
-                  name,
-                  password,
-                  remember,
-                });
-              }}
-            >
-              <label className="prefRow">
-                成员账号
-                <input
-                  autoComplete="username"
-                  maxLength={32}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-              <label className="prefRow">
-                成员密码
-                <input
-                  type="password"
-                  autoComplete={info.user ? "new-password" : "current-password"}
-                  placeholder="至少 12 个字符"
-                  maxLength={128}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-              <div className="prefRow">
-                {!info.user && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={remember}
-                      onChange={(e) => setRemember(e.target.checked)}
-                    />{" "}
-                    记住登录
-                  </label>
-                )}
-                {info.admin && (
-                  <button
-                    type="button"
-                    className="pill"
-                    disabled={pending}
-                    onClick={() => run("create", { name, password })}
-                  >
-                    创建成员
-                  </button>
-                )}
-                {!info.user && (
-                  <button className="pill" disabled={pending}>
-                    登录成员账号
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
-          {!info.admin && !info.user && (
-            <p>请由管理员在「访问与密码」设置管理密码并登录后创建成员。</p>
-          )}
-          {info.admin && info.members.length > 0 && (
-            <>
-              <h3>成员管理</h3>
-              <div className="settingsGroup">
-                {info.members.map((m) => (
-                  <div className="prefRow" key={m.id}>
-                    {m.name}
-                    <button
-                      className="pill"
-                      onClick={() =>
-                        confirm(
-                          "停用后将结束此账号的所有会话，保留桌面数据。",
-                        ) && run("disable", { id: m.id })
-                      }
-                    >
-                      停用
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
+          </form>}
+          {!info.admin && !info.user && <p>首次使用请在「访问与密码」设置管理密码并登录，然后添加子账号。</p>}
+          {info.admin && info.members.length > 0 && <div className="settingsGroup">
+            {info.members.map(m=><div className="prefRow memberRow" key={m.id}>
+              <strong>{m.name}{m.disabled ? " · 已停用" : ""}</strong>
+              {info.primary ? <select aria-label={m.name+" 的账户类型"} disabled={pending} value={m.role} onChange={e=>{
+                if (confirm("确认更改 "+m.name+" 的权限并结束该账号的所有登录？")) run("role", {id:m.id, role:e.target.value});
+              }}><option value="user">普通账户</option><option value="admin">管理员</option></select> : <small>{m.role === "admin" ? "管理员" : "普通账户"}</small>}
+              {(info.primary || m.role === "user") && <>
+                <button className="pill" disabled={pending} onClick={()=>{edit(m);create(false);setStatus("");}}>{m.disabled ? "重设并启用" : "重置密码"}</button>
+                {!m.disabled && <button className="pill" disabled={pending} onClick={()=>confirm("停用后将退出该账号并解除曲库授权，保留桌面数据。") && run("disable",{id:m.id})}>停用</button>}
+              </>}
+            </div>)}
+          </div>}
+          {editing && <MemberPassword key={editing.id} user={editing} self={editing.id===info.user?.id} run={run} pending={pending} close={()=>edit(null)}/>}
           {info.inbox && info.user && <MemberInbox user={info.user} />}
           <h3>访客可见的分组</h3>
           {info.admin && info.user && (

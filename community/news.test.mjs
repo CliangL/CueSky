@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { isIP } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { createNews, feedURL, parseFeed, readFeed } from "./news.mjs";
+import { feedService, feedURL, parseFeed, readFeed } from "./news.mjs";
 import { createCueServer } from "./server.mjs";
 import { demoApi } from "../preview/full/runtime.js";
 
@@ -130,17 +131,45 @@ test("TLS connection pins DNS, accepts no redirects and caps streamed bytes", as
   assert.equal(calls, 3);
 });
 
+test("per-source headers never replace the fixed reader headers", async () => {
+  const dns = { resolve4: async () => ["93.184.216.34"] };
+  let sent;
+  const connect = (url, options, reply) => {
+    sent = options.headers;
+    reply(
+      Object.assign(Readable.from([Buffer.from(rss)]), {
+        statusCode: 200,
+        headers: {},
+      }),
+    );
+    return new EventEmitter();
+  };
+  assert.equal(
+    await readFeed(feedURL(base), dns, connect, {
+      Referer: "https://weibo.com/",
+      "User-Agent": "other",
+      "Accept-Encoding": "gzip",
+    }),
+    rss,
+  );
+  assert.deepEqual(sent, {
+    Referer: "https://weibo.com/",
+    "User-Agent": "CueSky",
+    "Accept-Encoding": "identity",
+  });
+});
+
 test("desktop API uses a same-origin header, shares cached requests and falls back to the hourly chart", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "cuesky-news-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const seen = [];
-  const news = createNews(async (url) => {
-    seen.push(url.hostname);
+  const news = feedService(isIP, async (url, headers) => {
+    seen.push([url.hostname, headers]);
     if (url.hostname === "weibo.com") throw Error();
     if (url.hostname === "raw.githubusercontent.com") return hourly;
     if (url.pathname === "/bad") return "<html>Login</html>";
     return rss;
-  });
+  }).createNews();
   const server = await createCueServer({
     root,
     dataDir: join(root, "data"),
@@ -163,7 +192,10 @@ test("desktop API uses a same-origin header, shares cached requests and falls ba
   assert.deepEqual(a, b);
   assert.equal(a[0].source, "小时榜");
   assert.equal(a[0].time, "2026-12-21T21:28:39.000Z");
-  assert.deepEqual(seen, ["weibo.com", "raw.githubusercontent.com"]);
+  assert.deepEqual(seen, [
+    ["weibo.com", { Referer: "https://weibo.com/" }],
+    ["raw.githubusercontent.com", undefined],
+  ]);
   assert.equal((await query("news"))[0].title, "新闻 & 1");
   assert.equal((await query(base))[0].source, "Example & Co");
   await assert.rejects(query("https://example.invalid/bad"), /无法读取来源/);
@@ -173,11 +205,11 @@ test("desktop API uses a same-origin header, shares cached requests and falls ba
 });
 
 test("live hot list, third-party refusal and rate limits", async () => {
-  const news = createNews(async (url) =>
+  const news = feedService(isIP, async (url) =>
     url.hostname === "weibo.com"
       ? JSON.stringify({ data: { realtime: [{ word: "热点", num: 65 }] } })
       : rss,
-  );
+  ).createNews();
   async function request(value, site) {
     const output = {};
     await news(
@@ -210,13 +242,14 @@ test("live hot list, third-party refusal and rate limits", async () => {
   assert.equal((await request("weibo")).status, 200);
 });
 
-import { feedService, newsEdge } from "./news.mjs";
+import { newsEdge } from "./news.mjs";
 test("Pages serves real tab shapes and admits only bounded public HTTPS feeds", async () => {
   let requests = 0;
   const edge = newsEdge(feedService, async (href, opt) => {
     requests++;
     assert.equal(opt.redirect, "manual");
     assert.equal(opt.credentials, "omit");
+    assert.equal(opt.headers.Referer, href.includes("weibo.com") ? "https://weibo.com/" : undefined);
     if (href.includes("moved")) return new Response(null, {status:302, headers:{location:base}});
     if (href.includes("oversize")) return new Response("x", { headers: { "content-length": 3e6 } });
     if (href.includes("weibo.com")) return Response.json({data:{realtime:[{word:"热榜",num:5}]}});

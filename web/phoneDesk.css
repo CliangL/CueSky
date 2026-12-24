@@ -309,3 +309,11 @@ body:has(.phoneDesk) .panel :is(.wcCaption,.wallCards button span) {
     #root:has(> .phoneDesk) > .atmos { height: var(--phone-extent); }
   }
 }
+
+.phoneMusic {
+  container-type: size;
+  width: min(100%, 400px);
+  height: 186px;
+  margin: 18px auto 0;
+}
+.phoneMusic .cardSongSearch input { font-size: 16px; }

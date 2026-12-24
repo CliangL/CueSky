@@ -112,7 +112,7 @@ test("account documents retain layout but omit local routes and reject concurren
   right.desktop.items[0].lan = "http://localhost/";
   assert.throws(() => validateProfile(right));
 });
-import { useLocalRoute } from "../web/lanTarget.js";
+import { accessUrls, useLocalRoute } from "../web/lanTarget.js";
 test("per-service network choice defaults to WAN on unknown reachability", () => {
   const item = { lan: new URL("http:" + "//service.local/").href };
   assert.equal(useLocalRoute(item, "wan", true, true), false);
@@ -160,4 +160,36 @@ test("phone grid keeps rail, targets, order and saved slots across folding", () 
   }
   assert.deepEqual(saved, before);
   assert.deepEqual(layout(358, saved).cells, before.cells);
+});
+
+import { readFile } from "node:fs/promises";
+test("the control mask leaves the daily quote as plain text over the scene", async () => {
+  const code = await readFile(new URL("../web/homeBackground.js", import.meta.url), "utf8");
+  const watch = code.match(/const watch\s*=\s*([\s\S]*?);/);
+  assert.ok(watch, "the control mask selector should be found in homeBackground.js");
+  assert.doesNotMatch(watch[1], /dailyQuote|quoteText/);
+});
+
+
+test("settings keep the NAS prefix and port on local and public links", () => {
+  const base = "/app/com-cliang-cuesky";
+  const hosts = [[192,168,1,2], [172,31,0,4], [100,64,0,5]].map(octets => octets.join("."));
+  for (const host of [...hosts, "nas.home.arpa", "[fd01::b]"]) {
+    const origin = new URL("https://example.com:8754");
+    origin.hostname = host;
+    assert.deepEqual(accessUrls(origin, base), { lan: origin.origin + base + "/", public: null });
+    assert.deepEqual(accessUrls("https://example.com", base, {lanUrl:origin.href}), {
+      public: "https://example.com" + base + "/", lan: origin.origin + base + "/",
+    });
+  }
+});
+
+test("settings do not advertise localhost or unsafe deployment links", () => {
+  for (const value of ["http://127.0.0.1:8080", "http://localhost:8999"]) {
+    for (const publicUrl of ["javascript:alert(1)", "https://name@invalid.example", "https://example.com/?q=a", "http://localhost"]) {
+      assert.deepEqual(accessUrls(value, "", {publicUrl}), {lan:null, public:null});
+    }
+  }
+  const publicUrl = "https://example.com/sky/";
+  assert.deepEqual(accessUrls("http://localhost:8899", "", {publicUrl}), {lan:null,public:publicUrl});
 });

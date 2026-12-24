@@ -27,7 +27,9 @@ for (const [bits, a, b = 0, c = 0] of [
 ])
   blocked.addSubnet([a, b, c, 0].join("."), bits);
 
-export async function readFeed(url, dns = resolver, connect = get) {
+// Only fixed reader headers plus the caller's per-source headers are sent.
+// The fixed ones are applied last, so a source can never replace them.
+export async function readFeed(url, dns = resolver, connect = get, headers = {}) {
   const ips = await dns.resolve4(url.hostname);
   if (!ips.length || ips.some((ip) => !isIPv4(ip) || blocked.check(ip)))
     throw Error();
@@ -39,7 +41,11 @@ export async function readFeed(url, dns = resolver, connect = get) {
         family: 4,
         lookup: (_, options, done) => done(null, ips[0], 4),
         signal: AbortSignal.timeout(6000),
-        headers: { "User-Agent": "CueSky", "Accept-Encoding": "identity" },
+        headers: {
+          ...headers,
+          "User-Agent": "CueSky",
+          "Accept-Encoding": "identity",
+        },
       },
       resolve,
     ).on("error", reject);
@@ -64,8 +70,12 @@ export async function readFeed(url, dns = resolver, connect = get) {
 }
 
 // This factory is also bundled in the Pages worker without Node's DNS or TLS dependencies.
-export function feedService(isIP, readFeed) {
+// `read` takes the validated URL and optional per-source request headers.
+export function feedService(isIP, read) {
   const hot = "https://weibo.com/ajax/side/hotSearch";
+  // Weibo answers 403 to requests that do not come from its own pages. A
+  // fixed referrer is enough; no cookie or visitor data is ever sent.
+  const hotHeaders = { Referer: "https://weibo.com/" };
   const hourly =
     "https://raw.githubusercontent.com/justjavac/weibo-trending-hot-search/master/README.md";
   const headlines = "https://www.chinanews.com.cn/rss/scroll-news.xml";
@@ -182,13 +192,14 @@ export function feedService(isIP, readFeed) {
     return rows;
   }
 
-  async function load(source, read) {
+  async function load(source) {
     if (source !== "weibo") {
       const url = feedURL(source === "news" ? headlines : source);
       return parseFeed(await read(url), url);
     }
     try {
-      const data = JSON.parse(await read(feedURL(hot))).data.realtime;
+      const data = JSON.parse(await read(feedURL(hot), hotHeaders)).data
+        .realtime;
       const format = new Intl.NumberFormat("zh-CN", { notation: "compact" });
       const rows = data
         .filter((i) => typeof i?.word === "string" && i.word)
@@ -222,7 +233,7 @@ export function feedService(isIP, readFeed) {
     return rows;
   }
 
-  function createNews(read = readFeed) {
+  function createNews() {
     const cache = new Map();
     let busy = 0,
       starts = [];
@@ -254,7 +265,7 @@ export function feedService(isIP, readFeed) {
         busy++;
         if (cache.size >= 64) cache.delete(cache.keys().next().value);
         const item = { until: now + 300000 };
-        item.result = load(source, read)
+        item.result = load(source)
           .catch(() => {
             item.until = Date.now() + 15000;
             return null;
@@ -272,15 +283,20 @@ export function feedService(isIP, readFeed) {
   }
   return { createNews, parseFeed, feedURL };
 }
-export const { createNews, parseFeed, feedURL } = feedService(isIP, readFeed);
+export const { createNews, parseFeed, feedURL } = feedService(isIP, (url, headers) =>
+  readFeed(url, resolver, get, headers),
+);
 
 // The Pages transport only accepts public web origins. Never forward cookies,
 // credentials or redirects. Parse the response using the same limits as Node.
 export function newsEdge(core, transport = fetch) {
-  const read = async (url) => {
+  const read = async (url, headers) => {
     const response = await transport(url.href, {
       redirect: "manual", credentials: "omit", signal: AbortSignal.timeout(6500),
-      headers: { Accept: "application/rss+xml, application/atom+xml, application/xml, application/json, text/plain, */*" },
+      headers: {
+        Accept: "application/rss+xml, application/atom+xml, application/xml, application/json, text/plain, */*",
+        ...headers,
+      },
     });
     const limit = 2 * 1024 ** 2;
     if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) {

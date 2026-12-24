@@ -1,3 +1,4 @@
+import { appPath } from "./appPath.js";
 import { Server, Users } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings } from "./Account";
@@ -8,7 +9,6 @@ import {
   RefreshCw,
   Bookmark,
   ChevronLeft,
-  ChevronRight,
   CloudSun,
   Cog,
   HardDrive,
@@ -41,7 +41,7 @@ const sections = [
       "通用",
       Cog,
       "#78818f",
-      "桌面 每日一言 内网地址 搜索引擎 管理后台 密码 公开访问 记住密码 登录 闲置 渐隐 自动隐藏",
+      "桌面 每日一言 内网地址 局域网地址 公网地址 访问地址 服务与网络 搜索引擎 管理后台 密码 公开访问 记住密码 登录 闲置 渐隐 自动隐藏",
     ],
     [
       "library",
@@ -56,7 +56,7 @@ const sections = [
       "壁纸与天气",
       CloudSun,
       "#149ddc",
-      "背景 城市 定位 地点 位置 壁纸分类 光影 季节 蒙版 模糊 透明度 银河",
+      "背景 壁纸分类 图片 下载 手机 电脑",
     ],
     ["background", "背景预览", Sunset, "#fc8b29", "壁纸 天气 时间 雨雪 风"],
   ],
@@ -69,7 +69,7 @@ const sections = [
       "桌面 卡片 日历 时钟 照片 计时 待办",
     ],
     ["feeds", "RSS 订阅", Rss, "#ff842f", "资讯 聚合 新闻 订阅源"],
-    ["music", "音乐与曲库", Music2, "#fc4463", "歌单 音频 播放"],
+    ["music", "音乐与曲库", Music2, "#fc4463", "歌单 音频 播放 文件夹 NAS 在线 搜索"],
   ],
   [
     ["devices", "监控与设备", Server, "#208988", "服务 网络 拓扑"],
@@ -80,7 +80,7 @@ const sections = [
       "#78818f",
       "设置密码 更改登录密码 后台",
     ],
-    ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面"],
+    ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面 子账号 管理员 重置密码"],
     ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载"],
     ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
   ],
@@ -102,7 +102,7 @@ function useUpdates() {
     async function read() {
       if (document.hidden) return;
       try {
-        const res = await fetch("/api/updates", { cache:"no-store", redirect:"error", signal:c.signal });
+        const res = await fetch(appPath("/api/updates"), { cache:"no-store", redirect:"error", signal:c.signal });
         if (!res.ok) return;
         const data = await res.json();
         if (!c.signal.aborted && data && Object.hasOwn(data, "wallpapers")) set(data);
@@ -131,6 +131,7 @@ export default function SettingsWindow({
   type,
   title,
   section,
+  parent,
   config,
   open,
   busy,
@@ -144,7 +145,7 @@ export default function SettingsWindow({
   const heading = useRef(null),
     search = useRef(null),
     restore = useRef(null);
-  const nested = type !== section;
+  const nested = !!parent && !blocked;
   const needle = query.trim().toLowerCase();
   const results = sections.map((group) =>
     group.filter(([id]) => !previewOnly || !["devices","password","profile","systemUpdate"].includes(id))
@@ -156,7 +157,7 @@ export default function SettingsWindow({
   function visit(id) {
     if (!id || busy) return;
     filter("");
-    if (id === type) return;
+    if (id === type && !nested) return;
     open(
       id === "icons" ? { type: id, icons: iconGlass(config.iconGlass) } : id,
     );
@@ -178,7 +179,7 @@ export default function SettingsWindow({
       event.preventDefault();
       if (peek) showDesktop(false);
       else if (query) filter("");
-      else if (!busy) open(nested ? section : "");
+      else if (!busy) open(nested ? parent : "");
     } else if (
       (event.metaKey || event.ctrlKey) &&
       ["k", "f"].includes(event.key.toLowerCase())
@@ -215,7 +216,7 @@ export default function SettingsWindow({
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (peek) showDesktop(false);
-        else if (!busy) open(nested ? section : "");
+        else if (!busy) open(nested ? parent : "");
       }}
     >
       {peek && (
@@ -288,7 +289,7 @@ export default function SettingsWindow({
           <div className="settingsList">
             {!needle && (
               <div className="settingsIdentity">
-                <img src="/mark.svg?v=cuesky" alt="" />
+                <img src={appPath("/mark.svg?v=cuesky")} alt="" />
                 <div>
                   <b>CueSky</b>
                   <small>{homeVersion}</small>
@@ -337,7 +338,7 @@ export default function SettingsWindow({
               <button
                 title={nested ? "返回上一级" : "返回通用"}
                 disabled={busy}
-                onClick={() => visit(nested ? section : "settings")}
+                onClick={() => nested ? open(parent) : visit("settings")}
               >
                 <ChevronLeft size={21} />
               </button>
@@ -443,6 +444,7 @@ function SearchProviders({ d, patch, busy }) {
   );
 }
 export function GeneralSettings({
+  push,
   d,
   wallpapers,
   open,
@@ -505,35 +507,7 @@ export function GeneralSettings({
       <div className="settingsGroup" style={{ paddingInline: 15 }}>
         <LanSettings />
       </div>
-      {!previewOnly && <AccessSettings busy={busy} />}
-      <h3>桌面内容</h3>
-      <div className="settingsGroup">
-        <button
-          className="prefRow"
-          disabled={busy}
-          onClick={() => open("library")}
-        >
-          桌面导航
-          <span>
-            {d.items.length} 个图标 · {d.groups.length} 个分类{" "}
-            <ChevronRight size={16} />
-          </span>
-        </button>
-        <button className="prefRow" disabled={busy} onClick={() => open("add")}>
-          小组件
-          <span>
-            已添加 {d.widgets.length} 个 <ChevronRight size={16} />
-          </span>
-        </button>
-        <a
-          className="prefRow"
-          href="/credits.txt"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          数据与许可 <ArrowUpRight size={16} />
-        </a>
-      </div>
+      {!previewOnly && <AccessSettings general {...{busy, push}} />}
     </>
   );
 }
@@ -547,7 +521,7 @@ const updateResults = {
   success: "版本切换完成，服务运行正常。",
 };
 async function updateRequest(body, signal) {
-  const res = await fetch("/api/system-update", {
+  const res = await fetch(appPath("/api/system-update"), {
     cache:"no-store", redirect:"error", signal,
     ...(body && {method:"POST", headers:{
       "Content-Type":"application/json","X-CueSky-Action":"system-update",
@@ -613,6 +587,7 @@ export function SystemUpdate() {
     : pending ? "正在检查…"
     : data?.login ? "请先设置访问密码并以管理员身份登录。"
     : !data ? "正在读取版本…"
+    : data.managed ? "由飞牛应用中心更新"
     : !data.enabled ? "更新中心已关闭"
     : data.failed ? "未能连接更新中心，稍后可以重试。"
     : data.latest ? "可更新至 v"+data.latest
@@ -622,23 +597,25 @@ export function SystemUpdate() {
   return <div className="systemUpdate">
     <div className="settingsGroup">
       <div className="prefRow">
-        <img src="/mark.svg" width="46" height="46" alt=""/>
+        <img src={appPath("/mark.svg")} width="46" height="46" alt=""/>
         <div className="updateVersion"><strong>CueSky {homeVersion}</strong>
           <small role="status">{state}</small></div>
         {manage && data.enabled && <button type="button" className="pill" disabled={busy}
           onClick={()=>run({action:"check"})}>检查更新</button>}
       </div>
+      <a className="prefRow" href={appPath("/credits.txt")} target="_blank" rel="noopener noreferrer">数据与许可 <ArrowUpRight size={16}/></a>
       {manage && data.enabled && <label className="prefRow">自动检查程序更新
         <input role="switch" type="checkbox" checked={data.auto} disabled={busy||!data.configurable}
           onChange={e=>run({action:e.target.checked?"resume":"pause"})}/></label>}
     </div>
     {error && <small role="alert">{error}</small>}
     {manage && <>
+      {data.managed && <small>程序更新由飞牛应用中心负责，请在飞牛的应用管理中检查更新。壁纸中心的官方壁纸更新不受影响。</small>}
       {data.checkedAt && <small>上次检查　{date(data.checkedAt)}</small>}
       {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}
         target="_blank" rel="noopener noreferrer">查看更新内容 ↗</a>}
       {data.enabled && !data.configurable && <small>自动检查已由安装配置关闭。</small>}
-      {!data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
+      {!data.managed && !data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
       {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
         {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
       {confirm ? <div className="settingsGroup updateConfirm">

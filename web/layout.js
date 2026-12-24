@@ -6,7 +6,7 @@ export const initialWidgets = [
 ];
 export const widgetRegistry = Object.freeze({
   "资讯聚合": { icon: "Newspaper", tint: "#ff9878", description: "微博热榜、新闻头条与 RSS", size: "l", multiple: true },
-  "音乐": { icon: "Music2", tint: "#ffb8cc", description: "本地音乐与歌单", size: "m", multiple: false },
+  "音乐": { icon: "Music2", tint: "#ffb8cc", description: "搜索和播放本机及 NAS 音乐", size: "m", multiple: false },
   "照片": { icon: "Images", tint: "#96dcff", description: "相册和自动轮播", size: "m", multiple: true },
   "日历": { icon: "CalendarDays", tint: "#ffab91", description: "月历与农历", size: "m", multiple: true },
   "待办": { icon: "ListChecks", tint: "#79e1c0", description: "清单与完成进度", size: "m", multiple: true },

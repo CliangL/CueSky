@@ -1902,6 +1902,10 @@
 .ipFoot span {
   font-size: 0.87em;
   color: #a2ebee;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @container (height < 160px) {
   .ipCard strong {
@@ -2004,3 +2008,41 @@
   gap: 6px;
 }
 .news .headlines a[data-read="true"] {opacity: .62;}
+
+/* Card search and the expanded music player share the desktop's audio element. */
+.musicTop { gap: 6px; }
+.cardSongSearch { display:flex; align-items:center; min-width:0; margin-left:auto; border-radius:16px; background:#ffffff17; padding:1px 6px; }
+.cardSongSearch input { min-width:0; width:min(35cqw,160px); border:0; background:none; padding:0 4px; font-size:clamp(11px,4cqw,14px); }
+.cardSongSearch input:focus {outline:0}
+.cardSongSearch:focus-within {box-shadow:0 0 0 2px #aadaff}
+[data-size="s"] .cardSongSearch {padding:0;background:none}
+.musicDeck.panel { width:min(520px,94vw); height:min(640px,88dvh); gap:14px; background:linear-gradient(145deg,#30374afc,#151d2bfa); color:#f6f7fb; --muted:#bdc7da; }
+.musicDeck .deckHead h2 {font-size:18px}
+.musicDeck footer {font-size:13px}
+.deckNow,.deckTime,.deckRow,.deckTrack,.deckFilter {display:flex;align-items:center;gap:12px;min-width:0}
+.deckNow img {width:56px;aspect-ratio:1;border-radius:12px;object-fit:cover}
+.deckNow span,.deckRow span,.deckTrack {flex:1;min-width:0;text-align:left}
+.deckRow span,.deckNow span {display:grid;gap:3px}
+.deckRow span > *, .deckNow span > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.deckTrack {justify-content:start;padding:10px 0;color:inherit}
+.deckRow strong {font-size:14px;font-weight:550}
+.deckRow small,.deckNow small,.deckEmpty {color:var(--muted);font-size:12px;line-height:1.55}
+.deckTrack>small {flex:none;white-space:nowrap}
+.deckHeart {width:28px;height:32px}
+.deckHeart[aria-pressed="true"] {color:#ff8096}
+.deckPlay {width:40px;height:40px;border-radius:50%;background:#eff4ff;color:#15233a}
+.musicDeck .deckPlay:hover {background:#cce7ff;color:#15233a}
+.deckTime {font-variant-numeric:tabular-nums;font-size:11px;color:var(--muted)}
+.deckTime input {flex:1;accent-color:#ffc1ce}
+.musicDeck .deckBody {flex:1;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.musicDeck .musicTabs {font-size:14px}
+.deckRow {min-height:52px;border-bottom:1px solid #99adc92b}
+.deckEmpty {text-align:center;padding:28px 0}
+.deckFilter {gap:6px;border-radius:12px;padding:0 10px;background:#ffffff10}
+.deckFilter input {flex:1;border:0;background:transparent}
+@media(max-width:480px){
+  .musicDeck.panel {padding:16px;gap:11px}
+  .deckNow,.deckTrack,.deckRow {gap:7px}
+  .deckNow img {width:40px}
+  .musicDeck .musicTabs {font-size:12px}
+}

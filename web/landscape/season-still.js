@@ -1,4 +1,5 @@
 import { mapParts } from "../../sky/maps.js";
+import { appPath } from "../appPath.js";
 
 // The signed base photo is also the GPU input. Do not replace its src or
 // restart the renderer while changing a fallback. Keep the last complete
@@ -57,7 +58,7 @@ export function seasonStill(layer, base, id, refresh, frames) {
         if (pending?.img !== img) return;
         url = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
       }
-      img.src = url ?? path.replace("/api/season-still/", "/runtime/still/") + ".webp";
+      img.src = url ?? appPath(path.replace("/api/season-still/", "/runtime/still/") + ".webp");
       await img.decode();
       if (pending?.img !== img) return;
       if (img.naturalWidth !== 3840 || img.naturalHeight !== 2160)

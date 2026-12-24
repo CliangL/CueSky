@@ -1,0 +1,25 @@
+#!/bin/bash
+# fnOS has removed the application. The data directory stays unless the
+# uninstall wizard asked for deletion; any other value keeps the data.
+if [ "$wizard_data" != "delete" ]; then
+  exit 0
+fi
+data="${TRIM_PKGVAR:-}"
+case "$data" in
+  /*/?*) ;;
+  *)
+    printf '%s\n' "数据目录无效，未删除任何数据。" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+    ;;
+esac
+# Nothing to do when the directory is already gone, and never touch the
+# application directory itself.
+if [ "$data" = "${TRIM_APPDEST:-}" ] || [ ! -d "$data" ]; then
+  exit 0
+fi
+# The trailing slash follows a symlinked data directory to its contents.
+if ! find "$data/" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; then
+  printf '%s\n' "未能删除应用数据，请在飞牛的应用数据目录中手动清理。" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+  exit 1
+fi
+exit 0

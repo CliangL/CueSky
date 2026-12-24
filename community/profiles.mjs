@@ -43,6 +43,11 @@ const migrations = [
     digest TEXT PRIMARY KEY, member TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
     expires INTEGER NOT NULL
   ) STRICT;`,
+  `ALTER TABLE members ADD COLUMN role TEXT NOT NULL DEFAULT 'user'
+    CHECK (role IN ('user','admin'));
+   CREATE TABLE music_links (
+     principal TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY(principal,folder)
+   ) STRICT;`,
 ];
 
 export function openProfiles(dataDir, configDir) {
@@ -87,7 +92,7 @@ import {
   jsonBody,
   validName,
   validPassword,
-  originFor,
+  sameOrigin,
   requireThat,
   RequestError,
 } from "./accounts.mjs";
@@ -140,23 +145,45 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     run("DELETE FROM tickets WHERE digest=?", cookie(req));
   const current = (req) =>
     get(
-      `SELECT id,name FROM members JOIN tickets ON member=id
+      `SELECT id,name,role FROM members JOIN tickets ON member=id
     WHERE digest=? AND expires>?`,
       cookie(req),
       Date.now(),
     );
   const owner = (req) => accounts.initialized() && accounts.session(req);
+  const manages = (req) => owner(req) || current(req)?.role === "admin";
+  const validRole = (role) => role === "admin" || role === "user";
+  function target(req, id) {
+    const row = typeof id === "string" && get("SELECT id,role FROM members WHERE id=?", id);
+    requireThat(row, 404, "子账号不存在");
+    requireThat(owner(req) || (current(req)?.role === "admin" && row.role === "user"),
+      403, "仅主管理员可以管理管理员账号");
+    return row;
+  }
+  function modify(id, sql, ...args) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      run(sql, ...args, id);
+      run("DELETE FROM tickets WHERE member=?", id);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   let attempts = [],
     pending = 0;
 
   function status(req, user = current(req)) {
-    const admin = owner(req);
+    const primary = owner(req);
+    const admin = primary || user?.role === "admin";
     return {
+      primary,
       inbox: !!box && !!user,
       admin,
       user: user || null,
       members: admin
-        ? db.prepare("SELECT id,name FROM members ORDER BY name").all()
+        ? db.prepare("SELECT id,name,role,hash='' AS disabled FROM members ORDER BY name").all()
         : [],
       shares: db
         .prepare("SELECT member,content FROM shares")
@@ -171,7 +198,7 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
   async function action(req, res, path) {
     if (req.method === "GET" && path === "/desktop") {
       const user = current(req);
-      if (!user) return { user: null };
+      if (!user) return { user: null, ...(owner(req) && {owner:true}) };
       const row = get(
         "SELECT revision,content FROM desktops WHERE member=?",
         user.id,
@@ -186,11 +213,10 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     }
     if (req.method === "GET" && !path) return status(req);
     requireThat(req.method === "POST", 405, "不支持的请求方式");
-    const secure = !!req.socket.encrypted;
-    const url = originFor(req, secure);
+    const secure =
+      !!req.socket.encrypted || Boolean(req.cueskyGateway && req.cueskySecure);
     requireThat(
-      url &&
-        req.headers.origin === url.origin &&
+      sameOrigin(req, secure) &&
         req.headers["x-cuesky-action"] === "account" &&
         (!req.headers["sec-fetch-site"] ||
           req.headers["sec-fetch-site"] === "same-origin"),
@@ -249,12 +275,22 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
       revoke(req);
       res.setHeader(
         "Set-Cookie",
-        "cue_member=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict" +
+        "cue_member=; Path=" +
+          (req.cueskyGateway ? req.cueskyPrefix : "/") +
+          "; Max-Age=0; HttpOnly; SameSite=Strict" +
           (secure ? "; Secure" : ""),
       );
       return status(req);
     }
-    if (path !== "/login") requireThat(owner(req), 403, "请先以管理员登录");
+    if (path !== "/login" && path !== "/password")
+      requireThat(manages(req), 403, "请先以管理员登录");
+    if (path === "/role") {
+      requireThat(owner(req), 403, "仅主管理员可以修改账号类型");
+      const row = target(req, body.id);
+      requireThat(validRole(body.role), 400, "账号类型无效");
+      if (row.role !== body.role) modify(row.id, "UPDATE members SET role=? WHERE id=?", body.role);
+      return status(req);
+    }
     if (path === "/share") {
       const user = current(req);
       requireThat(user, 401, "请先登录成员账号");
@@ -268,27 +304,47 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     if (path === "/unshare" || path === "/disable") {
       requireThat(typeof body.id === "string", 400, "成员无效");
       if (path === "/disable") {
-        run("UPDATE members SET hash='' WHERE id=?", body.id);
-        run("DELETE FROM tickets WHERE member=?", body.id);
+        target(req, body.id);
+        modify(body.id, "UPDATE members SET hash='' WHERE id=?");
+        run("DELETE FROM music_links WHERE principal=?", body.id);
       }
       run("DELETE FROM shares WHERE member=?", body.id);
       return status(req);
     }
     const create = path === "/create";
-    requireThat(create || path === "/login", 404, "找不到操作");
+    const reset = path === "/reset", self = path === "/password";
+    requireThat(create || reset || self || path === "/login", 404, "找不到操作");
     requireThat(
-      validName(body.name) && validPassword(body.password),
-      400,
-      "账号限 1–32 个文字、数字或 ._-，密码需为 12–128 个字符",
+      reset || self || validName(body.name), 400,
+      "账号限 1–32 个文字、数字或 ._-",
     );
+    requireThat(validPassword(body.password), 400, "请输入有效的密码");
     attempts = attempts.filter((time) => Date.now() - time < 60000);
     requireThat(pending < 2 && attempts.length < 18, 429, "请稍后再试");
     pending++;
     attempts.push(Date.now());
     try {
-      if (create) {
+      if (reset || self) {
+        const user = self ? current(req) : target(req, body.id);
+        requireThat(user, 401, "请登录子账号");
+        const row = get("SELECT salt,hash FROM members WHERE id=?", user.id);
+        if (self) {
+          requireThat(validPassword(body.currentPassword), 400, "请输入原密码");
+          const check = await verifier(body.currentPassword, row.salt);
+          requireThat(timingSafeEqual(check, Buffer.from(row.hash, "hex")), 403, "原密码不正确");
+        }
         const secret = await credentials(body.password);
-        requireThat(owner(req), 403, "管理登录已过期");
+        if (self) requireThat(current(req)?.id === user.id, 401, "请重新登录");
+        else target(req, user.id);
+        requireThat(get("SELECT hash FROM members WHERE id=?", user.id)?.hash === row.hash, 409, "账号已更新");
+        modify(user.id, "UPDATE members SET salt=?,hash=? WHERE id=?", secret.salt, secret.hash);
+        return status(req);
+      }
+      if (create) {
+        const role = body.role ?? "user";
+        requireThat(validRole(role), 400, "账号类型无效");
+        const secret = await credentials(body.password);
+        requireThat(manages(req) && (role === "user" || owner(req)), 403, "仅主管理员可以创建管理员");
         requireThat(
           !get("SELECT id FROM members WHERE name=?", body.name),
           409,
@@ -300,11 +356,12 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
           "成员已满",
         );
         run(
-          "INSERT INTO members VALUES (?,?,?,?)",
+          "INSERT INTO members (id,name,salt,hash,role) VALUES (?,?,?,?,?)",
           randomUUID(),
           body.name,
           secret.salt,
           secret.hash,
+          role,
         );
         return status(req);
       }
@@ -317,6 +374,9 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
         401,
         "账号或密码不正确",
       );
+      // Switching to a member must end any previous owner privileges.
+      if (owner(req)) await accounts.leaveOwner(req, res);
+      requireThat(get("SELECT hash FROM members WHERE id=?", row.id)?.hash === row.hash, 401, "请重新登录");
       const ticket = randomBytes(32).toString("hex");
       const ttl =
         body.remember === true ? settings.rememberDays * 86400 : 43200;
@@ -328,22 +388,24 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
         row.id,
         Date.now() + ttl * 1000,
       );
-      res.setHeader(
+      res.appendHeader(
         "Set-Cookie",
         "cue_member=" +
           ticket +
-          "; Path=/; HttpOnly; SameSite=Strict" +
+          "; Path=" +
+          (req.cueskyGateway ? req.cueskyPrefix : "/") +
+          "; HttpOnly; SameSite=Strict" +
           (secure ? "; Secure" : "") +
           (body.remember === true ? "; Max-Age=" + ttl : ""),
       );
-      return status(req, { id: row.id, name: row.name });
+      return status(req, { id: row.id, name: row.name, role: row.role });
     } finally {
       pending--;
     }
   }
 
   return {
-    revoke,
+    revoke, current, owner, manages,
     close() {
       if (box) box.close();
     },

@@ -13,13 +13,14 @@ assert.match(lock.version,format);
 const original=lock.version;
 const references={
   "README.md":3, "README.en.md":3, "NOTICE.txt":2,
+  "fnos/manifest":1,"fnos/Dockerfile":2,
   "community/Dockerfile":1,"community/compose.release.yaml":1,
-  "community/UPGRADE.md":2, "community/SERVER.md":2
+  "community/UPGRADE.md":3, "community/SERVER.md":2
 };
 const changes=new Map();
 for(const [file,count] of Object.entries(references)){
   const body=read(file);
-  const updated=apply ? body.replaceAll(original,version) : body;
+  const updated=apply && original!==version ? body.replace(/(?<=\/tag\/v|\/tree\/v|--branch v|CueSky |cuesky:|image\.version="|upgrade\.sh |下载 v|Download v)\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?/g, value=>value===original ? version : value) : body;
   const found=updated.match(/(?<=\/tag\/v|\/tree\/v|--branch v|CueSky |cuesky:|image\.version="|upgrade\.sh )\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?/g);
   assert.deepEqual(found,Array(count).fill(version),file);
   if(updated!==body) changes.set(file,updated);

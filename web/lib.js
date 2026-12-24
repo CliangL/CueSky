@@ -1,10 +1,11 @@
 import { demoApi as api } from "../preview/full/runtime.js";
+import { appPath } from "./appPath.js";
 export {api};
 export const sessionChanges = typeof window !== "undefined" && "BroadcastChannel" in window ? new BroadcastChannel("cuesky.session") : null;
 // Static builds and older servers do not expose an account endpoint.
 export async function readAccount(signal) {
   try {
-    const response = await fetch("/api/account", {
+    const response = await fetch(appPath("/api/account"), {
       signal,
       cache: "no-store",
       redirect: "error",

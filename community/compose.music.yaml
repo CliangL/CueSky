@@ -1,0 +1,12 @@
+# Use with compose.yaml; the host path must already exist.
+services:
+  cuesky:
+    environment:
+      CUESKY_MUSIC_DIRS: /music
+    volumes:
+      - type: bind
+        source: "${CUESKY_MUSIC_PATH:?Choose an existing music folder}"
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false

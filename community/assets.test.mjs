@@ -15,6 +15,15 @@ const tag = '"' + spec(data).hash + '"';
 const png = { "content-type": "image/png", etag: tag };
 const signal = new AbortController().signal;
 
+test("HTTP NAS pages verify scene maps even without WebCrypto", async (t) => {
+  t.mock.getter(globalThis, "crypto", () => ({}));
+  const corrupted = data.slice();
+  corrupted[0] ^= 1;
+  transport(t, (n) => new Response(n === 1 ? data : corrupted, { headers: png }));
+  assert.deepEqual(await download(spec(data), signal), data);
+  await assert.rejects(download(spec(data), signal), /场景贴图校验失败/);
+});
+
 // The real reader and abort signals run normally. Only advance wall timers.
 function transport(t, reply) {
   t.mock.timers.enable({ apis: ["setTimeout"] });

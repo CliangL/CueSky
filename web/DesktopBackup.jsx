@@ -26,7 +26,7 @@ export default function DesktopBackup({ d, patch, busy }) {
   const [reading, wait] = useState(false);
   const disabled = busy || reading;
 
-  const shelf = "cuesky.versions.v1." + (d.profileId || "local");
+  const shelf = "cuesky.versions.v1." + (d.profileId || (d.ownerDesktop ? "owner" : "local"));
   const [name, rename] = useState("");
   function versions() {
     const rows = JSON.parse(localStorage.getItem(shelf) || "[]");

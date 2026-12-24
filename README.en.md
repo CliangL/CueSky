@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download v0.2.0-beta.5](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
+[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download v0.1.0](https://github.com/CliangL/CueSky/releases/tag/v0.1.0) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -86,7 +86,7 @@ Open Settings → Add widget (添加小组件). Try placing your hometown and wo
 | Tasks, notes and calculator | Check off tasks, see progress, jot down notes or run a quick calculation |
 | News and feeds | Switch between Weibo trends, headlines and RSS. Add up to 20 public HTTPS feeds in RSS subscriptions (RSS 订阅). RSS and Atom are supported |
 | Photos and IP address | Rotate a local album or check the masked address seen by the server |
-| Music | Import local audio in Music & library (音乐与曲库) and control playback from the desktop |
+| Music | Search and play imported audio and authorized NAS tracks from the desktop, with favorites and listening history |
 | Bookmark folders, embedded pages and custom HTML | Display a group of links, embed pages that allow it or build a static card with HTML and CSS |
 
 ## How the landscape comes together
@@ -116,14 +116,14 @@ flowchart TD
 The release image supports Linux `amd64` and `arm64`. With Docker Compose installed, run the following commands.
 
 ```sh
-git clone --depth 1 --branch v0.2.0-beta.5 https://github.com/CliangL/CueSky.git
+git clone --depth 1 --branch v0.1.0 https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a desktop browser with WebGL 2. Set it as your browser's home page to see your desktop at startup.
 
-[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.0) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## Using CueSky on a NAS
 
@@ -148,7 +148,9 @@ Check your [release image version](community/UPGRADE.md) and look for updates in
 
 ## Changelog
 
-As of December 24, 2026, five app prereleases have followed [0.1.0 Beta 3](https://github.com/CliangL/CueSky/commit/d08f8daa669a9923a813c476433d5bf630f036a7), which introduced cross-device desktop sync. The fnOS package uses a separate version series.
+### v0.1.0 · First stable release · 2026-12-24
+
+The first stable follows 0.2.0 Beta 5. It adds account roles and reset, separate desktops, nested administration, network addresses, local and NAS music search, three default feeds and wallpaper fixes. The native fnOS x86/ARM builds use package number 1.0.11. Older clients may not detect the numbering change. [Back up and migrate](community/UPGRADE.md) using the new scripts.
 
 ### App prereleases · December 23, 2026
 
@@ -162,7 +164,7 @@ As of December 24, 2026, five app prereleases have followed [0.1.0 Beta 3](https
 
 ### fnOS package history · December 23–24, 2026
 
-These are test builds based on 0.2.0 Beta 5. Some changes are shared with candidate Node and Docker builds. **1.0.10 is an fnOS test build, not a store listing or part of the Beta 5 downloads above.**
+The table below records earlier fnOS builds. The stable runtime also includes the shared changes. Store availability depends on review.
 
 | Package | Changes |
 | --- | --- |

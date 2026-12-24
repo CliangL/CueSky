@@ -1,3 +1,5 @@
+import { previewOnly } from "../preview/full/runtime.js";
+import { appPath } from "./appPath.js";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Flame,
@@ -15,6 +17,7 @@ import {
   ChevronRight,
   Shuffle,
   ListMusic,
+  Search,
   Check,
   X,
   Copy,
@@ -41,7 +44,7 @@ const emptyFeeds = [];
 export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
   const fixed=feeds.find(f=>f.url===w.feed);
   const lock=fixed?2:w.feed==="weibo"?0:w.feed==="news"?1:null;
-  const shelf="cuesky.read."+(data.profileId||"local");
+  const shelf="cuesky.read."+(data.profileId || (data.ownerDesktop ? "owner" : "local"));
   const read=()=>{try{return new Set(JSON.parse(localStorage.getItem(shelf)||"[]"))}catch{return new Set()}};
   const [seen,setSeen]=useState(read);
   useEffect(()=>{const refresh=()=>setSeen(read());
@@ -75,22 +78,25 @@ export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
     const refresh = async () => {
       if (!list.length) return set({ rows: [] });
       const rows = [];
-      let failed = 0;
-      for (let start = 0; start < list.length; start += 4) {
-        const out = await Promise.allSettled(
-          list.slice(start, start + 4).map((u) =>
-            api("news?source=" + encodeURIComponent(u), undefined, "GET", signal),
-          ),
-        );
-        if (signal.aborted) return;
-        for (const item of out) {
-          if (item.status === "rejected") failed++;
-          else rows.push(...item.value);
-        }
-        if (tab === 2)
-          rows.sort((x, y) => (Date.parse(y.time) || 0) - (Date.parse(x.time) || 0));
-        if (rows.length || start + 4 >= list.length)
-          set({ rows: rows.slice(), failed, time: rows.length ? new Date() : null });
+      const failed = [];
+      let completed = 0;
+      // Show each ready source immediately, even if another times out.
+      for (let start = 0; start < list.length && !signal.aborted; start += 4) {
+        await Promise.all(list.slice(start, start + 4).map(async (u) => {
+          try {
+            const articles = await api("news?source=" + encodeURIComponent(u), undefined, "GET", signal);
+            rows.push(...articles);
+          } catch {
+            failed.push(feeds.find((f) => f.url === u)?.title || u);
+          }
+          if (signal.aborted) return;
+          completed++;
+          if (!rows.length && completed < list.length) return;
+          if (tab === 2)
+            rows.sort((x, y) => (Date.parse(y.time) || 0) - (Date.parse(x.time) || 0));
+          set({ rows: rows.slice(), failed: failed.length, failures: failed.join("、"),
+            time: rows.length ? new Date() : null });
+        }));
       }
     };
     set({});
@@ -226,7 +232,7 @@ export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
         </button>
         <button
           aria-label="管理订阅"
-          title="管理订阅"
+          title={tab === 2 && state.failed ? `暂时无法连接：${state.failures}` : "管理订阅"}
           onClick={() => open("feeds")}
         >
           {state.failed && tab === 2
@@ -353,28 +359,57 @@ export const Calendar = React.memo(function Calendar({ size = "m" }) {
     </div>
   );
 });
+function useSongIds(key, limit) {
+  const [ids, set] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(key));
+      return Array.isArray(stored) ? stored.filter(id => typeof id === "string").slice(0, limit) : [];
+    } catch { return []; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* session only */ }
+  }, [ids, key]);
+  return [ids, (id, toggle = false) => set(previous => {
+    const others = previous.filter(old => old !== id);
+    return toggle && others.length < previous.length ? others : [id, ...others].slice(0, limit);
+  })];
+}
+
 export function useMusic(d, notify) {
+  const scope = d.profileId || (d.ownerDesktop ? "owner" : previewOnly ? "preview" : "guest");
+  const [history, remember] = useSongIds("cuesky.history." + scope, 100);
+  const [favorites, star] = useSongIds("cuesky.favorites." + scope, 10000);
   const audio = useRef(null),
     [track, select] = useState(null),
     [play, playing] = useState(false),
     [time, position] = useState(0),
     [duration, length] = useState(0),
-    [random, shuffle] = useState(false),
-    [lyrics, setLyrics] = useState("");
-  const tracks = d.tracks || [],
-    current = track || tracks[0];
-
+    [random, shuffle] = useState(false);
+  const [nas, setNas] = useState([]);
   useEffect(() => {
-    let on = true;
-    setLyrics(current?.lrc || "");
-    if (current?.remote && !current?.lrc)
-      api("music/lyrics/" + (current.lyricId || current.id))
-        .then((v) => on && setLyrics(v.text || ""))
-        .catch(() => {});
-    return () => {
-      on = false;
-    };
-  }, [current?.id, current?.lrc]);
+    if (!d.profileId && !d.ownerDesktop) return;
+    const ctrl = new AbortController();
+    fetch(appPath("/api/music"), {signal:ctrl.signal,cache:"no-store",redirect:"error"})
+      .then(r => r.ok ? r.json() : null).then(data => {
+        if (!ctrl.signal.aborted && data?.songs) setNas(data.songs.map(t=>({...t,src:appPath(t.stream)})));
+      }).catch(()=>{});
+    return ()=>ctrl.abort();
+  },[d.profileId,d.ownerDesktop]);
+  const tracks = React.useMemo(() => [
+    ...(d.tracks || []).filter(song => song.src?.startsWith("blob:")), ...nas,
+  ], [d.tracks, nas]);
+  const current = track || tracks[0];
+  function updateNas(songs) {
+    if (track?.nas && !songs.some(song=>song.id===track.id)) {
+      audio.current.pause();
+      audio.current.removeAttribute("src");
+      audio.current.load();
+      select(null);
+    }
+    setNas(songs);
+  }
+
+  const lyrics = current?.lrc || "";
   const lines = lyrics
     .split(/\n/)
     .flatMap((s) =>
@@ -389,21 +424,26 @@ export function useMusic(d, notify) {
     (!lines.length ? lyrics.split("\n")[0] : "");
   function start(t = current) {
     if (!t) return;
+    const playable = tracks.find(song => song.id === t.id && song.src === t.src);
+    if (!playable) return notify("曲库中找不到音频，请重新导入或关联文件夹");
     const el = audio.current;
     select(t);
-    if (el.getAttribute("src") !== t.src) el.src = t.src;
-    el.play().catch(() => notify("无法播放，请检查音频文件"));
+    if (el.getAttribute("src") !== playable.src) el.src = playable.src;
+    el.play().then(() => remember(t.id)).catch(error => {
+      if (error.name !== "AbortError") notify("无法播放，请检查文件格式和曲库授权");
+    });
   }
   function skip(n = 1) {
-    if (tracks.length)
+    const queue = tracks;
+    if (queue.length)
       start(
-        tracks[
+        queue[
           random
-            ? Math.floor(Math.random() * tracks.length)
-            : (tracks.findIndex((t) => t.id === current?.id) +
+            ? Math.floor(Math.random() * queue.length)
+            : (queue.findIndex((t) => t.id === current?.id) +
                 n +
-                tracks.length) %
-              tracks.length
+                queue.length) %
+              queue.length
         ],
       );
   }
@@ -422,6 +462,7 @@ export function useMusic(d, notify) {
     audio,
     current,
     tracks,
+    nas, updateNas, history, favorites, favorite: id => star(id, true),
     play,
     time,
     duration,
@@ -437,8 +478,10 @@ export function useMusic(d, notify) {
   };
 }
 export function Player({ m, open, size = "m" }) {
-  const t = m.current,
-    show = () => open("music");
+  const [term, query] = useState("");
+  const t = m.current;
+  const show = () => open({type:"player", tab:"list"});
+  const search = () => open({type:"player", tab:"list", q:term.trim()});
   const progress =
     m.duration > 0 ? Math.min(100, (m.time / m.duration) * 100) : 0;
   return (
@@ -454,30 +497,35 @@ export function Player({ m, open, size = "m" }) {
             <i />
           </span>
         </button>
-        <button aria-label="曲库与歌单" title="曲库与歌单" onClick={show}>
+        <form className="cardSongSearch" onSubmit={e => {e.preventDefault(); search();}}>
+          {size !== "s" && <input type="search" aria-label="音乐卡片搜索" maxLength={80}
+            placeholder="搜索歌曲" value={term} onChange={e => query(e.target.value)}/>}
+          <button aria-label="搜索歌曲" title="搜索歌曲"><Search size={15}/></button>
+        </form>
+        <button aria-label="播放列表" title="播放列表" onClick={show}>
           <ListMusic size={18} />
         </button>
       </div>
-      <button className="song" onClick={show} title={t?.title || "导入音乐"}>
+      <button className="song" onClick={t ? show : search} title={t?.title || "搜索音乐"}>
         <div className="sleeve">
           <div className="vinyl">
             <i />
           </div>
           <img
-            src={t?.cover || "/album.svg"}
+            src={appPath(t?.cover || "/album.svg")}
             alt=""
             onError={(e) => {
               if (!e.currentTarget.src.endsWith("/album.svg"))
-                e.currentTarget.src = "/album.svg";
+                e.currentTarget.src = appPath("/album.svg");
             }}
           />
         </div>
         <div className="songInfo">
-          <strong>{t?.title || "导入音乐"}</strong>
+          <strong>{t?.title || "搜索音乐"}</strong>
           {size === "l" && t?.artist && <small>{t.artist}</small>}
           {(size !== "l" || m.lyric || !t?.artist) && (
             <p key={m.lyric || ""}>
-              {m.lyric || t?.artist || (t ? "本地音乐" : "从本机添加歌曲")}
+              {m.lyric || t?.artist || (t ? (t.nas ? "NAS 曲库" : "本机音乐") : previewOnly ? "本机曲库" : "本机与 NAS 曲库")}
             </p>
           )}
         </div>
@@ -1234,6 +1282,7 @@ function Frame({ w, size }) {
 }
 function IPCard({ w, size }) {
   const [ip, read] = useState(""),
+    [why, setWhy] = useState(""),
     [shown, reveal] = useState(false),
     [copied, copy] = useState(false);
   const [stamp, setStamp] = useState(null);
@@ -1244,12 +1293,15 @@ function IPCard({ w, size }) {
       .then((x) => {
         if (active) {
           read(x.ip);
+          setWhy("");
           setStamp(new Date());
         }
       })
-      .catch(() => {
+      .catch((e) => {
         if (active) {
           read("不可用");
+          // A network failure says nothing useful; keep the default caption.
+          setWhy(e instanceof TypeError ? "" : e?.message || "");
           setStamp(null);
         }
       });
@@ -1320,7 +1372,7 @@ function IPCard({ w, size }) {
           : ip || "读取中…"}
       </strong>
       <div className="ipFoot">
-        <span title="服务器看到的连接来源，经代理访问时可能是代理地址">直连来源 · {ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP"}</span>
+        <span title={why || "服务器看到的连接来源，经代理访问时可能是代理地址"}>{why || "直连来源 · " + (ok ? (ip.includes(":") ? "IPv6" : "IPv4") : "IP")}</span>
         <button
           disabled={!ok}
           onClick={async () => {

@@ -38,3 +38,41 @@ export function useLocalRoute(item, preference, global, confirmed) {
   if (preference === "lan" || preference === "wan") return preference==="lan";
   return !!global;
 }
+
+// A URL seen by the browser includes the external port and the gateway prefix.
+// A machine's outbound IP alone cannot tell us either of those.
+export function addressKind(host) {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  if (/^(?:localhost|.*\.localhost|127\..*|0\.0\.0\.0|\[::1?\])$/.test(h)) return null;
+  if (h.startsWith("[")) {
+    if (/^\[(?:fc|fd|fe[89ab])/.test(h)) return "lan";
+    if (h.startsWith("[::ffff:")) {
+      const [a,b] = h.slice(8,-1).split(":").map(v => parseInt(v,16));
+      return addressKind(`${a>>8}.${a&255}.${b>>8}.${b&255}`);
+    }
+    return /^\[[23][\da-f]{3}:/.test(h) ? "public" : null;
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+    if (/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|100\.(?:6[4-9]|[78]\d|9\d|1[01]\d|12[0-7])\.)/.test(h)) return "lan";
+    if (Number(h.split('.')[0]) >= 224 || h.startsWith('0.')) return null;
+  }
+  return !h.includes('.') || /\.(?:local|lan|home|internal|home\.arpa|ts\.net)$/.test(h) ? "lan" : "public";
+}
+
+export function accessUrls(origin, prefix, system) {
+  const current = new URL(prefix + "/", origin);
+  const result = { lan: null, public: null };
+  const kind = addressKind(current.hostname);
+  if (kind) result[kind] = current.href;
+  for (const [slot, value] of [["lan", system?.lanUrl], ["public", system?.publicUrl]]) {
+    if (!value) continue;
+    try {
+      const url = new URL(value);
+      if (!["https:","http:"].includes(url.protocol) || url.username || url.password ||
+          url.search || url.hash || addressKind(url.hostname) !== slot) continue;
+      if (url.pathname === "/" && prefix) url.pathname = prefix + "/";
+      result[slot] ??= url.href;
+    } catch { /* A partial deployment URL is not a link. */ }
+  }
+  return result;
+}

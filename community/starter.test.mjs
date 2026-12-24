@@ -102,6 +102,50 @@ test("the bundled desktop matches the 12-column widget layout and respects subse
   assert.deepEqual(withStarter(edited, stock), edited);
 });
 
+test("RSS defaults survive backup and never replace a saved empty or custom list", async (t) => {
+  const cache = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key) => cache.get(key) ?? null,
+    setItem: (key, value) => cache.set(key, value),
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  let remote = {};
+  let source;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/catalog.json") return Response.json({ wallpapers: [] });
+    if (url === "/api/profile/desktop") return Response.json(remote);
+    if (url === "/api/news") {
+      source = decodeURIComponent(options.headers["X-CueSky-Feed"]);
+      return Response.json([]);
+    }
+    return new Response(null, { status: 204 });
+  });
+  const guest = await import("../preview/full/runtime.js?guest");
+  const desktop = await guest.demoApi("state");
+  assert.deepEqual(desktop.feeds.map((f) => f.title), ["Solidot", "少数派", "BBC"]);
+  assert.deepEqual(parseDesktop(exportDesktop(desktop)).feeds, desktop.feeds);
+  await guest.demoApi("state", { ...desktop, feeds: [] });
+  assert.deepEqual((await guest.demoApi("state")).feeds, []);
+  const saved = [{ title: "中文", topic: "新闻", url: "https://www.bbc.com/zhongwen/simp/index.xml" }];
+  const additions = guest.missingStarterFeeds(saved);
+  assert.deepEqual(additions, desktop.feeds.slice(0, 2));
+  assert.deepEqual(guest.missingStarterFeeds([...saved, ...additions]), []);
+  await guest.demoApi("news?source=" + encodeURIComponent(saved[0].url));
+  assert.equal(source, desktop.feeds[2].url);
+  assert.equal(source, "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml");
+  remote = { user: { id: "new" }, revision: 0 };
+  const member = await import("../preview/full/runtime.js?member");
+  assert.deepEqual((await member.demoApi("state")).feeds, desktop.feeds);
+  for (const feeds of [saved, []]) {
+    remote = { ...remote, revision: 1, doc: { desktop: parseDesktop(exportDesktop({ ...desktop, feeds })), scene: "" } };
+    assert.deepEqual((await member.demoApi("state")).feeds, feeds);
+  }
+});
+
 test("older profiles inherit missing appearance settings but keep saved choices", () => {
   const old = { version: 2, items: [], widgets: [], config: { shade: 7 } };
   const current = withStarter(old, null);

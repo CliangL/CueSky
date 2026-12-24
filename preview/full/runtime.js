@@ -2,7 +2,7 @@ export let previewOnly = false;
 let catalog = {wallpapers: []};
 let loading;
 async function loadCatalog(){
-  loading ??= fetch("/catalog.json",{cache:"no-store"}).then(r=>{
+  loading ??= fetch(appPath("/catalog.json"),{cache:"no-store"}).then(r=>{
     if(!r.ok)throw Error("无法读取壁纸目录");
     return r.json();
   }).catch(e=>{loading=undefined;throw e});
@@ -11,6 +11,7 @@ async function loadCatalog(){
 import { publicConfig } from "./catalog.js";
 import { localCities } from "../../cities.js";
 import { initialWidgets } from "../../web/layout.js";
+import { appPath } from "../../web/appPath.js";
 
 let stateKey = "cuesky.desktop.v1";
 const oldKey = "cuesky.preview.bookmarks.v1";
@@ -25,6 +26,25 @@ export function localId() {
   if (crypto.randomUUID) return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const bbcChinese = "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml";
+// Known legacy BBC links redirect twice. Keep saved widget IDs intact and
+// request the final public URL without enabling redirects for arbitrary feeds.
+export function feedAddress(url) {
+  return url === "https://www.bbc.com/zhongwen/simp/index.xml" ||
+    url === "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml" ? bbcChinese : url;
+}
+
+const starterFeeds = [
+  { title: "Solidot", url: "https://www.solidot.org/index.rss" },
+  { title: "少数派", url: "https://sspai.com/feed" },
+  { title: "BBC", url: bbcChinese },
+];
+
+export function missingStarterFeeds(feeds) {
+  const existing = new Set(feeds.map((f) => feedAddress(f.url)));
+  return structuredClone(starterFeeds.filter((f) => !existing.has(f.url)));
 }
 
 const defaults = {
@@ -47,7 +67,7 @@ const defaults = {
   })),
   widgets: [],
   tracks: [],
-  feeds: [],
+  feeds: starterFeeds,
   engine: "Google",
   config: {
     city: "杭州",
@@ -66,7 +86,7 @@ const defaults = {
 // Only replace the untouched legacy samples, never a visitor's own arrangement.
 let starter;
 function loadStarter() {
-  return starter ??= fetch("/api/desktop-starter", { cache: "no-store" })
+  return starter ??= fetch(appPath("/api/desktop-starter"), { cache: "no-store" })
     .then((r) => r.status === 200 ? r.json() : null)
     .catch(() => null)
     .then((items) => {
@@ -162,34 +182,59 @@ function legacyState() {
 function savedState() {
   try {
     return (
-      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? (accountId || previewOnly ? structuredClone(defaults) : legacyState())
+      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? (stateKey === "cuesky.desktop.v1" ? legacyState() : structuredClone(defaults))
     );
   } catch {
-    return temporary ?? (accountId || previewOnly ? structuredClone(defaults) : legacyState());
+    return temporary ?? (stateKey === "cuesky.desktop.v1" ? legacyState() : structuredClone(defaults));
   }
 }
 
-function openStorage() {
-  return (storage ??= new Promise((ok, fail) => {
-    const r = indexedDB.open("cuesky.media", 1);
+function openMedia(name) {
+  return new Promise((ok, fail) => {
+    const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => r.result.createObjectStore("files");
     r.onsuccess = () => ok(r.result);
     r.onerror = () => fail(r.error);
-  }));
+  });
+}
+function mediaFile(db, ref, value) {
+  return new Promise((ok, fail) => {
+    const tx = db.transaction("files", value ? "readwrite" : "readonly");
+    const store = tx.objectStore("files");
+    const r = value ? store.put(value, ref) : store.get(ref);
+    tx.oncomplete = () => ok(value || r.result);
+    tx.onerror = () => fail(tx.error);
+    tx.onabort = () => fail(tx.error);
+  });
 }
 
+// Earlier builds kept blobs in one database. Only migrate references already
+// attached to this member's local desktop, before merging any remote content.
+let legacyMedia;
+const previousRefs = new Set();
+function rememberFiles(state) {
+  for (const track of state.tracks || []) {
+    previousRefs.add(track.src);
+    previousRefs.add(track.cover);
+  }
+  for (const item of state.items || []) previousRefs.add(item.icon);
+  for (const widget of state.widgets || []) {
+    for (const photo of widget.photos || []) previousRefs.add(photo.src || photo);
+  }
+  previousRefs.add(state.config?.wall);
+  previousRefs.add(state.config?.mobileWall);
+}
 async function getMedia(ref, value) {
   if (slots.has(ref)) return slots.get(ref);
   const pending = (async () => {
-    const db = await openStorage();
-    const blob = await new Promise((ok, fail) => {
-      const tx = db.transaction("files", value ? "readwrite" : "readonly");
-      const store = tx.objectStore("files");
-      const r = value ? store.put(value, ref) : store.get(ref);
-      tx.oncomplete = () => ok(value || r.result);
-      tx.onerror = () => fail(tx.error);
-      tx.onabort = () => fail(tx.error);
-    });
+    const scope = accountId || (stateKey === "cuesky.owner.v1" ? "owner" : "");
+    const db = await (storage ??= openMedia("cuesky.media" + (scope ? "."+scope : "")));
+    let blob = await mediaFile(db, ref, value);
+    if (!blob && accountId && previousRefs.has(ref)) {
+      const old = await (legacyMedia ??= openMedia("cuesky.media"));
+      blob = await mediaFile(old, ref);
+      if (blob) await mediaFile(db, ref, blob).catch(()=>{});
+    }
     if (!blob) return "";
     const url = URL.createObjectURL(blob);
     reverse.set(url, ref);
@@ -249,7 +294,7 @@ async function addImage(body, album = false) {
 }
 
 async function weather(params, signal) {
-  const response = await fetch("/api/weather?" + params.toString(), { signal });
+  const response = await fetch(appPath("/api/weather?") + params.toString(), { signal });
   if (!response.ok)
     throw Object.assign(Error("城市天气暂未获取"), {
       status: response.status,
@@ -318,9 +363,10 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
         return { id, src, url: src, title: body.name?.replace(/\.[^.]+$/, "") };
       }
     case "ip": {
-      const result = await fetch("/api/ip", { cache: "no-store", redirect: "error", signal });
-      if (!result.ok) throw Error("无法读取连接地址");
-      const {ip} = await result.json();
+      const result = await fetch(appPath("/api/ip"), { cache: "no-store", redirect: "error", signal });
+      const data = await result.json().catch(() => ({}));
+      if (!result.ok) throw Error(data.error || "无法读取连接地址");
+      const {ip} = data;
       if (typeof ip !== "string" || !ip) throw Error("无地址");
       return {ip};
     }
@@ -329,8 +375,8 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
       if (!source || source.length > 2048)
         throw Error("请填写有效的公开 HTTPS 订阅地址");
       // Keep subscription URLs out of the request path and access logs.
-      const response = await fetch("/api/news", {
-        headers: { "X-CueSky-Feed": encodeURIComponent(source) },
+      const response = await fetch(appPath("/api/news"), {
+        headers: { "X-CueSky-Feed": encodeURIComponent(feedAddress(source)) },
         cache: "no-store",
         redirect: "error",
         signal,
@@ -340,12 +386,9 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
         throw Error(result?.error || "暂时无法读取资讯");
       return result;
     }
-    case "music/search":
-      return [];
     case "icon":
       throw Error("公开预览可使用内置图标或从本机上传");
     default:
-      if (route.startsWith("music/lyrics/")) return [];
       throw Error("此功能需要个人站服务");
   }
 }
@@ -353,7 +396,7 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
 import { portable, publicLink as portableLink, exportDesktop, restoreDesktop, validateProfile, mergeProfile } from "../../web/desktopBackup.js";
 
 let accountId = "";
-const desktopPath = "/api/profile/desktop";
+const desktopPath = appPath("/api/profile/desktop");
 async function remoteDesktop(sync, body) {
   const headers = {"X-CueSky-Action":"account","Content-Type":"application/json"};
   if (sync) headers["X-CueSky-Version"]=accountId+"."+sync.revision;
@@ -398,23 +441,24 @@ function storeProfile(data,sync) {
 
 async function loadDesktop() {
   const [,items,host] = await Promise.all([loadCatalog(),loadStarter(),
-    fetch("/api/runtime",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
+    fetch(appPath("/api/runtime"),{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
   previewOnly = host?.previewOnly === true;
   if (previewOnly) stateKey = "cuesky.demo.v1";
-  const remote = previewOnly ? null : await remoteDesktop().catch(()=>null);
+  // A failed identity request is not a guest login. Do not load another desktop.
+  const remote = previewOnly ? null : host?.accounts ? await remoteDesktop() : await remoteDesktop().catch(()=>null);
+  if (remote?.owner) stateKey = "cuesky.owner.v1";
   if (remote?.user?.id) {
     accountId=remote.user.id;
     stateKey="cuesky.profile.v1."+accountId;
     temporary=undefined;
   }
   const stored=savedState();
-  if (previewOnly && !stored.previewFeedInitialized) {
-    if (!stored.feeds?.length)
-      stored.feeds = [{ title:"中新网财经", url:"https://www.chinanews.com.cn/rss/finance.xml" }];
-    stored.previewFeedInitialized = true;
-  }
+  if (accountId && stored.profileId === accountId) rememberFiles(stored);
+  // An explicit empty list may be intentional, even on a synced desktop.
+  stored.feeds ??= structuredClone(starterFeeds);
   const state=await restoreMedia(stored.profileId ? stored : withStarter(stored,items));
   state.config=publicConfig(state.config,catalog);
+  if (remote?.owner) state.ownerDesktop=true;
   if (!accountId) return state;
   state.profileId=accountId;
   if (state._sync?.dirty) return state;

@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import { Globe2, Network, RefreshCw, Check, Radar } from "lucide-react";
 import { lanPreference, lanOrigin, useLocalRoute } from "./lanTarget";
+import { appPath } from "./appPath.js";
 import "./lanSwitch.css";
 const modes = [
   ["auto", "自动", Radar],
@@ -26,7 +27,7 @@ const write = (k, v) => {
 const Lan = createContext(null);
 export const NetworkPreference = Lan.Provider;
 export function useLan(data) {
-  const prefix=data.profileId ? data.profileId+"." : "";
+  const prefix=data.profileId ? data.profileId+"." : data.ownerDesktop ? "owner." : "";
   const [overrides,update]=useState(()=>{
     try { return Object.fromEntries(Object.entries(JSON.parse(read(prefix+"services")||"{}")).filter(([,m])=>modes.some(([v])=>v===m))); }
     catch { return {}; }
@@ -61,7 +62,7 @@ export function useLan(data) {
     const timer = setTimeout(() => done(false), 4000);
     try {
       worker = new Worker(
-        "/api/lan-test.js",
+        appPath("/api/lan-test.js"),
       );
       worker.onmessage = (e) => done(e.data === true);
       worker.postMessage(origin);

@@ -6,6 +6,16 @@ import { mkdtemp, rm, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createUpdates, newerVersion, summary } from "./updates.mjs";
+test("first stable follows all published previews and never reoffers them", () => {
+  for (const n of [1,2,3,4,5]) {
+    const beta = `0.2.0-beta.${n}`;
+    assert.equal(newerVersion("0.1.0", beta), "0.1.0");
+    assert.equal(newerVersion(beta, "0.1.0"), null);
+    assert.equal(newerVersion(beta, "0.1.0-beta.3"), beta);
+  }
+  assert.equal(newerVersion("0.1.0", "0.1.1"), null);
+  assert.equal(newerVersion("0.1.0", "0.2.0-beta.6"), null);
+});
 test("new versions and wallpaper notices exclude unverified and private data", () => {
   assert.equal(newerVersion("0.2.0", "0.2.0-beta.3"), "0.2.0");
   for (const v of ["0.1.0", "0.2.0-beta.4", "0.2.0", "bad"])

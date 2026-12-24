@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { ServiceMark, services, suggestedService } from "./ServiceIcons";
 import { ShortcutArt } from "./ShortcutArt";
 import { valid } from "./lib";
+import { appPath } from "./appPath.js";
 import {
   Aperture,
   Activity,
@@ -129,10 +130,11 @@ export function ItemIcon({ item = {}, className = "", desktop, glass }) {
     services.find(([key]) => key === item.serviceIcon) ||
     (desktop && !item.searchResult && suggestedService(item));
   const local = icon?.startsWith("/api/files/");
-  const image =
+  const image = appPath(
     local && !originalIcon
       ? icon.replace("/api/files/", "/api/icon-art/")
-      : icon;
+      : icon,
+  );
   const [failed, fail] = useState(null);
   return (
     <span

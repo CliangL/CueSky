@@ -49,7 +49,8 @@ function authorize(req, mode, token) {
   const { origin, host, authorization } = req.headers;
   const sameOrigin =
     origin === "https:" + "//" + host ||
-    (site(req) && origin === "http:" + "//" + host);
+    (site(req) && origin === "http:" + "//" + host) ||
+    (req.cueskyGateway && origin === "http:" + "//" + host);
   requireRequest(
     sameOrigin &&
       req.headers["x-cuesky-action"] === "gallery" &&

@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 v0.2.0-beta.5](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
+**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 v0.1.0](https://github.com/CliangL/CueSky/releases/tag/v0.1.0) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -84,9 +84,9 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 | 天气、时钟 | 为天气卡单独选城市，查看三日预报。为时钟选择时区 |
 | 日历、正计时、倒计时 | 翻看月历和农历，记录纪念日或距离目标日期的天数 |
 | 待办、备忘录、计算器 | 勾选任务、查看进度、随手记事或算一笔账 |
-| 资讯聚合 | 切换微博热榜、新闻头条和 RSS。在「RSS 订阅」添加最多 20 个公开 HTTPS 订阅源，支持 RSS 和 Atom |
+| 资讯聚合 | 切换微博热榜、新闻头条和 RSS。新桌面内置 Solidot、少数派和 BBC 中文，在「RSS 订阅」可恢复内置订阅或添加自选源，合计最多 20 个公开 HTTPS 订阅源，支持 RSS 和 Atom |
 | 照片、IP 信息 | 轮播本机相册，查看服务器收到的直连地址，地址默认遮挡 |
-| 音乐 | 在「音乐与曲库」导入本机音频，在桌面控制播放 |
+| 音乐 | 在音乐卡片搜索和播放已关联的 NAS 或本机音频，查看播放列表、收藏和历史 |
 | 书签夹、内嵌网页、自定义 HTML | 把一组收藏放到桌面，嵌入允许展示的网页，或用 HTML 和 CSS 制作静态卡片 |
 
 ## 从城市到画面
@@ -116,14 +116,14 @@ flowchart TD
 支持 Linux `amd64` 和 `arm64`。安装 Docker Compose 后运行以下命令。
 
 ```sh
-git clone --depth 1 --branch v0.2.0-beta.5 https://github.com/CliangL/CueSky.git
+git clone --depth 1 --branch v0.1.0 https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 在安装主机上用支持 WebGL 2 的桌面浏览器打开 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。把它设为浏览器主页，启动时就能看到自己的桌面。
 
-[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.1.0) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## 在 NAS 上使用
 
@@ -148,7 +148,11 @@ docker compose -f community/compose.release.yaml up -d
 
 ## 更新日志
 
-截至 2026 年 12 月 24 日，继 [0.1.0 Beta 3](https://github.com/CliangL/CueSky/commit/d08f8daa669a9923a813c476433d5bf630f036a7) 的多设备桌面同步之后，GitHub 新增了五个程序预发布版。飞牛使用独立的安装包版本号。
+### v0.1.0 正式版 · 2026 年 12 月 24 日
+
+本版接续 0.2.0 Beta 5。支持管理员与普通子账号、独立桌面和密码重置；设置内逐级管理，显示可识别的局域网和公网入口。音乐卡片可直接搜索和播放本机及授权 NAS 曲库。内置三条 RSS，修复壁纸预览与局域网动态效果。飞牛提供原生 x86 和 ARM 包，升级序号 1.0.11。
+
+旧版可能无法自动识别这次编号变化，请先备份，再用正式版脚本按[迁移说明](community/UPGRADE.md)操作。
 
 ### 程序预发布版 · 2026 年 12 月 23 日
 
@@ -162,7 +166,7 @@ docker compose -f community/compose.release.yaml up -d
 
 ### 飞牛安装包 · 2026 年 12 月 23–24 日
 
-以下是基于 0.2.0 Beta 5 的适配与测试记录，包含部分 Node 和 Docker 候选包共用的改动。**1.0.10 是飞牛测试包版本，不代表应用商店已上架，也不包含在上方的 Beta 5 下载中。**
+以下为飞牛早期适配记录。共用功能已并入正式版；商店上架时间以飞牛审核为准。
 
 | 包版本 | 主要变化 |
 | --- | --- |

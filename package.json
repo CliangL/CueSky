@@ -1,6 +1,6 @@
 {
   "name": "cuesky",
-  "version": "0.2.0-beta.5",
+  "version": "0.1.0",
   "type": "module",
   "private": true,
   "license": "MPL-2.0",
@@ -17,9 +17,10 @@
     "version:sync": "node community/version.mjs --sync"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "lucide-react": "1.91.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "lucide-react": "1.91.0"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "vite": "8.4.2"

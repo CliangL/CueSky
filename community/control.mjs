@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // This client talks only to the narrow command broker, never a container engine.
 import { request } from "node:http";
-import { jsonBody, originFor, requireThat, RequestError } from "./accounts.mjs";
+import { jsonBody, sameOrigin, requireThat, RequestError } from "./accounts.mjs";
 
 export function socketRequest(socketPath, method, path, body, timeout = 18000) {
   return new Promise((resolve, reject) => {
@@ -57,10 +57,8 @@ export async function control(req, res, socket, accounts) {
     requireThat(post || req.method === "GET", 405, "不支持的操作");
     let command;
     if (post) {
-      const origin = originFor(req, !!req.socket.encrypted);
       requireThat(
-        origin &&
-          req.headers.origin === origin.origin &&
+        sameOrigin(req, !!req.socket.encrypted) &&
           req.headers["x-cuesky-action"] === "containers" &&
           (!req.headers["sec-fetch-site"] ||
             req.headers["sec-fetch-site"] === "same-origin"),

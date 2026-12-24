@@ -1,6 +1,8 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { bitmapSupport, mapPixels } from "./mapPixels.js";
 import { mapDescriptors, mapParts } from "../../sky/maps.js";
 import { checkPacket } from "../../sky/manifest.js";
+import { appPath } from "../appPath.js";
 
 // Scene maps are numeric textures. Their only persistent cache is the
 // authenticated endpoint's private, immutable HTTP response.
@@ -73,7 +75,7 @@ async function readPart(path, part, bytes, signal, cursor, progress) {
   const base = still
     ? path.replace("/api/season-still/", "/runtime/still/")
     : path.replace("/api/scene-map/", "/runtime/map/");
-  const res = await fetch(base + suffix, {
+  const res = await fetch(appPath(base + suffix), {
     method: "GET",
     mode: "same-origin",
     credentials: "same-origin",
@@ -244,9 +246,14 @@ export async function download(
 export async function checkImageBytes(spec, bytes, signal) {
   signal.throwIfAborted();
   if (bytes.byteLength !== spec.bytes) throw Error("场景贴图大小不符");
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  // WebCrypto is unavailable on plain HTTP NAS origins. Verify the same
+  // bytes against the signed manifest regardless of the page's origin.
+  const subtle = globalThis.crypto?.subtle;
+  const digest = subtle
+    ? new Uint8Array(await subtle.digest("SHA-256", bytes))
+    : sha256(bytes);
   signal.throwIfAborted();
-  const hash = Array.from(new Uint8Array(digest), (v) =>
+  const hash = Array.from(digest, (v) =>
     v.toString(16).padStart(2, "0"),
   ).join("");
   if (spec.hash !== hash) throw Error("场景贴图校验失败");

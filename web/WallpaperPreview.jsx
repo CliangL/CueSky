@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Maximize, Minimize2 } from "lucide-react";
+import { Minimize2 } from "lucide-react";
 import "./wallpaperPreview.css";
 
 // Explicit empty surfaces only. A double-click on anything inside a widget,
@@ -118,17 +118,6 @@ export default function WallpaperPreview({ disabled }) {
 
   return (
     <>
-      <button
-        type="button"
-        className="pill previewButton"
-        disabled={disabled}
-        aria-label="预览壁纸"
-        aria-haspopup="dialog"
-        title="预览壁纸，也可双击桌面空白处"
-        onClick={() => pane.current.showModal()}
-      >
-        <Maximize size={18} strokeWidth={1.9} aria-hidden="true" />
-      </button>
       {createPortal(
         <dialog className="wallPreview" aria-label="壁纸预览" ref={pane}>
           <button

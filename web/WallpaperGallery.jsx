@@ -174,10 +174,7 @@ export default function WallpaperGallery({
                   />
                 ) : (
                   <img
-                    src={
-                      item.thumbnail ||
-                      wallpaper({ wall, alpine: value.alpine }, false, 960).src
-                    }
+                    src={item.thumbnail || wallpaper({ wall, alpine: value.alpine }, false, 960).src}
                     alt=""
                     loading="lazy"
                     style={{ objectPosition: landscapePosition(wallSky) }}

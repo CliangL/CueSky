@@ -715,3 +715,32 @@ body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
   .backupEntry > div:first-child { flex-basis:100% !important; }
   .backupEntry button { min-height:44px; }
 }
+
+.memberRow,.accountEditor .prefRow,.musicSources .row {flex-wrap:wrap;gap:9px}
+.memberRow strong,.memberRow>span,.musicSources .row>span {flex:1;min-width:90px;overflow-wrap:anywhere}
+.memberRow button,.musicSources .pill {white-space:nowrap}
+.accountEditor .prefRow input:not([type=checkbox]) {max-width:100%}
+.musicSources {margin:16px 0;padding:14px;display:grid;gap:13px;background:light-dark(#fff7,#ffffff0c);border:1px solid var(--line-soft);border-radius:13px;min-width:0}
+.musicSources small {display:block;color:var(--muted);line-height:1.55}
+.musicSources .trackBtn {width:100%;text-align:left}
+.musicTabs {display:flex;border-radius:9px;padding:3px;background:light-dark(#142d4712,#ffffff12)}
+.musicTabs button {flex:1;padding:7px 0;border-radius:7px;color:inherit}
+.musicTabs [aria-pressed=true] {background:light-dark(#fff,#ffffff23);box-shadow:0 1px 4px #0002;font-weight:600}
+
+.cueAddress > span { flex-shrink: 0; }
+.cueAddress a {
+  color: var(--blue);
+  overflow-wrap: anywhere;
+  text-align: right;
+  user-select: text;
+  -webkit-user-select: text;
+}
+button.cueSubpage { gap: 10px; justify-content: flex-start; text-align: left; }
+button.cueSubpage:hover { background: var(--wash); }
+.cueSubpage small, .cueSubpage > svg:only-child { margin-left: auto; }
+.cueSubpage svg { color: var(--blue); flex: none; }
+.cueSubpage svg:last-child { color: var(--muted); }
+@media (max-width: 560px) {
+  .cueAddress { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .cueAddress a { text-align: left; max-width: 100%; }
+}

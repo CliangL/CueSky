@@ -12,6 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const libraries = {
+  "@noble/hashes": "MIT",
   react: "MIT",
   "react-dom": "MIT",
   scheduler: "MIT",

@@ -276,6 +276,8 @@ if [ "$action" = upgrade ]; then
   if [ "$current" != "$next" ]; then
     docker exec "$container" node -e '
       const parse = v => {
+        // The five public 0.2 previews followed 0.1 beta 3 and precede 0.1 stable.
+        if (/^0\.2\.0-beta\.[1-5]$/.test(v)) return [0, 1, 0, 3 + Number(v.at(-1))];
         const m = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v);
         if (!m) process.exit(1);
         return m.slice(1).map(n => n === undefined ? Infinity : Number(n));

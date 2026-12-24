@@ -1,7 +1,8 @@
 import { publicConfig } from "../preview/full/catalog.js";
+import { appPath, appRoute } from "./appPath.js";
 import { refreshCatalogue } from "../preview/full/runtime.js";
 import { DevicePage, useDeviceConnections } from "./DeviceConnections";
-import { CloudSun, Images } from "lucide-react";
+import { Images } from "lucide-react";
 import "../preview/full/desktop.css";
 import { phoneScene, wallpaper } from "./wallpaper";
 import { LanButton, NetworkPreference, useLan } from "./LanSwitch";
@@ -346,7 +347,7 @@ function Desktop({ initial, locked }) {
     timeout.current = setTimeout(() => toast(""), 3600);
   };
   const network = useLan(d);
-  const connections = useDeviceConnections(d.profileId);
+  const connections = useDeviceConnections(d.profileId || (d.ownerDesktop ? "owner" : ""));
   const connection = connections[page - 1];
   useEffect(() => {
     if (page && !connection?.enabled) go(0);
@@ -377,10 +378,11 @@ function Desktop({ initial, locked }) {
   useLayoutEffect(() => {
     // Consume the shortcut only after the catalogue opened successfully.
     const url = new URL(location.href);
-    if (url.searchParams.get("panel") !== "wallpapers") return;
+    const panel = url.searchParams.get("panel");
+    if (panel !== "wallpapers" && panel !== "management") return;
     url.searchParams.delete("panel");
     history.replaceState(history.state, "", url);
-    open("look");
+    open(panel === "management" ? { type: "management", back: "settings" } : "look");
   }, []);
   useEffect(() => {
     const update = () => setMobile(phoneViewport.matches);
@@ -423,6 +425,16 @@ function Desktop({ initial, locked }) {
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, [modal]);
+  useEffect(() => {
+    if (!d.profileId && !d.ownerDesktop) return;
+    const verify = async () => {
+      const account = await readAccount();
+      if (account && (d.profileId ? account.memberId !== d.profileId : !account.authenticated)) location.reload();
+    };
+    const timer = setInterval(verify, 15000);
+    document.addEventListener("visibilitychange",verify);
+    return () => {clearInterval(timer);document.removeEventListener("visibilitychange",verify);};
+  }, [d.profileId, d.ownerDesktop]);
   const liveState=useRef(null);
   liveState.current={d,edit,busy,modal};
   async function refreshDesktop(choice) {
@@ -981,9 +993,6 @@ function Desktop({ initial, locked }) {
           <>
             {!page && <WallpaperPreview disabled={!!modal} />}
             {!page && <LanButton />}
-            {!page && <button type="button" className="pill" title="调节天气与时刻" aria-label="调节天气与时刻" onClick={() => open("background")}>
-              <CloudSun size={19} strokeWidth={1.8} aria-hidden="true" />
-            </button>}
             {!page && (
               <button
                 className="pill"
@@ -1130,6 +1139,9 @@ function Desktop({ initial, locked }) {
               )}
             </div>
           </div>
+          {mobile && !edit && d.widgets.filter(w => w.kind === "音乐").map(w => (
+            <div key={w.id} className="phoneMusic" data-size="m">{widget(w, "m")}</div>
+          ))}
           {edit && (
             <div className="editbar glass">
               <span>
@@ -1283,14 +1295,13 @@ function App() {
     <button onClick={()=>load()}>读取壁纸目录失败，点击重试</button>
   );
 }
-const accountPage = /^\/login\/?$/.test(location.pathname) ||
-  (/^\/admin\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("manage")==="1");
+const accountPage = /^\/login\/?$/.test(appRoute());
 // Session expiry and other tabs must not restore a stale private desktop.
 async function verifySession(force=false) {
   const state = await readAccount();
   if (!state) return;
-  if (!state.authenticated && !state.publicHome && !accountPage)
-    location.replace("/login");
+  if (!state.authenticated && !state.memberId && !state.publicHome && !accountPage)
+    location.replace(appPath("/login"));
   else if (force || accountPage) location.reload();
 }
 window.addEventListener("pageshow", (event) => {

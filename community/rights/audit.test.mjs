@@ -28,6 +28,7 @@ function fixture(t) {
   ).packages;
   const packages = { "": pkg };
   for (const name of [
+    "@noble/hashes",
     "react",
     "react-dom",
     "scheduler",
@@ -67,6 +68,7 @@ test("browser credits include adapted font and both Lucide licenses, verify the 
   const { root, out } = fixture(t);
   const credits = readFileSync(join(out, "credits.txt"), "utf8");
   for (const name of [
+    "Paul Miller",
     "Aaron212",
     "Feather",
     "Lucide",
@@ -78,7 +80,7 @@ test("browser credits include adapted font and both Lucide licenses, verify the 
   ])
     assert(credits.includes(name));
   const report = audit(root);
-  assert.equal(report.packages.length, 5);
+  assert.equal(report.packages.length, 6);
   assert.equal(report.notices.length, 6);
   writeFileSync(join(out, "catalog/hyg-faint.txt"), "missing");
   assert.throws(() => audit(root), /hyg-faint/);

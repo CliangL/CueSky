@@ -38,7 +38,7 @@ function validPassword(value) {
   if (typeof value !== "string" || !value.trim() || !value.isWellFormed())
     return false;
   const size = [...value].length;
-  return size >= 12 && size <= 128;
+  return size >= 6 && size <= 128;
 }
 
 // v1 stores fixed parameters, never accept resource limits from disk.
@@ -130,6 +130,19 @@ function originFor(req, secure) {
     return null;
   }
 }
+// Same-origin check for state-changing requests. Behind the fnOS gateway
+// the browser scheme is not visible on the socket, so either scheme with
+// the same Host counts; the Host itself was already validated upstream.
+function sameOrigin(req, secure) {
+  const url = originFor(req, secure);
+  return Boolean(
+    url &&
+      (req.headers.origin === url.origin ||
+        (req.cueskyGateway &&
+          (req.headers.origin === "http://" + req.headers.host ||
+            req.headers.origin === "https://" + req.headers.host))),
+  );
+}
 async function jsonBody(req, limit = maxBody) {
   requireThat(
     /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(
@@ -186,12 +199,13 @@ export async function createAccounts({
     const url = originFor(req, isSecure(req));
     if (
       !url ||
-      Object.keys(req.headers).some(
-        (h) =>
-          h === "forwarded" ||
-          h === "x-real-ip" ||
-          h.startsWith("x-forwarded-"),
-      )
+      (!req.cueskyGateway &&
+        Object.keys(req.headers).some(
+          (h) =>
+            h === "forwarded" ||
+            h === "x-real-ip" ||
+            h.startsWith("x-forwarded-"),
+        ))
     )
       return false;
     return (
@@ -242,10 +256,8 @@ export async function createAccounts({
   }
 
   async function change(req, res, action) {
-    const url = originFor(req, isSecure(req));
     requireThat(
-      url &&
-        req.headers.origin === url.origin &&
+      sameOrigin(req, isSecure(req)) &&
         req.headers["x-cuesky-action"] === "account" &&
         (!req.headers["sec-fetch-site"] ||
           req.headers["sec-fetch-site"] === "same-origin"),
@@ -281,7 +293,7 @@ export async function createAccounts({
       requireThat(
         validPassword(body.password),
         400,
-        "密码需为 12–128 个字符，不能全为空白",
+        "请输入有效的密码",
       );
     }
     const before = account;
@@ -353,6 +365,7 @@ export async function createAccounts({
       if (req.method !== method) res.setHeader("Allow", method);
       requireThat(req.method === method, 405, "不支持的请求方式");
       const body = index ? status(req) : await change(req, res, action);
+      if (index && req.cueMember) body.memberId = req.cueMember.id;
       res.end(JSON.stringify(body));
     } catch (error) {
       req.resume();
@@ -372,6 +385,7 @@ export async function createAccounts({
   return {
     handle,
     session,
+    leaveOwner: (req, res) => sessions.logout(req, res),
     initialized: () => !!account,
     isPublic,
     close() {
@@ -381,4 +395,4 @@ export async function createAccounts({
   };
 }
 
-export { credentials, verifier, jsonBody, validName, validPassword, originFor, requireThat, RequestError };
+export { credentials, verifier, jsonBody, validName, validPassword, originFor, sameOrigin, requireThat, RequestError };

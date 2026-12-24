@@ -110,7 +110,7 @@ test("untrusted devices cannot set a password; enforce method, origin, headers a
     400,
   );
   assert.equal(
-    (await send("setup", { ...setup, password: fresh().slice(0, 8) })).status,
+    (await send("setup", { ...setup, password: fresh().slice(0, 5) })).status,
     400,
   );
   assert.equal((await send("setup", { password: " ".repeat(16) })).status, 400);

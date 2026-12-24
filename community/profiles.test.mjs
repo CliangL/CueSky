@@ -15,7 +15,8 @@ test("profile migration, volume reuse and recovery of a consistent SQLite snapsh
   writeFileSync(config, '{"maxProfiles":6}');
   const store = openProfiles(dir, dir);
   assert.equal(store.settings.maxProfiles, 6);
-  store.db.exec(`INSERT INTO members VALUES ('m','A','','');
+  store.db.exec(`ALTER TABLE members DROP COLUMN role; DROP TABLE music_links;
+    INSERT INTO members VALUES ('m','A','','');
     INSERT INTO desktops VALUES ('m',3,'{}');
     DROP TABLE tickets; DROP TABLE shares; PRAGMA user_version=1`);
   store.close();
@@ -121,7 +122,7 @@ test("member sessions and desktop revisions survive restart without exposing pri
   assert.equal((await request("metrics", first)).status, 403);
   assert.equal((await request("metrics", admin)).status, 404);
   assert.equal((await request("containers", admin)).status, 404);
-  const auth = { name: "Example", password: randomUUID(), remember: true };
+  const auth = { name: "Example", password: "001234", remember: true };
   assert.equal((await request("profile/create", "", auth)).status, 403);
   assert.equal((await request("profile/create", admin, auth)).status, 200);
   const login = await request("profile/login", "", auth);
