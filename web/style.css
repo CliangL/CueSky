@@ -185,6 +185,8 @@ p {
 @starting-style {
   .sceneStill[data-preview]::after { opacity: 0; }
 }
+/* Restore a lost opening immediately. Only animate the exit. */
+#root[data-sunrise=""]::after { transition: none; }
 #root[data-sunrise][data-opening]::after { transition-duration: 180ms; }
 .scenery [data-landscape] {
   animation: landscapeArrival 1.15s cubic-bezier(.4, 0, .32, 1);

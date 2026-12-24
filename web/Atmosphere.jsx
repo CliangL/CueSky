@@ -1,6 +1,7 @@
 import { wallpaper } from "./wallpaper";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 const lake=undefined;
+import { watchFirstFrame } from "./firstFrame.js";
 import { homeBackground } from "./homeBackground.js";
 import { releasedLighting } from "./landscape/released-lighting.js";
 import { deliveryWidth } from "./optics.js";
@@ -32,97 +33,6 @@ function useLandscapePosition(ref, map) {
     return () => observer.disconnect();
   }, [map, ref]);
   return position;
-}
-
-// Keep the HTML poster above the loading still, but behind every control.
-// The renderer publishes its status at the end of paint. A decoded texture
-// alone does not mean the seasonal scene has reached the screen.
-function useFirstFrame(layer, world, backdrop, animated, transparent, seasonId) {
-  useLayoutEffect(() => {
-    const root = document.getElementById("root");
-    if (root?.dataset.sunrise !== "") return;
-    const scene = layer.current, image = backdrop.current;
-    let frame, timeout, settle, deadline = false, leaving = false;
-    function check() {
-      if (leaving) return;
-      const { engineStatus: status, stillStatus } = scene.dataset;
-      const painted = world.current?.style.display === "block";
-      const still = ["ready", "retained"].includes(stillStatus);
-      const loaded = image.complete && image.naturalWidth > 0 &&
-        getComputedStyle(image).visibility !== "hidden";
-      const opening = scene.dataset.opening && scene.querySelector("canvas[data-startup]");
-      const ready = opening || (painted && ["ready", "degraded"].includes(status));
-      // The engine can briefly report a static scene while initializing.
-      // Only expose a fallback if that state actually persists.
-      clearTimeout(settle);
-      if (!transparent && !ready) {
-        if (!still && !loaded) return;
-        if (animated && !deadline && status !== "failed") {
-          if (["static", "degraded"].includes(status))
-            settle = setTimeout(() => { deadline = true; check(); }, 1400);
-          return;
-        }
-      }
-      leaving = true;
-      observer.disconnect();
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          if (opening && !opening.isConnected && world.current?.style.display !== "block") {
-            leaving = false;
-            observe();
-            check();
-            return;
-          }
-          clearTimeout(timeout);
-          // An opening has already drawn the selected scene. End the cover
-          // when its own transition finishes, not a child control's animation.
-          let fallback;
-          function remove(event) {
-            if (event && (event.target !== root || event.pseudoElement !== "::after" ||
-                event.propertyName !== "opacity")) return;
-            root.removeEventListener("transitionend", remove);
-            clearTimeout(fallback);
-            delete root.dataset.sunrise;
-            delete root.dataset.opening;
-          }
-          if (opening) {
-            root.dataset.opening = "";
-            root.addEventListener("transitionend", remove);
-          }
-          root.dataset.sunrise = "leaving";
-          fallback = setTimeout(remove, 950);
-        });
-      });
-    }
-    const observer = new MutationObserver(check);
-    function observe() {
-      observer.observe(scene, { attributes: true, attributeFilter: [
-        "data-opening", "data-engine-status", "data-still-status", "data-season-photo",
-      ] });
-      observer.observe(world.current, { attributes: true, attributeFilter: ["style"] });
-    }
-    observe();
-    image.addEventListener("load", check);
-    function releasePoster() {
-      deadline = true;
-      check();
-    }
-    timeout = setTimeout(() => {
-      // Keep the inexpensive poster when a full scene is still loading.
-      // A long stall can still fall back to the available static picture.
-      if (animated && scene.dataset.engineStatus === "loading")
-        timeout = setTimeout(releasePoster, 25000);
-      else releasePoster();
-    }, 20000);
-    check();
-    return () => {
-      clearTimeout(timeout);
-      clearTimeout(settle);
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      image.removeEventListener("load", check);
-    };
-  }, [animated, transparent, seasonId, layer, world, backdrop]);
 }
 
 export function Ambient() {
@@ -207,7 +117,13 @@ export default function Atmosphere({
       : original
     : preferred;
   const [loaded, setLoaded] = useState(null);
-  useFirstFrame(layer, world, backdrop, !!sky && c.landscape !== false, opacity === 0, seasonId);
+  const animated = !!sky && c.landscape !== false;
+  const transparent = opacity === 0;
+  const revision = sceneMap?.revision;
+  useLayoutEffect(() => watchFirstFrame(
+    document.getElementById("root"), layer.current, world.current, backdrop.current,
+    animated, transparent, revision,
+  ), [animated, transparent, seasonId, revision]);
   const builtIn = !c.wall && !(mobile && c.mobileWall);
   useEffect(() => {
     let id;

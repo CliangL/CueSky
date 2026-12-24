@@ -9,7 +9,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "91bdac80cad1991358474415cf2215cd3b614d037a12f06d8e05372d8d4ba5ce";
+  "62e20cc45579c9435f4419debcc9e07d7fe713e0b062ebd98d128f4c26f7d92b";
 const pins = {
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
@@ -148,7 +148,7 @@ const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|AGENTS\.md|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/(?:ci|fnos-image)\.ya?ml)$/,
   /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release|config|music))?\.yaml|UPGRADE\.md|upgrade\.sh|migrate\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
   /^community\/(?:accounts|profiles|music|metrics|inbox|broker|control|native|extensions|updates|system-update|update-host|version|build|mount|news|server|sessions|starter|validate|startup|safety)(?:\.test)?\.mjs$/,
-  /^community\/(?:assets|desktop|environment|playback-cache|weather-edge)\.test\.mjs$/,
+  /^community\/(?:assets|desktop|environment|first-frame|playback-cache|weather-edge)\.test\.mjs$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
