@@ -769,6 +769,48 @@ test("native head starts require observed cache hits or fast transfers; progress
   assert.equal(c.stops(), 1);
 });
 
+test("a verified full cache hit does not race the final GPU fence with an opening", async () => {
+  const { preferNative } = await import("../web/landscape/opening-index.js");
+  const origin = "https://example.invalid";
+  const hash = "a".repeat(64);
+  const part = 6 * 1024 ** 2;
+  const map = { hash, staticMaster: 18000000,
+    resources: { maps: { first: { hash, bytes: part + 42 } } },
+  };
+  function afterFence({ current = hash, seasonId, uploading = true, second, maps } = {}) {
+    let timer, calls = 0;
+    const hit = (decodedBodySize) => ({ responseStatus: 200, transferSize: 0, decodedBodySize });
+    const lookup = new Map([
+      [origin + "/app.js", hit(222)],
+      [origin + "/runtime/map/" + hash + "-part6-0.bin", hit(part)],
+      [origin + "/runtime/map/" + hash + "-part6-1.bin", second === undefined ? hit(42) : second],
+    ]);
+    const host = {
+      location: { origin },
+      performance: { now: () => 0, getEntriesByName: (path) => [lookup.get(path)] },
+      PerformanceObserver: class { observe() {} disconnect() {} },
+      setTimeout(fn) { timer = fn; return 1; },
+      clearTimeout() { timer = null; },
+    };
+    const stage = preferNative(
+      { ...map, seasonId, ...(maps && { resources: { maps } }) },
+      origin + "/app.js", new AbortController().signal, () => calls++, host, () => uploading,
+    );
+    stage(current);
+    timer?.();
+    timer?.();
+    return calls;
+  }
+  assert.equal(afterFence(), 0, "native cache hit displaced by slow GPU");
+  for (const change of [
+    { current: "different" }, { seasonId: "pending" }, { uploading: false },
+    { maps: {} }, { maps: { invalid: { hash, bytes: -1 } } }, { second: null },
+    { second: { responseStatus: 200, transferSize: 342, decodedBodySize: 42 } },
+    { second: { responseStatus: 200, transferSize: 0, decodedBodySize: 41 } },
+    { second: { responseStatus: 206, transferSize: 0, decodedBodySize: 42 } },
+  ]) assert.equal(afterFence(change), 1, "partial or unproven cache must retain the fallback");
+});
+
 test("only measured high-throughput startup code can skip speculative loading", async () => {
   const { fastCatalogue } = await import("../web/landscape/opening-index.js");
   assert.equal(fastCatalogue({}), false);

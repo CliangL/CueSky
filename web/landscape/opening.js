@@ -113,7 +113,7 @@ export function createOpening(world, season, wake, uploading, image) {
         return;
       }
       if (!job.surface) {
-        job.stage?.();
+        job.stage?.(image?.dataset?.originalCached);
         return;
       }
       const { surface, photo } = job;

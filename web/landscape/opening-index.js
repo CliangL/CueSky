@@ -261,10 +261,27 @@ export function preferNative(
     // That is one real phase change even when season downloads cannot start
     // until staging finishes. Keep observing misses and the original deadline.
     let staged = false;
-    return () => {
-      if (done || !watcher || staged || !uploading?.()) return;
+    return (currentKey) => {
+      if (done || staged || !uploading?.()) return;
       staged = true;
-      progress();
+      // A cached master alone is not enough. Only retire the optional layer
+      // once the verified packet is on the GPU path and every map part was
+      // local. Seasonal scenes can still need a second round of requests.
+      if (map.staticMaster && currentKey && currentKey === map.hash && !map.seasonId) {
+        try {
+          const maps = Object.values(map.resources?.maps ?? {});
+          const local = ({ hash, bytes }) =>
+            mapParts(bytes).every((part) => {
+              const url = mapPartPath("/api/scene-map/" + hash, part);
+              const r = latest(origin + url);
+              return cached(r) && r.decodedBodySize === part.end - part.start + 1;
+            });
+          if (maps.length && maps.every(local)) return stop();
+        } catch {
+          // Incomplete timing evidence keeps the ordinary bounded fallback.
+        }
+      }
+      if (watcher) progress();
     };
   } catch {
     start();
