@@ -106,8 +106,10 @@ if __name__ == '__main__':
         directory.mkdir(parents=True, exist_ok=True)
     # No skip switch. Verify both the production client and the complete source tree
     # before touching the signing tool. Never publish a partial pair on failure.
-    subprocess.run(['npm', 'run', 'verify:fnos'], cwd=BASE.parent, check=True)
     commit = revision()
+    subprocess.run(['npm', 'run', 'verify:fnos'], cwd=BASE.parent, check=True)
+    if revision() != commit:
+        raise ValueError('Source revision changed during verification')
     with tempfile.TemporaryDirectory(dir=args.output) as temp:
         staged = Path(temp)
         for platform in ([args.platform] if args.platform else RUNTIMES):

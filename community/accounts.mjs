@@ -198,7 +198,8 @@ function sameOrigin(req, secure) {
   if (!url) return false;
   // A supplied proof must pass in full. Older pages with no proof can
   // only use the original, exact Origin/Host comparison.
-  if (req.cueskyGateway && req.headers["x-cuesky-csrf"] !== undefined)
+  if (req.cueskyGateway && (req.headers["x-cuesky-csrf"] !== undefined ||
+      req.headers["x-cuesky-origin"] !== undefined))
     return req.cueskyProofValid === true;
   return origin === url.origin || (req.cueskyGateway === true &&
     (origin === "http://" + host || origin === "https://" + host));

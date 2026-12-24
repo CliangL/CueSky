@@ -1072,6 +1072,8 @@ test("fnOS: gateway without Origin uses a write proof and keeps role checks", as
   };
   assert.equal((await send({})).code, 403);
   assert.equal((await send(admin, setup)).code, 403);
+  // Do not downgrade a partial new-style request to the legacy Origin path.
+  assert.equal((await send({...admin, origin: page["x-cuesky-origin"]}, setup)).code, 403);
   const proof = await write(admin);
   for (const extra of [ {origin:"null"}, {origin:"https://example.invalid"},
     {"sec-fetch-site":"cross-site"}, {"x-trim-userid":"1002"},

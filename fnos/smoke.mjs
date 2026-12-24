@@ -57,8 +57,15 @@ export async function smoke(socketPath, restart) {
     const member = { name: "Smoke", role: "user", password: secret(), remember: true };
     assert.equal((await api("account/setup", owner)).authenticated, true);
     await api("account/logout", {});
-    assert.equal((await api("account/login", owner)).admin, true);
+    // Ordinary owner sessions intentionally expire on process restart.
+    const login = await api("account/login", { ...owner, remember: true });
+    assert(login.admin && login.remember);
     await api("account/access", { publicHome: true });
+    if (import.meta.main) {
+      const gallery = await postApi("/api/gallery/check", {});
+      assert.equal(gallery.status, 409);
+      assert.equal((await gallery.json()).error, "服务尚未配置壁纸源");
+    }
     const { members } = await api("profile/create", member);
     const id = members[0].id;
     const folders = () => musicRequest("?folders=1");
@@ -86,7 +93,12 @@ export async function smoke(socketPath, restart) {
       ]);
       assert.equal(calls[0].version, id + "." + revision);
       assert(calls[1].signal && calls[1].signal === calls[2].signal);
-      if (revision === 0 && restart) await restart();
+      if (revision === 0 && restart) {
+        await restart();
+        const afterRestart = await api("profile/desktop");
+        assert.equal(afterRestart.user?.id, id);
+        assert.equal(afterRestart.revision, 1);
+      }
       await api("profile/logout", {});
       assert.equal((await api("profile/desktop")).user, null);
       await api("profile/login", member);
@@ -99,6 +111,8 @@ export async function smoke(socketPath, restart) {
     admin = true;
     cookies.clear();
     for (const [k,v] of ownerCookies) cookies.set(k,v);
+    const ownerSession = await api("account");
+    assert(ownerSession.authenticated && ownerSession.remember);
     await musicRequest("/link", { ...grant, enabled: false });
     await api("account/logout", {});
     cookies.clear();

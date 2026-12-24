@@ -15,12 +15,18 @@ test("fnOS: sync real member desktop through the socket with and without Origin,
   await mkdir(music);
   await writeFile(join(root, "index.html"), "<head></head>");
   await writeFile(join(root, "catalog.json"), JSON.stringify({ wallpapers: [] }));
-  const server = await createCueServer({ root, dataDir: join(tmp, "data"), musicRoots: [await realpath(music)],
+  const start = async () => createCueServer({ root, dataDir: join(tmp, "data"), musicRoots: [await realpath(music)],
     accountsEnabled: true, loadLibrary: async () => null, weather: false,
     fnosOnly: true, fnosPrefix: "/app/com-cliang-cuesky", fnosSocket: socketPath });
-  t.after(() => new Promise(done => server.close(done)));
+  let server = await start();
+  const stop = () => new Promise(done => server.close(done));
+  t.after(stop);
   await server.gatewayReady;
-  await smoke(socketPath);
+  await smoke(socketPath, async () => {
+    await stop();
+    server = await start();
+    await server.gatewayReady;
+  });
 });
 
 test("fnOS: lint blocks the old desktop write, dynamic options and hand-written proof headers", () => {
