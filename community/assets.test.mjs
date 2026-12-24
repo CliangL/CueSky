@@ -182,3 +182,92 @@ test("cancel during retry delay stops immediately", async (t) => {
   await assert.rejects(pending, { name: "AbortError" });
   assert.equal(requests.length, 1);
 });
+
+test("web opening checks content, semantic binding, decoded bounds and the plate dimensions before display", async () => {
+  const sha = (value) => spec(value).hash;
+  const { decodeOpening } = await import("../web/landscape/opening-data.js");
+  const { gzipSync } = await import("node:zlib");
+  const hash = sha("test"),
+    revision = sha("rev"),
+    binding = sha("bound");
+  const map = {
+    hash,
+    revision,
+    width: 8,
+    height: 4,
+    manifest: { id: hash, coordinates: "xy", capabilities: { water: true } },
+  };
+  const scene = {
+    id: hash,
+    source: hash,
+    revision,
+    width: 8,
+    height: 4,
+    coordinates: "xy",
+    seasonId: null,
+    binding,
+  };
+  const grid = Buffer.concat([
+    Buffer.from(binding, "hex"),
+    Buffer.from([2, 0]),
+  ]);
+  const img = Buffer.alloc(32);
+  img.write("RIFF");
+  img.writeUInt32LE(24, 4);
+  img.write("WEBPVP8 ", 8);
+  img.writeUInt32LE(12, 16);
+  img.writeUIntLE(0x2a019d, 23, 3);
+  img.writeUInt16LE(8, 26);
+  img.writeUInt16LE(4, 28);
+  function run({ header = {}, cells = grid, w = 8, patch = {} } = {}) {
+    const json = {
+      v: 1,
+      scene,
+      photo: null,
+      phase: "day",
+      base: hash,
+      width: 8,
+      height: 4,
+      grid: sha(cells),
+      current: null,
+      ...header,
+    };
+    const plate = Buffer.from(img);
+    plate.writeUInt16LE(w, 26);
+    const raw = Buffer.concat([
+      Buffer.from(JSON.stringify(json) + "\n"),
+      cells,
+      plate,
+    ]);
+    const b = gzipSync(raw),
+      ref = {
+        hash: sha(b),
+        binding,
+        bytes: b.length,
+        raw: raw.length,
+        photo: null,
+        phase: "day",
+        ...patch,
+      };
+    return decodeOpening(
+      b,
+      ref,
+      map,
+      null,
+      "day",
+      new AbortController().signal,
+    );
+  }
+  assert.deepEqual([...(await run()).cells], [2, 0]);
+  for (const input of [
+    { w: 12000 },
+    { header: { base: sha("other") } },
+    { header: { phase: "night" } },
+    { header: { scene: { ...scene, revision: hash } } },
+    { patch: { raw: 2 ** 20 + 1 } },
+    { patch: { hash: hash } },
+    { cells: Buffer.alloc(34) },
+    { cells: Buffer.concat([grid.subarray(0, 32), Buffer.from([1, 0])]) },
+  ])
+    await assert.rejects(run(input));
+});
