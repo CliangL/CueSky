@@ -560,6 +560,47 @@ test("native head starts require observed cache hits or fast transfers; progress
     trial.emit({ ...queued, ...change });
     assert.equal(trial.calls(), 1);
   }
+  // Previous completed bytes must independently sustain the entry rate
+  // through a later ambiguous response. Never count the latter as progress.
+  const wire = (requestStart, responseStart, responseEnd, bytes) => ({
+    ...quick, requestStart, responseStart, responseEnd,
+    encodedBodySize: bytes, decodedBodySize: bytes, transferSize: bytes + 300,
+  });
+  const measured = wire(649.7, 651.1, 652.5, 351098);
+  const sameTick = wire(653.4, 654, 654, 32433);
+  const details = wire(458.8, 478.3, 479.8, 531056);
+  const before = wire(433.3, 434.6, 441.4, 3451954);
+  const witness = (first, second, path = "/runtime/map/next.png") => {
+    const trial = setup(quick, quick);
+    trial.emit(first, "/runtime/map/first.png", first.responseEnd);
+    if (first === measured) trial.emit(wire(653.1, 653.8, 654, 10415), "/runtime/map/tiny.png", 654);
+    const timers = trial.timers();
+    trial.emit(second, path, second.responseEnd);
+    assert.equal(trial.timers(), timers);
+    return trial;
+  };
+  for (const [first, second] of [[measured, sameTick], [before, details]]) {
+    const trial = witness(first, second);
+    assert.equal(trial.calls(), 0, "previous measured transfer still covers the gap");
+    trial.emit(queued);
+    assert.equal(trial.calls(), 1, "a second uncertain response must start the opening");
+    const timeout = witness(first, second);
+    timeout.alarm();
+    assert.equal(timeout.calls(), 1);
+    assert.equal(witness(first, second, "/runtime/map/first.png").calls(), 1);
+  }
+  for (const [first, second] of [
+    [wire(600, 601, 602, 351098), sameTick], // stale
+    [wire(650, 651, 653.5, 351098), sameTick], // overlap
+    [wire(650, 651, 652, 90000), sameTick], // too small to establish a rate
+    [measured, wire(653, 654, 654, 524288)], // implausible unmeasured body
+    [measured, wire(654, 654, 654, 32433)],
+    [measured, wire(653, 654, 653.9, 32433)],
+    [measured, { ...sameTick, responseStatus: 206 }],
+    [measured, { ...sameTick, workerStart: 1 }],
+    [measured, { ...sameTick, transferSize: 300 }],
+    [before, wire(445, 478, 480, 531056)], // low even at the map rate
+  ]) assert.equal(witness(first, second).calls(), 1);
   const mixed = setup(quick, hit);
   assert.equal(mixed.calls(), 0);
   mixed.signal.abort();

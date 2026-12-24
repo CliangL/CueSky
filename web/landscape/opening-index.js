@@ -86,14 +86,38 @@ function promptResponse(entry) {
 function fast(entry, program = false) {
   return promptResponse(entry) && throughput(entry, program);
 }
+function entryRate(bytes, elapsed) {
+  return bytes >= 128 * 1024 && elapsed <= bytes / 32768;
+}
 function throughput(entry, program) {
   const { requestStart, responseStart, responseEnd, encodedBodySize } = entry;
   const elapsed = responseEnd - requestStart;
   return (
     responseEnd > responseStart &&
     (program
-      ? encodedBodySize >= 128 * 1024 && elapsed <= encodedBodySize / 32768
+      ? entryRate(encodedBodySize, elapsed)
       : elapsed <= 16 + encodedBodySize / 16384)
+  );
+}
+// A previous, non-overlapping map can account for a short gap on its
+// own. Include the entire gap in the elapsed time but credit NONE of the
+// questionable bytes. The new response must still sustain the map rate
+// including RTT, and an unmeasurable body cannot be an entry-sized file.
+function coversGap(previous, r) {
+  const elapsed = r.responseEnd - r.requestStart;
+  return (
+    previous.name !== r.name &&
+    previous.responseEnd <= r.requestStart &&
+    entryRate(
+      previous.encodedBodySize,
+      r.responseEnd - previous.requestStart,
+    ) &&
+    elapsed > 0 &&
+    elapsed <= r.encodedBodySize / 16384 &&
+    (r.responseEnd > r.responseStart ||
+      (r.responseEnd === r.responseStart &&
+        r.encodedBodySize < 128 * 1024 &&
+        promptResponse(r)))
   );
 }
 export function fastCatalogue(performance = globalThis.performance) {
@@ -172,7 +196,7 @@ export function preferNative(
       if (left <= 0) return expired();
       timer = host.setTimeout(expired, Math.min(400, left));
     }
-    let transferred = false,
+    let previous,
       skippedDelay = false;
     watcher = new host.PerformanceObserver((list) => {
       if (done || !watcher) return;
@@ -189,21 +213,20 @@ export function preferNative(
         )
           continue;
         if (!onTrack(r)) {
-          // After real map progress, a single late first byte can still
-          // deliver at the stricter entry rate (including the wait). It
-          // cannot renew the timer, excuse another miss or seed a fast path.
+          // One isolated anomaly can be covered by this or the prior
+          // transfer. Neither the lease nor its evidence is refreshed.
           if (
-            transferred &&
+            previous &&
             !skippedDelay &&
             wireResponse(r) &&
-            throughput(r, true)
+            (throughput(r, true) || coversGap(previous, r))
           ) {
             skippedDelay = true;
             continue;
           }
           return start();
         }
-        if (!cached(r)) transferred = true;
+        if (!cached(r) && (!previous || throughput(r, true))) previous = r;
         measured = true;
       }
       if (measured) progress();
