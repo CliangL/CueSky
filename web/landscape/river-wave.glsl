@@ -15,8 +15,12 @@ float riverNoise2(vec2 p) {
                mix(riverHash(i+vec2(0,1)),riverHash(i+1.),f.x),f.y);
 }
 bool riverWet(vec2 p) {
+#ifdef OPENING_CELLS
+    return all(greaterThanEqual(p,vec2(0))) && all(lessThan(p,riverSize)) && interior(p);
+#else
     return all(greaterThanEqual(p,vec2(0))) && all(lessThan(p,riverSize))
         && texelFetch(responseData,ivec2(p),0).b>0. && texelFetch(zones,ivec2(p),0).g>=.5;
+#endif
 }
 vec2 riverVelocity(vec4 field) {
     vec2 d=field.rg*2.-1.;

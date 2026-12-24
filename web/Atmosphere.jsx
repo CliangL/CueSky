@@ -50,7 +50,8 @@ function useFirstFrame(layer, world, backdrop, animated, transparent, seasonId) 
       const still = ["ready", "retained"].includes(stillStatus);
       const loaded = image.complete && image.naturalWidth > 0 &&
         getComputedStyle(image).visibility !== "hidden";
-      const ready = painted && ["ready", "degraded"].includes(status);
+      const opening = scene.dataset.opening && scene.querySelector("canvas[data-startup]");
+      const ready = opening || (painted && ["ready", "degraded"].includes(status));
       // The engine can briefly report a static scene while initializing.
       // Only expose a fallback if that state actually persists.
       clearTimeout(settle);
@@ -64,19 +65,43 @@ function useFirstFrame(layer, world, backdrop, animated, transparent, seasonId) 
       }
       leaving = true;
       observer.disconnect();
-      clearTimeout(timeout);
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
+          if (opening && !opening.isConnected && world.current?.style.display !== "block") {
+            leaving = false;
+            observe();
+            check();
+            return;
+          }
+          clearTimeout(timeout);
+          // An opening has already drawn the selected scene. End the cover
+          // when its own transition finishes, not a child control's animation.
+          let fallback;
+          function remove(event) {
+            if (event && (event.target !== root || event.pseudoElement !== "::after" ||
+                event.propertyName !== "opacity")) return;
+            root.removeEventListener("transitionend", remove);
+            clearTimeout(fallback);
+            delete root.dataset.sunrise;
+            delete root.dataset.opening;
+          }
+          if (opening) {
+            root.dataset.opening = "";
+            root.addEventListener("transitionend", remove);
+          }
           root.dataset.sunrise = "leaving";
-          setTimeout(() => { delete root.dataset.sunrise; }, 950);
+          fallback = setTimeout(remove, 950);
         });
       });
     }
     const observer = new MutationObserver(check);
-    observer.observe(scene, { attributes: true, attributeFilter: [
-      "data-engine-status", "data-still-status", "data-season-photo",
-    ] });
-    observer.observe(world.current, { attributes: true, attributeFilter: ["style"] });
+    function observe() {
+      observer.observe(scene, { attributes: true, attributeFilter: [
+        "data-opening", "data-engine-status", "data-still-status", "data-season-photo",
+      ] });
+      observer.observe(world.current, { attributes: true, attributeFilter: ["style"] });
+    }
+    observe();
     image.addEventListener("load", check);
     function releasePoster() {
       deadline = true;

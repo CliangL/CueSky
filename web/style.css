@@ -185,6 +185,7 @@ p {
 @starting-style {
   .sceneStill[data-preview]::after { opacity: 0; }
 }
+#root[data-sunrise][data-opening]::after { transition-duration: 180ms; }
 .scenery [data-landscape] {
   animation: landscapeArrival 1.15s cubic-bezier(.4, 0, .32, 1);
 }

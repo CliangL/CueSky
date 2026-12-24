@@ -9,7 +9,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "4d890fe73528d0f5d9c161f5f8edee590a3834d20c4bc0e9f24e641e50a3e128";
+  "91bdac80cad1991358474415cf2215cd3b614d037a12f06d8e05372d8d4ba5ce";
 const pins = {
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
@@ -155,7 +155,7 @@ const permitted = [
   /^fnos\/(?:Dockerfile|build-native\.py|README\.md|manifest)$/,
   /^fnos\/(?:config\/(?:privilege|resource)|app\/ui\/config|wizard\/(?:install|uninstall))$/,
   /^fnos\/cmd\/(?:main|install_init|install_callback|upgrade_init|upgrade_callback|uninstall_init|uninstall_callback|config_init|config_callback)$/,
-  /^dist\/assets\/(?:alpine-source|assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|regions|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
+  /^dist\/assets\/(?:alpine-source|assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|regions|river-wave|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
 ];
 // Only origins explicitly reviewed for public services, libraries and credits.
 // The check does not make requests or retain a list of encountered values.

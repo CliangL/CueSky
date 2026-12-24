@@ -271,3 +271,82 @@ test("web opening checks content, semantic binding, decoded bounds and the plate
   ])
     await assert.rejects(run(input));
 });
+
+test("only the active, verified scene and phase may request an opening; unknown ice, snow, night and unmeasured weather do not start lake waves", async () => {
+  const { openingChoice } = await import("../web/landscape/opening-index.js");
+  const map = {
+    hash: "h",
+    revision: "r",
+    native: true,
+    waterType: "lake",
+    manifest: { capabilities: { water: true, basin: true } },
+  };
+  const env = {
+    observation: { source: "preview" },
+    phase: "twilight",
+    value: {
+      sun: { alt: -1 },
+      ice: 0,
+      windEast: 3,
+      windNorth: 2,
+      bearing: 125,
+      beamFlux: 0,
+      diffuseFlux: 0,
+      snowCover: 0,
+    },
+  };
+  const ref = { photo: null, phase: "day" };
+  const index = { r: [ref] };
+  const choose = (changes = {}, state = {}, c = {}) =>
+    openingChoice(
+      index,
+      { ...map, ...changes },
+      { ...env, ...state, value: { ...env.value, ...c } },
+    );
+  assert.equal(choose().ref, ref);
+  for (const change of [
+    { revision: "other" },
+    { native: false },
+    { draft: true },
+    { sceneIssue: "fault" },
+    { seasonId: "other" },
+    { waterType: "river" },
+    { manifest: { capabilities: { water: true, window: true } } },
+  ])
+    assert.equal(choose(change), undefined);
+  for (const change of [
+    { ice: 0.001 },
+    { ice: undefined },
+    { snowCover: 0.1 },
+    { windEast: NaN },
+    { beamFlux: undefined },
+  ])
+    assert.equal(choose({}, {}, change), undefined);
+  for (const change of [
+    { phase: "night" },
+    { phase: "invalid" },
+    { observation: { source: "ambient" } },
+  ])
+    assert.equal(choose({}, change), undefined);
+  const river = {
+    ...map,
+    waterType: "river",
+    seasonId: "s",
+    manifest: { capabilities: { water: true, river: true } },
+  };
+  const phases = [
+    { photo: "summer", phase: "day" },
+    { photo: "autumn", phase: "twilight" },
+    { photo: "summer", phase: "twilight" },
+  ];
+  const season = {
+    choose: (_, manual) => ({ selectedPhoto: manual }),
+    stills: [{ ...phases[2], hash: "verified" }],
+  };
+  const pick = (manual) =>
+    openingChoice({ r: phases }, river, env, season, manual);
+  assert.equal(pick("summer").ref, phases[2]);
+  assert.equal(pick("summer").base, "verified");
+  assert.equal(pick("autumn"), undefined);
+  assert.equal(pick("winter"), undefined);
+});

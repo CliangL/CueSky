@@ -1,3 +1,4 @@
+import { setOpenings } from "../../web/landscape/opening-index.js";
 export let previewOnly = false;
 let catalog = {wallpapers: []};
 let loading;
@@ -6,7 +7,9 @@ async function loadCatalog(){
     if(!r.ok)throw Error("无法读取壁纸目录");
     return r.json();
   }).catch(e=>{loading=undefined;throw e});
-  catalog=await loading;
+  const {openings,...current}=await loading;
+  setOpenings(openings);
+  catalog=current;
 }
 import { publicConfig } from "./catalog.js";
 import { localCities } from "../../cities.js";

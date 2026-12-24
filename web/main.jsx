@@ -1,3 +1,4 @@
+import { installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
 import { refreshCatalogue } from "../preview/full/runtime.js";
@@ -849,6 +850,25 @@ function Desktop({ initial, locked }) {
     modal?.type === "icons" ? modal.icons : c.iconGlass,
   );
   const configureLink = (item) => open({ type: "link", item });
+  // A direct preview covers the desktop. Only defer hidden icon images
+  // during its first paint; exiting the preview always restores them now.
+  const [holdIcons, hold] = useState(() => {
+    if (!linkedScene || phoneViewport.matches) return false;
+    const map = linkedScene.wall ? linkedScene.wallSky : linkedScene.alpine;
+    return !!openings?.[map?.revision]?.length;
+  });
+  useEffect(() => {
+    if (!holdIcons) return;
+    const release = () => hold(false);
+    const timer = setTimeout(release, 1200);
+    const root = document.getElementById("root");
+    const observer = new MutationObserver(() => {
+      if (root.dataset.sunrise !== "") release();
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-sunrise"] });
+    if (!linkedScene || root.dataset.sunrise !== "") release();
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  }, [holdIcons, linkedScene]);
   function link(i, kid = false, searchResult = false) {
     return (
       <ShortcutTarget
@@ -864,6 +884,7 @@ function Desktop({ initial, locked }) {
       >
         <ItemIcon
           item={searchResult ? { ...i, searchResult } : i}
+          deferImage={holdIcons && !!linkedScene && !searchResult}
           desktop
           glass={!!glassProps["data-icon-glass"]}
         />
@@ -1257,6 +1278,9 @@ function App() {
         const saved = state.config ?? {};
         const active = linkedScene(saved) ?? saved;
         const { wall, wallSky, wallpapers, alpine } = active;
+        // Only overlap shared player code, never another scene's bytes.
+        if (!phoneViewport.matches && openings?.[(wall ? wallSky : alpine)?.revision])
+          void import("./weatherScene.js").catch(() => {});
         if (!phoneViewport.matches && !wall && /^[a-f0-9]{64}$/.test(alpine?.hash)) {
           const selected = wallpaper(active, false);
           if (!selected.staticMaster)

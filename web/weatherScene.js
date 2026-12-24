@@ -1,3 +1,4 @@
+import { createOpening } from "./landscape/opening.js";
 import { weatherTransition } from "./weatherTransition.js";
 import { weatherOptics } from "./optics.js";
 import { presentation, updatePresentation } from "./landscape/lighting.js";
@@ -447,6 +448,7 @@ export function createWeather(canvas, image, world, host = {}) {
     };
   }
   const refresh = guard(schedule);
+  const opening = createOpening(world, host.seasonPreview, refresh);
   const resize = guard(resizeCanvas);
   const tick = guard(drawFrame);
   const lakeTask = lakePaintTask(
@@ -802,6 +804,13 @@ export function createWeather(canvas, image, world, host = {}) {
       expectsLandscape &&
       !missingBase &&
       (loading || (!enhanced && land?.pending));
+    opening?.paint(
+      expectsLandscape && !reduced.matches && !options.sceneIssue
+        ? { map: skyMap, environment, manualPhoto, w, h, blur, t }
+        : null,
+      waiting,
+      !!enhanced,
+    );
     if (host.backup) {
       if (enhanced) {
         starting = false;
@@ -1242,6 +1251,7 @@ export function createWeather(canvas, image, world, host = {}) {
     if (blur !== nextBlur || (!p?.rain && !p?.snow)) reflection = null;
     blur = nextBlur;
     if (!p) {
+      opening?.close();
       if (host.backup?.active) host.backup.clear();
       lastPlate = undefined;
       canvas.style.background = "";
@@ -1287,6 +1297,7 @@ export function createWeather(canvas, image, world, host = {}) {
     reduced.removeEventListener("change", refresh);
     document.removeEventListener("visibilitychange", refresh);
     cancelGlass();
+    opening?.close();
     land?.destroy();
   }
 

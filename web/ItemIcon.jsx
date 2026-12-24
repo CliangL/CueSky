@@ -124,7 +124,7 @@ export function ShortcutTarget({ item, href, onConfigure, className, children })
   );
 }
 
-export function ItemIcon({ item = {}, className = "", desktop, glass }) {
+export function ItemIcon({ item = {}, className = "", desktop, glass, deferImage }) {
   const { icon, name, originalIcon } = item;
   const service =
     services.find(([key]) => key === item.serviceIcon) ||
@@ -142,7 +142,7 @@ export function ItemIcon({ item = {}, className = "", desktop, glass }) {
         "icon appIcon " + className + (originalIcon ? " asOriginal" : "")
       }
     >
-      {image && failed !== image ? (
+      {!deferImage && image && failed !== image ? (
         <img
           alt=""
           src={image}
