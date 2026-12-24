@@ -226,7 +226,7 @@ export function climateTrack() {
     // directly to the current sky, without replaying missed animation frames.
     const jumped = Math.abs(now - previousTime) > 5000;
     if (!target || changed || jumped) {
-      from = displayed;
+      from = changed && location.firstObservation ? null : displayed;
       // Use the same start as the foreground fade, even if its first frame
       // waits for a repaint. A clock jump starts at the current paint.
       start = changed && !jumped ? (location.transitionAtMs ?? tick) : tick;

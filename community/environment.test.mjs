@@ -36,3 +36,32 @@ test("missing optional observations trigger fallbacks without changing zero or n
   assert.equal(readings.elevation,-40);
   assert.equal(readings.wind_speed_10m,0);
 });
+
+test('the first live report replaces only an unseen ambient placeholder; later forecasts keep the original transition', async()=>{
+  const {firstObservation} = await import('../web/landscape/opening-index.js');
+  const now=Date.parse('2026-07-15T14:00:00+08:00');
+  const env=createEnvironment();
+  const map={revision:'current'};
+  const read=live=>env.update({config,now,live,map,bg:'wall'});
+  const ambient=read(undefined);
+  const weather=read({source:'met-norway',mode:'多云',wind_speed_10m:10,wind_direction_10m:98,cloud_cover:63});
+  const next=read({source:'open-meteo',mode:'晴天',wind_speed_10m:18,wind_direction_10m:215,cloud_cover:2});
+  const start=(prev=ambient.options,live=weather.options,poster='')=>firstObservation(prev,live,poster);
+  assert(start());
+  assert(!firstObservation(ambient.options,weather.options,undefined));
+  assert(!start(undefined,undefined,'leaving'));
+  assert(!start(weather.options,next.options));
+  assert(!start(ambient.options,ambient.options));
+  assert(!start(ambient.options,{...weather.options,bg:'next'}));
+  for(const change of [{lat:1},{lon:1},{city:'重庆'},{source:'preview'},{source:'studio'}]){
+    assert(!start(ambient.options,{...weather.options,environment:{...weather.options.environment,...change}}));
+  }
+  const compare=createEnvironmentTrack(),track=createEnvironmentTrack();
+  const sample=(fn,{options,profile},tick,firstObservation=false)=>fn({...options,firstObservation},profile,map,now,tick,false);
+  sample(track,ambient,0);
+  const atStart=sample(track,weather,100,start());
+  assert.deepEqual(atStart.value,sample(compare,weather,100).value);
+  assert.equal(atStart.transitioning,false);
+  assert(sample(track,next,360,start(weather.options,next.options)).transitioning);
+  assert(!sample(track,next,2050).transitioning);
+});

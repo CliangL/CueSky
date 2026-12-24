@@ -1180,7 +1180,8 @@ export function createWeather(canvas, image, world, host = {}) {
     lakeTask.cancel();
     const now = performance.now();
     const prev = options;
-    options = { ...context, transitionAtMs: now };
+    const firstObservation = mask === skyMap && opening?.initialWeather(mask, prev, context);
+    options = { ...context, transitionAtMs: now, firstObservation };
     const preview = context.previewNow != null;
     const wasPreview = prev.previewNow != null;
     if (
@@ -1243,7 +1244,7 @@ export function createWeather(canvas, image, world, host = {}) {
       next.flash !== destination.flash ||
       next.intensity !== destination.intensity
     ) {
-      overlay.move(next, now, reduced.matches || preview || wasPreview);
+      overlay.move(next, now, reduced.matches || preview || wasPreview || firstObservation);
     }
     destination = next;
     applyProfile(now);

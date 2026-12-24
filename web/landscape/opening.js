@@ -1,7 +1,12 @@
 import { fetchOpening } from "./opening-data.js";
 import { openingSurface } from "./opening-gl.js";
 
-import { installed, openingChoice, preferNative } from "./opening-index.js";
+import {
+  firstObservation,
+  installed,
+  openingChoice,
+  preferNative,
+} from "./opening-index.js";
 export function createOpening(world, season, wake) {
   if (
     !installed ||
@@ -124,5 +129,21 @@ export function createOpening(world, season, wake) {
       fail(e);
     }
   }
-  return { paint, close };
+  function initialWeather(map, prev, next) {
+    return (
+      !ended &&
+      !job &&
+      catalogue === installed &&
+      map?.native &&
+      !map.draft &&
+      !map.sceneIssue &&
+      !!catalogue[map.revision]?.length &&
+      firstObservation(
+        prev,
+        next,
+        document.getElementById("root")?.dataset.sunrise,
+      )
+    );
+  }
+  return { paint, close, initialWeather };
 }

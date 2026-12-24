@@ -118,3 +118,19 @@ export function preferNative(map, moduleURL, signal, begin, host = globalThis) {
     start();
   }
 }
+
+// An unseen zero-wind placeholder is not a weather report. Ease subsequent
+// observations, city changes and any update after the cover starts leaving.
+export function firstObservation(previous, next, poster) {
+  const a = previous.environment,
+    b = next.environment;
+  return (
+    poster === "" &&
+    previous.bg === next.bg &&
+    a?.source === "ambient" &&
+    (b?.source === "met-norway" || b?.source === "open-meteo") &&
+    a.city === b.city &&
+    a.lat === b.lat &&
+    a.lon === b.lon
+  );
+}
