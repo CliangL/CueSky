@@ -41,6 +41,12 @@ const names = [
   /^\/runtime\/thumb\/[a-f0-9]{64}\.(png|jpg|webp|gif)\/(960|1600|2560|3840)\.webp$/,
 ];
 
+// Only valid inside a signed, startup-capable single-scene package.
+// Do not grant loose gallery or static-file access to this namespace.
+export function isOpeningPath(url) {
+  return typeof url === "string" && /^\/runtime\/opening\/[a-f0-9]{64}\.(bin|json)$/.test(url);
+}
+
 export function isGalleryPath(url) {
   return typeof url === "string" && names.some((re) => re.test(url));
 }

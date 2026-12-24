@@ -17,6 +17,7 @@ import { resolve } from "node:path";
 import {
   infoOrNull,
   isGalleryPath,
+  isOpeningPath,
   publicKey as parsePublicKey,
   regularBytes,
   sha,
@@ -120,7 +121,7 @@ function layout(manifest, headSize) {
     originals = 0;
   for (const { url, sha256, bytes } of entries) {
     check(
-      (isGalleryPath(url) || (startupFormat === 1 && startupPath(url))) &&
+      (isGalleryPath(url) || (startupFormat === 1 && (startupPath(url) || isOpeningPath(url)))) &&
         url !== "/catalog.json" &&
         !seen.has(url.toLowerCase()),
       "密封资源路径无效",
@@ -137,7 +138,7 @@ function layout(manifest, headSize) {
     if (url.startsWith("/api/files/")) originals++;
     if (builtin)
       check(
-        url === "/lake.png" || url.startsWith("/runtime/map/") || startupPath(url),
+        url === "/lake.png" || url.startsWith("/runtime/map/") || startupPath(url) || isOpeningPath(url),
         "内置场景夹带其他壁纸",
       );
     let resource = objects.get(sha256);

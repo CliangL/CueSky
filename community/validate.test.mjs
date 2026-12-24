@@ -263,3 +263,61 @@ test("startup envelope is explicit, per-pack and separate from the native catalo
     ),
   );
 });
+
+test("openings are a closed, revision-bound inventory, not loose gallery files", async () => {
+  const { readOpeningIndex } = await import("./validate.mjs");
+  const { isGalleryPath } = await import("./gallery/store.mjs");
+  const {
+    catalog: { alpine: map },
+  } = fixture();
+  const body = memory(Buffer.from("wire"));
+  const ref = {
+    photo: null,
+    phase: "day",
+    hash: body.sha256,
+    bytes: body.bytes,
+    raw: 512,
+    binding: sha("grid"),
+  };
+  const index = { v: 1, revision: map.revision, refs: [ref] };
+  const url = "/runtime/opening/" + ref.hash + ".bin";
+  function inventory(input, file = body) {
+    const entry = memory(input);
+    return new Map([
+      [url, file],
+      ["/runtime/opening/" + entry.sha256 + ".json", entry],
+    ]);
+  }
+  assert.equal(isGalleryPath(url), false);
+  assert.equal(await readOpeningIndex(map, new Map()), undefined);
+  const files = inventory(index, {
+    ...body,
+    read: () => assert.fail("eager transfer"),
+  });
+  assert.deepEqual(await readOpeningIndex(map, files), [ref]);
+  for (const bad of [
+    { v: 2 },
+    { revision: sha("foreign") },
+    { refs: [] },
+    { refs: [ref, ref] },
+    ...[
+      { raw: 1048576 },
+      { photo: "unknown" },
+      { phase: "night" },
+      { bytes: 1 },
+      { binding: "" },
+      { hash: sha("other") },
+      { path: "/lake.png" },
+    ].map((change) => ({ refs: [{ ...ref, ...change }] })),
+  ])
+    await assert.rejects(
+      readOpeningIndex(map, inventory({ ...index, ...bad })),
+    );
+  const missing = inventory(index);
+  missing.delete(url);
+  await assert.rejects(readOpeningIndex(map, missing));
+  await assert.rejects(readOpeningIndex(map, new Map([[url, body]])));
+  await assert.rejects(
+    readOpeningIndex(map, inventory(index, { ...body, sha256: sha("other") })),
+  );
+});

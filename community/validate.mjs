@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { crc32 } from "node:zlib";
+import { crc32, gunzipSync } from "node:zlib";
 import { readStartup, startupEntries, startupPath } from "./startup.mjs";
 import { checkPacket } from "../sky/manifest.js";
 import {
@@ -19,6 +19,7 @@ import { validateSeason } from "../sky/season.js";
 import { verifyStands } from "../sky/season-stands.js";
 import {
   isGalleryPath,
+  isOpeningPath,
   manifestLimit,
   regularBytes,
   requireValue as check,
@@ -82,7 +83,8 @@ export async function directoryFiles(dir, { startupFormat = 0 } = {}) {
         continue;
       }
       check(
-        (isGalleryPath(url) || (startupFormat === 1 && startupPath(url))) &&
+        (isGalleryPath(url) ||
+          (startupFormat === 1 && (startupPath(url) || isOpeningPath(url)))) &&
           entry.isFile() &&
           files.size < 10000,
         "存在未知路径、链接或超量文件",
@@ -274,37 +276,174 @@ function packet(map, version) {
   exact(resourcesFor(map), map.resources, "素材描述含额外字段");
 }
 
+// The small index is a signed pack object, not a public file. On restart read
+// just this object; the selected transfer is authenticated on demand. Admission
+// additionally checks every transfer against the full scene and season below.
+const wireLimit = 1024 ** 2 - 65536;
+async function loadAttachment(entry) {
+  const body = entry.path
+    ? await regularBytes(entry.path, entry.bytes)
+    : await entry.read();
+  check(
+    Buffer.isBuffer(body) &&
+      body.length === entry.bytes &&
+      sha(body) === entry.sha256,
+    "启动附件字节或摘要不符",
+  );
+  return body;
+}
+export async function readOpeningIndex(map, files) {
+  let index;
+  const transfers = new Map();
+  for (const [url, entry] of files) {
+    if (!isOpeningPath(url)) continue;
+    check(
+      validHash(entry.sha256) &&
+        url.startsWith("/runtime/opening/" + entry.sha256 + ".") &&
+        Number.isSafeInteger(entry.bytes) &&
+        entry.bytes > 0,
+      "开场附件摘要或长度不符",
+    );
+    if (url.endsWith(".json")) {
+      check(!index && entry.bytes <= 65536, "开场索引重复或过大");
+      index = entry;
+    } else {
+      check(entry.bytes <= wireLimit && transfers.size < 128, "开场附件超限");
+      transfers.set(entry.sha256, entry);
+    }
+  }
+  if (!index && !transfers.size) return;
+  check(index && transfers.size, "开场索引或附件缺失");
+  const bytes = await loadAttachment(index);
+  const { refs } = JSON.parse(bytes);
+  check(
+    validHash(map.revision) &&
+      Array.isArray(refs) &&
+      refs.length === transfers.size &&
+      bytes.equals(
+        Buffer.from(JSON.stringify({ v: 1, revision: map.revision, refs })),
+      ),
+    "开场索引不匹配",
+  );
+  const seen = new Set();
+  for (const ref of refs) {
+    const { photo, phase, hash, bytes, raw, binding } = ref;
+    exact(ref, { photo, phase, hash, bytes, raw, binding }, "开场字段无效");
+    const selection = photo + ":" + phase;
+    check(
+      (map.seasonId
+        ? typeof photo === "string" &&
+          /^[a-zA-Z0-9_-]{1,64}$/.test(photo) &&
+          phases.includes(phase)
+        : photo === null && phase === "day") &&
+        !seen.has(selection) &&
+        validHash(binding) &&
+        binding === refs[0].binding &&
+        Number.isSafeInteger(raw) &&
+        raw > 0 &&
+        raw <= wireLimit &&
+        validHash(hash) &&
+        transfers.has(hash) &&
+        transfers.get(hash).bytes === bytes,
+      "开场选择或资源不匹配",
+    );
+    seen.add(selection);
+    transfers.delete(hash);
+  }
+  return refs;
+}
+
+async function validateOpenings(map, season, plan, files) {
+  const refs = await readOpeningIndex(map, files);
+  if (!refs) return; // Older packages do not carry the web transport.
+  const stills = season?.stills ?? [null];
+  check(
+    plan.mode === "derived" && refs.length === stills.length,
+    "开场季相不完整",
+  );
+  const [cells, river] = plan.roles;
+  const width = Math.min(1920, map.width),
+    height = Math.round((map.height * width) / map.width);
+  for (const [i, ref] of refs.entries()) {
+    const still = stills[i],
+      photo = still?.photo ?? null,
+      phase = still?.phase ?? "day";
+    check(
+      ref.photo === photo &&
+        ref.phase === phase &&
+        ref.binding === plan.scene.binding,
+      "开场场景或季相不匹配",
+    );
+    const encoded = await loadAttachment(
+      files.get("/runtime/opening/" + ref.hash + ".bin"),
+    );
+    const raw = gunzipSync(encoded, { maxOutputLength: ref.raw });
+    const header = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        scene: plan.scene,
+        photo,
+        phase,
+        base: still?.hash ?? map.hash,
+        width,
+        height,
+        grid: cells.hash,
+        current: river?.hash ?? null,
+      }) + "\n",
+    );
+    check(
+      raw.length === ref.raw &&
+        header.length <= 2048 &&
+        raw.subarray(0, header.length).equals(header),
+      "开场头不匹配",
+    );
+    let offset = header.length;
+    for (const role of plan.roles) {
+      check(
+        sha(raw.subarray(offset, offset + role.bytes)) === role.hash,
+        "开场材质不匹配",
+      );
+      offset += role.bytes;
+    }
+    const plate = raw.subarray(offset);
+    check(
+      plate.length > 30 &&
+        plate.toString("latin1", 12, 16) === "VP8 " &&
+        plate.readUInt16LE(26) === width &&
+        plate.readUInt16LE(28) === height,
+      "开场底图无效",
+    );
+    webp(plate, plate.length, { width, height }, false);
+  }
+}
+
 // For a previously verified installation, defer reading optional bytes until
 // this exact scene is selected. Never combine inventories from other packages.
-export async function readPackStartup(catalog, files, startupFormat) {
+export async function readPackStartup(
+  catalog,
+  files,
+  startupFormat,
+  admit = false,
+) {
   const subset = startupEntries(startupFormat, files);
   if (!startupFormat) return null;
   const map = catalog.alpine ?? catalog.wallpapers[0].wallSky;
-  async function load(entry) {
-    const body = entry.path
-      ? await regularBytes(entry.path, entry.bytes)
-      : await entry.read();
-    check(
-      Buffer.isBuffer(body) &&
-        body.length === entry.bytes &&
-        sha(body) === entry.sha256,
-      "启动附件字节或摘要不符",
-    );
-    return body;
-  }
   const input = new Map();
-  for (const [url, entry] of subset) input.set(url, await load(entry));
+  for (const [url, entry] of subset)
+    input.set(url, await loadAttachment(entry));
   let season = null;
   if (map.seasonId) {
     const entry = files.get("/runtime/season/" + map.seasonId + ".json");
     check(entry?.bytes <= manifestLimit, "缺少启动对应季相");
-    season = JSON.parse(await load(entry));
+    season = JSON.parse(await loadAttachment(entry));
   }
-  return readStartup(map, season, {
+  const plan = readStartup(map, season, {
     format: startupFormat,
     required: true,
     files: input,
   });
+  if (admit) await validateOpenings(map, season, plan, files);
+  return plan;
 }
 
 export async function validateCatalog(
@@ -321,8 +460,9 @@ export async function validateCatalog(
   const extra = startupEntries(startupFormat, files);
   const native = new Map(files);
   for (const url of extra.keys()) native.delete(url);
+  for (const url of native.keys()) if (isOpeningPath(url)) native.delete(url);
   await inspect(catalog, native, true, false);
-  return readPackStartup(catalog, files, startupFormat);
+  return readPackStartup(catalog, files, startupFormat, true);
 }
 
 // Author-side projection only. Never use this to validate a received pack:
