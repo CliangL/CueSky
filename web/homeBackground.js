@@ -220,6 +220,9 @@ export function homeBackground(
     if (event.type === "input") lastSearchInput = performance.now();
     else lastSearchIntent = performance.now();
   };
+  // An edit can arrive before the renderer module has finished loading.
+  for (const event of editEvents)
+    document.addEventListener(event, onEdit, true);
   const onFocus = () => queueMicrotask(interaction);
   // Escape and asynchronous saves can remove a panel without focusout.
   const panels = new MutationObserver(interaction);
@@ -335,8 +338,6 @@ export function homeBackground(
       panels.observe(root, { childList: true });
       for (const event of ["focusin", "focusout", "click"])
         document.addEventListener(event, onFocus);
-      for (const event of editEvents)
-        document.addEventListener(event, onEdit, true);
       document.addEventListener("visibilitychange", visibility);
       if (document.hidden) engine.pause();
       interaction();

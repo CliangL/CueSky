@@ -51,6 +51,18 @@ export function keepPendingMaps(waiting, pending, source, packet, image) {
     : (image.src || image.currentSrc) === source;
 }
 
+// A synchronous context probe can interrupt the first search edit. Give
+// that edit one paint opportunity. Repeated keys cannot keep deferring it.
+export function firstProbe() {
+  let first = true;
+  return (activity, now) => {
+    if (!first) return false;
+    first = false;
+    const edit = activity?.();
+    return edit <= now && now - edit < 50;
+  };
+}
+
 // Keep the original visible while checking the entire bundle. Installation
 // is atomic: old requests cannot alter a replacement wallpaper or context.
 export function resourceLoader(wake, prepare = () => import("./material.js")) {

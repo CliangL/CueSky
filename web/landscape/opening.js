@@ -7,7 +7,7 @@ import {
   openingChoice,
   preferNative,
 } from "./opening-index.js";
-export function createOpening(world, season, wake) {
+export function createOpening(world, season, wake, uploading) {
   if (
     !installed ||
     !world ||
@@ -99,9 +99,16 @@ export function createOpening(world, season, wake) {
           return close();
         job = { map, ...choice, abort: new AbortController() };
         const task = job;
-        preferNative(map, import.meta.url, task.abort.signal, () => {
-          if (job === task && catalogue === installed) void load(task);
-        });
+        preferNative(
+          map,
+          import.meta.url,
+          task.abort.signal,
+          () => {
+            if (job === task && catalogue === installed) void load(task);
+          },
+          globalThis,
+          uploading,
+        );
         return;
       }
       if (!job.surface) return;

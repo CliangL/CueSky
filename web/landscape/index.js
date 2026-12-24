@@ -2,7 +2,12 @@ import { cloudCapabilities } from "../../sky/cloud-profile.js";
 import { checkPacket } from "../../sky/manifest.js";
 import { requiredMaps } from "../../sky/maps.js";
 import { outputSize } from "./plan.js";
-import { keepPendingMaps, resourceLoader, samePacket } from "./loader.js";
+import {
+  firstProbe,
+  keepPendingMaps,
+  resourceLoader,
+  samePacket,
+} from "./loader.js";
 import { coverCrop, verticalLimit } from "../skyProjection.js";
 import { focusTrack } from "./conditions.js";
 import { createEnvironmentTrack } from "../environment.js";
@@ -30,6 +35,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
   const drift = cloudMotion(Math.random);
   const shapeSeed = cloudSeed();
   const loader = resourceLoader(wake);
+  const yieldProbe = firstProbe();
   let gpu = null,
     trial = false,
     stands = null,
@@ -169,6 +175,11 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         issue = null;
         renderTime = -1;
       }
+    }
+    if (map.native && yieldProbe(state.startupEdit, state.paintStart)) {
+      waiting = "input";
+      poll();
+      return null;
     }
     const originalKey = image.dataset?.originalKey;
     const splitMaster = !!originalKey && originalKey === map.hash;
@@ -686,6 +697,9 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
       if (lost) return "context-lost";
       if (unavailable) return "webgl2";
       return issue || loader.issue;
+    },
+    get uploading() {
+      return waiting === "gpu";
     },
     get pending() {
       return waiting === "maps" ? loader.pending : waiting !== null;

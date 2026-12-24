@@ -448,7 +448,12 @@ export function createWeather(canvas, image, world, host = {}) {
     };
   }
   const refresh = guard(schedule);
-  const opening = createOpening(world, host.seasonPreview, refresh);
+  const opening = createOpening(
+    world,
+    host.seasonPreview,
+    refresh,
+    () => land?.uploading,
+  );
   const resize = guard(resizeCanvas);
   const tick = guard(drawFrame);
   const lakeTask = lakePaintTask(
@@ -462,6 +467,8 @@ export function createWeather(canvas, image, world, host = {}) {
     const input = host.searchInputAt?.() ?? -Infinity;
     return lake ? Math.max(input, host.searchIntentAt?.() ?? -Infinity) : input;
   }
+
+  const startupEdit = () => searchActivity(true);
 
   function loadLandscape() {
     if (
@@ -730,6 +737,8 @@ export function createWeather(canvas, image, world, host = {}) {
       config.landscape !== false &&
       !missingBase &&
       land?.draw({
+        startupEdit: opening && !reduced.matches ? startupEdit : undefined,
+        paintStart: now,
         lightTrial: host.lightTrial === true,
         localEmitter: host.lightTrial === true ? host.localEmitter : undefined,
         environment,

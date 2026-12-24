@@ -1,4 +1,4 @@
-import { installed as openings } from "./landscape/opening-index.js";
+import { fastCatalogue, installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
 import { refreshCatalogue } from "../preview/full/runtime.js";
@@ -1279,7 +1279,7 @@ function App() {
         const active = linkedScene(saved) ?? saved;
         const { wall, wallSky, wallpapers, alpine } = active;
         // Only overlap shared player code, never another scene's bytes.
-        if (!phoneViewport.matches && openings?.[(wall ? wallSky : alpine)?.revision])
+        if (!phoneViewport.matches && openings?.[(wall ? wallSky : alpine)?.revision] && !fastCatalogue())
           void import("./weatherScene.js").catch(() => {});
         if (!phoneViewport.matches && !wall && /^[a-f0-9]{64}$/.test(alpine?.hash)) {
           const selected = wallpaper(active, false);

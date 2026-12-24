@@ -56,9 +56,8 @@ export function openingChoice(index, map, environment, season, manual) {
 }
 
 // Resource Timing is a scheduling hint, never proof that a scene is usable.
-// Do not probe the HTTP cache with another request. A cold module or missing
-// image timing takes the normal fast path. The split public master comes
-// from a verified Blob with no timing; map progress must still follow.
+// Do not probe the HTTP cache with another request. A split public master
+// comes from a verified Blob with no timing; map progress must still follow.
 function cached(entry) {
   return (
     entry?.responseStatus === 200 &&
@@ -66,7 +65,45 @@ function cached(entry) {
     entry.decodedBodySize > 0
   );
 }
-export function preferNative(map, moduleURL, signal, begin, host = globalThis) {
+// Compiling a second canvas can delay input on a fast cold start. Require
+// real wire bytes and a measurable body interval, not just a low RTT. The
+// catalogue module must sustain 32 KiB/ms including the round trip. Allow
+// for concurrent transfers and the fixed overhead of small map parts.
+function fast(entry, program = false) {
+  if (!entry || entry.responseStatus !== 200 || entry.workerStart) return false;
+  const { requestStart, responseStart, responseEnd, encodedBodySize } = entry;
+  const elapsed = responseEnd - requestStart;
+  return (
+    requestStart > 0 &&
+    responseStart >= requestStart &&
+    responseStart - requestStart <= 16 &&
+    responseEnd > responseStart &&
+    entry.decodedBodySize > 0 &&
+    encodedBodySize > 0 &&
+    entry.transferSize >= encodedBodySize &&
+    (program
+      ? encodedBodySize >= 128 * 1024 && elapsed <= encodedBodySize / 32768
+      : elapsed <= 16 + encodedBodySize / 16384)
+  );
+}
+export function fastCatalogue(performance = globalThis.performance) {
+  try {
+    return fast(
+      performance.getEntriesByName(import.meta.url, "resource").at(-1),
+      true,
+    );
+  } catch {
+    return false;
+  }
+}
+export function preferNative(
+  map,
+  moduleURL,
+  signal,
+  begin,
+  host = globalThis,
+  uploading,
+) {
   if (signal.aborted) return;
   let watcher,
     timer,
@@ -88,27 +125,47 @@ export function preferNative(map, moduleURL, signal, begin, host = globalThis) {
       performance,
       location: { origin },
     } = host;
-    const hit = (url) =>
-      cached(performance.getEntriesByName(url, "resource").at(-1));
+    const latest = (url) =>
+      performance.getEntriesByName(url, "resource").at(-1);
+    const program = latest(moduleURL);
+    // The caller may be a small lazy renderer chunk. Check its own timing
+    // as well as the module containing this catalogue, never a URL pattern.
+    const quick =
+      moduleURL.startsWith(origin + "/") &&
+      fast(program) &&
+      fastCatalogue(performance);
+    const onTrack = (r) => cached(r) || (quick && fast(r));
     if (
-      !hit(moduleURL) ||
-      (!map.staticMaster && (!map.path || !hit(origin + appPath(map.path))))
+      (!cached(program) && !quick) ||
+      (!map.staticMaster &&
+        (!map.path || !onTrack(latest(origin + appPath(map.path)))))
     )
       return start();
     const prefix = origin + appPath("/runtime/map/");
-    // Cancel this hint on the first transfer, lack of progress or expiry.
+    // Cache mode still yields immediately on a miss. Cold mode yields
+    // on slow transfer, lack of progress or expiry.
     // No timer holds up native downloads, decoding, painting or poster exit.
     const deadline = performance.now() + 1000;
+    function expired() {
+      if (done) return;
+      // Once the verified packet is on its way to the GPU, a competing
+      // compiler is counterproductive. Give that upload one bounded turn.
+      // A network stall never sets this flag; the native path never waits.
+      if (!uploading?.()) return start();
+      watcher.disconnect();
+      watcher = null;
+      timer = host.setTimeout(start, 400);
+    }
     function progress() {
       const left = deadline - performance.now();
-      if (left <= 0) return start();
       host.clearTimeout(timer);
-      timer = host.setTimeout(start, Math.min(400, left));
+      if (left <= 0) return expired();
+      timer = host.setTimeout(expired, Math.min(400, left));
     }
     watcher = new host.PerformanceObserver((list) => {
-      if (done) return;
+      if (done || !watcher) return;
       const maps = list.getEntries().filter((r) => r.name.startsWith(prefix));
-      if (maps.some((r) => !cached(r))) start();
+      if (maps.some((r) => !onTrack(r))) start();
       else if (maps.length) progress();
     });
     watcher.observe({ type: "resource", buffered: true });

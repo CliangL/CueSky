@@ -351,11 +351,18 @@ test("only the active, verified scene and phase may request an opening; unknown 
   assert.equal(pick("winter"), undefined);
 });
 
-test("only a witnessed resource hit can give the native path a head start; progress, misses, stalls and teardown are bounded", async () => {
+test("native head starts require observed cache hits or fast transfers; progress, misses, stalls and teardown are bounded", async () => {
   const { preferNative } = await import("../web/landscape/opening-index.js");
   const hit = { transferSize: 0, decodedBodySize: 256, responseStatus: 200 };
   const miss = { ...hit, transferSize: 556 };
-  const setup = (program = hit, master = hit, changes = {}) => {
+  const setup = (
+    program = hit,
+    master = hit,
+    changes = {},
+    split = false,
+    entry = program,
+    uploading,
+  ) => {
     const signal = new AbortController();
     let callback,
       alarm,
@@ -369,7 +376,11 @@ test("only a witnessed resource hit can give the native path a head start; progr
       performance: {
         now: () => now,
         getEntriesByName: (url) => [
-          url === origin + "/api/files/a.jpg" ? master : program,
+          url === origin + "/api/files/a.jpg"
+            ? master
+            : url === origin + "/app.js"
+              ? program
+              : entry,
         ],
       },
       PerformanceObserver: class {
@@ -391,11 +402,12 @@ test("only a witnessed resource hit can give the native path a head start; progr
       },
     };
     preferNative(
-      { path: "/api/files/a.jpg" },
-      "module",
+      split ? { staticMaster: true } : { path: "/api/files/a.jpg" },
+      origin + "/app.js",
       signal.signal,
       () => calls++,
       { ...options, ...changes },
+      uploading,
     );
     return {
       signal,
@@ -420,6 +432,74 @@ test("only a witnessed resource hit can give the native path a head start; progr
   }
   assert.equal(setup(hit, hit, { PerformanceObserver: null }).calls(), 1);
   assert.equal(setup(hit, hit, { performance: {} }).calls(), 1);
+  // This is a network transfer, not a cache hit. Never use a short
+  // response or a zero-duration entry as evidence of high throughput.
+  const quick = {
+    responseStatus: 200,
+    requestStart: 10,
+    responseStart: 11,
+    responseEnd: 16,
+    encodedBodySize: 524288,
+    decodedBodySize: 837012,
+    transferSize: 524588,
+  };
+  for (const change of [
+    { requestStart: 0 },
+    { responseStart: 9 },
+    { responseEnd: 11 },
+    { responseStart: 35, responseEnd: 36 },
+    { responseEnd: 210 },
+    { responseStatus: 206 },
+    { encodedBodySize: 2400 },
+    { transferSize: 300 },
+    { decodedBodySize: 0 },
+    { workerStart: 1 },
+  ]) {
+    assert.equal(setup({ ...quick, ...change }, quick).calls(), 1);
+  }
+  assert.equal(setup(quick, null).calls(), 1);
+  assert.equal(setup(quick, { ...quick, responseEnd: 450 }).calls(), 1);
+  assert.equal(setup(hit, quick).calls(), 1);
+  const renderer = { ...quick, encodedBodySize: 55000, transferSize: 55300 };
+  assert.equal(setup(renderer, quick, {}, false, hit).calls(), 1);
+  assert.equal(setup(renderer, quick, {}, false, null).calls(), 1);
+  assert.equal(
+    setup({ ...renderer, responseEnd: 200 }, quick, {}, false, quick).calls(),
+    1,
+  );
+  const fast = setup(renderer, quick, {}, false, quick);
+  assert.equal(fast.calls(), 0);
+  fast.emit(quick);
+  fast.emit(hit);
+  assert.equal(fast.calls(), 0);
+  fast.emit({ ...quick, responseEnd: 180 });
+  assert.equal(fast.calls(), 1);
+  assert.equal(fast.stops(), 1);
+  const mixed = setup(quick, hit);
+  assert.equal(mixed.calls(), 0);
+  mixed.signal.abort();
+  mixed.alarm();
+  assert.equal(mixed.calls(), 0);
+  const split = setup(quick, null, {}, true);
+  assert.equal(split.calls(), 0);
+  assert(split.ms() > 0 && split.ms() <= 400);
+  split.alarm();
+  assert.equal(split.calls(), 1);
+  const staging = setup(quick, quick, {}, false, quick, () => true);
+  staging.emit(quick);
+  staging.alarm();
+  assert.equal(staging.calls(), 0);
+  assert(staging.ms() > 0 && staging.ms() <= 400);
+  staging.alarm();
+  assert.equal(staging.calls(), 1);
+  const stop = setup(hit, hit, {}, false, hit, () => true);
+  stop.alarm();
+  stop.signal.abort();
+  stop.alarm();
+  assert.equal(stop.calls(), 0);
+  assert.equal(stop.stops(), 1);
+  const slow = setup(miss, miss, {}, false, miss, () => true);
+  assert.equal(slow.calls(), 1);
   const a = setup();
   assert.equal(a.calls(), 0);
   a.emit(miss, "/api/weather");
@@ -442,6 +522,37 @@ test("only a witnessed resource hit can give the native path a head start; progr
   c.emit(miss);
   assert.equal(c.calls(), 0);
   assert.equal(c.stops(), 1);
+});
+
+test("only measured high-throughput startup code can skip speculative loading", async () => {
+  const { fastCatalogue } = await import("../web/landscape/opening-index.js");
+  assert.equal(fastCatalogue({}), false);
+  const fastEntry = {
+    responseStatus: 200,
+    requestStart: 1,
+    responseStart: 2,
+    responseEnd: 4,
+    encodedBodySize: 512000,
+    transferSize: 512300,
+    decodedBodySize: 768000,
+  };
+  const timing = (entry) => ({ getEntriesByName: () => [entry] });
+  assert.equal(fastCatalogue(timing(fastEntry)), true);
+  assert.equal(fastCatalogue(timing({ ...fastEntry, responseEnd: 14 })), true);
+  assert.equal(fastCatalogue(timing({ ...fastEntry, responseEnd: 24 })), false);
+  assert.equal(
+    fastCatalogue(timing({ ...fastEntry, responseEnd: 171 })),
+    false,
+  );
+  assert.equal(fastCatalogue(timing({ ...fastEntry, transferSize: 0 })), false);
+  assert.equal(
+    fastCatalogue({
+      getEntriesByName() {
+        throw Error();
+      },
+    }),
+    false,
+  );
 });
 
 test("an image that became complete before its load event must not restart a pending authenticated map set", async () => {
@@ -492,4 +603,18 @@ test("an image that became complete before its load event must not restart a pen
   );
   for (const phase of [null, "gpu", "season"])
     assert(!retain(master, hash, packet, phase));
+});
+
+test("a fresh search intent or edit can yield the initial context probe, never the running renderer", async () => {
+  const { firstProbe } = await import("../web/landscape/loader.js");
+  for (const edit of [-Infinity, undefined, 10, 102]) {
+    const defer = firstProbe();
+    assert.equal(defer(() => edit, 100), false);
+    assert.equal(defer(() => 110, 111), false);
+  }
+  assert.equal(firstProbe()(undefined, 100), false);
+  const defer = firstProbe();
+  assert.equal(defer(() => 85, 100), true);
+  assert.equal(defer(() => { throw Error("should not read again"); }, 120), false);
+  assert.equal(defer(() => 130, 131), false);
 });
