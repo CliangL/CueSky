@@ -453,6 +453,7 @@ export function createWeather(canvas, image, world, host = {}) {
     host.seasonPreview,
     refresh,
     () => land?.uploading,
+    image,
   );
   const resize = guard(resizeCanvas);
   const tick = guard(drawFrame);

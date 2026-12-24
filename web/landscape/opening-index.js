@@ -137,6 +137,7 @@ export function preferNative(
   begin,
   host = globalThis,
   uploading,
+  cacheKey,
 ) {
   if (signal.aborted) return;
   let watcher,
@@ -168,9 +169,15 @@ export function preferNative(
       moduleURL.startsWith(origin + "/") &&
       fast(program) &&
       fastCatalogue(performance);
+    // A split public master may already have passed the cache byte check
+    // before fresh renderer code arrives. It earns only a cache head start:
+    // no network map, however fast, can sustain this hint on its own.
+    const verified =
+      map.staticMaster && cacheKey && cacheKey === map.hash &&
+      moduleURL.startsWith(origin + "/") && wireResponse(program);
     const onTrack = (r) => cached(r) || (quick && fast(r));
     if (
-      (!cached(program) && !quick) ||
+      (!cached(program) && !quick && !verified) ||
       (!map.staticMaster &&
         (!map.path || !onTrack(latest(origin + appPath(map.path)))))
     )

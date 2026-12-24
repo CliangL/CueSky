@@ -11,7 +11,7 @@ export async function alpineSource(spec, signal) {
     const response = await cache?.match(appPath(key));
     if (response) {
       const bytes = await checkImageBytes(spec, new Uint8Array(await response.arrayBuffer()), signal);
-      return new Blob([bytes], { type: "image/png" });
+      return { image: new Blob([bytes], { type: "image/png" }), cached: true };
     }
   } catch {
     signal.throwIfAborted();
@@ -28,5 +28,5 @@ export async function alpineSource(spec, signal) {
       if (new URL(entry.url).pathname !== appPath(key)) await cache.delete(entry);
     }
   }).catch(() => {});
-  return image;
+  return { image, cached: false };
 }

@@ -24,6 +24,40 @@ test("HTTP NAS pages verify scene maps even without WebCrypto", async (t) => {
   await assert.rejects(download(spec(data), signal), /场景贴图校验失败/);
 });
 
+test("split master reports a hit only for already cached, verified bytes", async (t) => {
+  const { alpineSource } = await import("../web/alpine-source.js");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "caches", original);
+    else delete globalThis.caches;
+  });
+  let stored = data.slice(), removed = 0;
+  const cache = {
+    match: async () => stored && new Response(stored),
+    delete: async () => { removed++; },
+    put: async () => {},
+    keys: async () => [],
+  };
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { open: async () => cache },
+  });
+  const requests = transport(t, () => new Response(data, { headers: png }));
+  const load = async (cached) => {
+    const result = await alpineSource(spec(data), signal);
+    assert.equal(result.cached, cached);
+    assert.deepEqual(new Uint8Array(await result.image.arrayBuffer()), data);
+  };
+  await load(true);
+  assert.equal(requests.length, 0);
+  stored[0] ^= 1;
+  await load(false);
+  assert.equal(removed, 1);
+  stored = null;
+  await load(false);
+  assert.equal(requests.length, 2);
+});
+
 // The real reader and abort signals run normally. Only advance wall timers.
 function transport(t, reply) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -362,6 +396,7 @@ test("native head starts require observed cache hits or fast transfers; progress
     split = false,
     entry = program,
     uploading,
+    cacheKey,
   ) => {
     const signal = new AbortController();
     let callback,
@@ -404,12 +439,13 @@ test("native head starts require observed cache hits or fast transfers; progress
       },
     };
     preferNative(
-      split ? { staticMaster: true } : { path: "/api/files/a.jpg" },
+      split ? { staticMaster: 100, hash: "a".repeat(64) } : { path: "/api/files/a.jpg" },
       origin + "/app.js",
       signal.signal,
       () => calls++,
       { ...options, ...changes },
       uploading,
+      cacheKey,
     );
     return {
       signal,
@@ -470,6 +506,35 @@ test("native head starts require observed cache hits or fast transfers; progress
     setup({ ...renderer, responseEnd: 200 }, quick, {}, false, quick).calls(),
     1,
   );
+  // The split master was verified before the lazy renderer arrived, but
+  // the new JS responses aren't cache hits. No map has finished yet.
+  const queuedCode = {
+    ...renderer,
+    requestStart: 151.5,
+    responseStart: 180.8,
+    responseEnd: 181.3,
+    encodedBodySize: 59197,
+    decodedBodySize: 59197,
+    transferSize: 59497,
+  };
+  const cacheKey = "a".repeat(64);
+  const reopened = (key, module = queuedCode) =>
+    setup(module, null, {}, true, quick, undefined, key);
+  const allHits = reopened(cacheKey);
+  assert.equal(allHits.calls(), 0, "verified cached master gets cache-only head start");
+  allHits.emit(hit);
+  assert.equal(allHits.calls(), 0);
+  allHits.emit(quick);
+  assert.equal(allHits.calls(), 1, "even a fast network map is a miss");
+  const stalled = reopened(cacheKey);
+  assert.equal(stalled.ms(), 400);
+  stalled.alarm();
+  assert.equal(stalled.calls(), 1);
+  assert.equal(reopened().calls(), 1);
+  assert.equal(reopened("b".repeat(64)).calls(), 1);
+  assert.equal(reopened(cacheKey, { ...queuedCode, workerStart: 2 }).calls(), 1);
+  assert.equal(reopened(cacheKey, { ...queuedCode, responseStatus: 404 }).calls(), 1);
+  assert.equal(setup(queuedCode, hit, {}, false, quick, undefined, cacheKey).calls(), 1);
   const fast = setup(renderer, quick, {}, false, quick);
   assert.equal(fast.calls(), 0);
   fast.emit(quick);

@@ -51,10 +51,10 @@ function useStaticMaster(master) {
     let url;
     import("./alpine-source.js")
       .then(({ alpineSource }) => alpineSource({ hash, bytes }, request.signal))
-      .then((image) => {
+      .then(({ image, cached }) => {
         if (request.signal.aborted) return;
         url = URL.createObjectURL(image);
-        setResult({ hash, url });
+        setResult({ hash, url, cached });
       })
       .catch(() => {
         if (!request.signal.aborted) setResult({ hash, url: null });
@@ -214,6 +214,7 @@ export default function Atmosphere({
             alt=""
             src={bg}
             data-original-key={staticMaster?.hash}
+            data-original-cached={assembled?.cached ? assembled.hash : undefined}
             data-original-pending={staticMaster && !assembled ? "" : undefined}
             decoding="async"
             fetchPriority="high"

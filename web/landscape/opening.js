@@ -7,7 +7,7 @@ import {
   openingChoice,
   preferNative,
 } from "./opening-index.js";
-export function createOpening(world, season, wake, uploading) {
+export function createOpening(world, season, wake, uploading, image) {
   if (
     !installed ||
     !world ||
@@ -108,6 +108,7 @@ export function createOpening(world, season, wake, uploading) {
           },
           globalThis,
           uploading,
+          image?.dataset?.originalCached,
         );
         return;
       }
