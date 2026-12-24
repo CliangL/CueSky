@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // The fnOS unified gateway serves CueSky under a path prefix such as
-// /app/cuesky. The server injects that prefix into index.html as a meta tag;
+// /app/com-cliang-cuesky. The server injects that prefix into index.html as a meta tag;
 // every same-origin absolute URL the frontend builds goes through appPath().
 // Without the meta tag (standalone, Docker, preview) the prefix is empty and
 // URLs are unchanged.
@@ -23,6 +23,41 @@ export function appRoute(pathname = location.pathname) {
   return appPrefix && pathname.startsWith(appPrefix)
     ? pathname.slice(appPrefix.length) || "/"
     : pathname;
+}
+
+// Ask the app itself for a short-lived, user/action-bound proof immediately
+// before a gateway write. No token or extra fetch on standalone installs.
+export async function writeHeaders(action, signal) {
+  const headers = { "X-CueSky-Action": action };
+  if (!appPrefix) return headers;
+  headers["X-CueSky-Origin"] = location.origin;
+  const response = await fetch(appPath("/api/gateway/write-token"), {
+    mode: "same-origin", credentials: "same-origin", redirect: "error",
+    cache: "no-store", headers, signal,
+  });
+  const data = response.ok && await response.json();
+  if (!/^[a-f0-9]{64}$/.test(data?.token))
+    throw Error("无法确认飞牛登录状态，请从飞牛桌面重新打开 CueSky。");
+  return { ...headers, "X-CueSky-CSRF": data.token };
+}
+
+// Only accept unprefixed API routes. Neither a proof nor a gallery credential
+// may follow a redirect, or be sent to a URL supplied by a caller.
+export async function postApi(path, payload, { signal, token } = {}) {
+  const route = typeof path === "string" &&
+    /^\/api\/(account|profile|gallery|music|containers|system-update)(?:\/[a-z0-9-]+)*$/.exec(path);
+  if (!route || (token && route[1] !== "gallery")) throw Error("无效的写入接口");
+  const action = route[1] === "profile" ? "account" : route[1];
+  const file = path === "/api/gallery/import";
+  const headers = await writeHeaders(action, signal);
+  headers["Content-Type"] = file ? "application/octet-stream" : "application/json";
+  if (token) headers.Authorization = "Bearer " + token;
+  return fetch(appPath(path), {
+    method: "POST", mode: "same-origin", credentials: "same-origin",
+    redirect: "error", cache: "no-store", signal, headers,
+    // Send the File itself so the browser can stream large wallpaper packages.
+    body: file ? payload : JSON.stringify(payload),
+  });
 }
 
 // Use one route for both the transfer and its read-only timing lookup.

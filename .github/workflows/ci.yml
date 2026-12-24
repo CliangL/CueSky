@@ -13,5 +13,6 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --include=optional --no-fund --no-audit
-      - run: mkdir -p wallpapers && npm run build && npm run check && npm test
+      - run: mkdir -p wallpapers && npm run build && npm run check
+      - run: npm run verify:fnos
       - run: docker build --file community/Dockerfile --tag cuesky:check .

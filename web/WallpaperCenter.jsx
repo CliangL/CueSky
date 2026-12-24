@@ -10,7 +10,7 @@ import {
 import { UpdateContext } from "./SettingsWindow";
 import WallpaperGallery from "./WallpaperGallery";
 import { readAccount } from "./lib";
-import { appPath } from "./appPath.js";
+import { postApi, appPath } from "./appPath.js";
 import "./wallpaperCenter.css";
 
 function bytes(size) {
@@ -44,22 +44,7 @@ function canAuthenticate() {
 }
 
 async function request(action, payload, token, signal) {
-  const file = action === "import";
-  const headers = {
-    "Content-Type": file ? "application/octet-stream" : "application/json",
-    "X-CueSky-Action": "gallery",
-  };
-  if (token) headers.Authorization = "Bearer " + token;
-  const response = await fetch(appPath("/api/gallery/" + action), {
-    method: "POST",
-    signal,
-    headers,
-    mode: "same-origin",
-    redirect: "error",
-    cache: "no-store",
-    // Sending the File itself lets the browser stream large 4K packages.
-    body: file ? payload : JSON.stringify(payload),
-  });
+  const response = await postApi("/api/gallery/" + action, payload, { token, signal });
   if (action === "cover" && response.ok) return response.blob();
   if (!token && [401, 403].includes(response.status)) {
     const account = await readAccount(signal);

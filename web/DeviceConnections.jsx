@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, Network, Server, Settings2 } from "lucide-react";
 import { deviceURL } from "./deviceLinks";
-import { appPath } from "./appPath.js";
+import { postApi, appPath } from "./appPath.js";
 import "./deviceConnections.css";
 
 const deviceKey = (id) => "cuesky.device-links.v1" + (id ? "." + id : "");
@@ -322,18 +322,8 @@ function Containers() {
     enter("");
     choose(null);
     try {
-      const response = await fetch(appPath("/api/containers"), {
-        cache: "no-store",
-        redirect: "error",
-        ...(command && {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CueSky-Action": "containers",
-          },
-          body: JSON.stringify(command),
-        }),
-      });
+      const response = command ? await postApi("/api/containers", command)
+        : await fetch(appPath("/api/containers"), {cache: "no-store", redirect: "error"});
       if (!command && [401, 403, 404].includes(response.status)) {
         set(null);
         return;

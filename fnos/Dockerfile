@@ -1,7 +1,7 @@
 # fnOS-only image (ghcr.io/cliangl/cuesky-fnos). Separate from the
 # original cuesky image and its release pipeline: same build recipe as
-# community/Dockerfile, only the image labels differ. Build from the
-# fnos-gateway branch; see fnos/README.md.
+# community/Dockerfile, only the image labels differ. Build from a
+# reviewed commit on main; see fnos/README.md.
 # Use the exported public source tree as the build context.
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /app
@@ -20,7 +20,7 @@ RUN mkdir /delivery && if [ -d bundled ]; then \
       fi && rmdir bundled; \
     fi
 ARG CUESKY_PUBLIC_RELEASE=0
-# The gateway only forwards /app/cuesky, so assets named from a script must
+# The gateway only forwards /app/com-cliang-cuesky, so assets named from a script must
 # resolve relative to that script. The build fails if any root-relative asset
 # name survives. The original image keeps the default build.
 ENV CUESKY_RELATIVE_ASSETS=1

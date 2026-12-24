@@ -9,7 +9,7 @@ import { chmod, link, lstat, open, readdir, realpath, readFile, rename, stat, st
 import { addressKind, lanOrigin } from "../web/lanTarget.js";
 import { control } from "./control.mjs";
 import { monitor } from "./metrics.mjs";
-import { createAccounts } from "./accounts.mjs";
+import { createAccounts, gatewayProof, gatewayReferer } from "./accounts.mjs";
 import { musicLibrary } from "./music.mjs";
 import { openProfiles, memberApi } from "./profiles.mjs";
 import { constants } from "node:fs";
@@ -230,7 +230,7 @@ export function network(env) {
 }
 
 // fnOS unified gateway (opt-in, off unless CUESKY_FNOS_SOCKET is set): fnOS
-// validates the NAS session, then forwards the request as-is, prefix included,
+// validates the NAS session, then forwards the path including its prefix
 // to this Unix socket with X-Trim-* identity headers. Nothing here changes
 // the standalone/Docker behavior when the variables are absent.
 export function fnosGateway(env) {
@@ -524,19 +524,17 @@ export async function createCueServer({
   const gatewayEntries = new Map();
   function rememberGateway(req) {
     if (!req.cueskyGateway || !accounts.initialized() || !accounts.session(req)) return;
-    try {
-      const url = new URL(req.headers.referer);
-      if (url.host !== req.headers.host || !["http:", "https:"].includes(url.protocol) ||
-          url.username || url.password || !url.pathname.startsWith(fnosPrefix + "/")) return;
-      const kind = addressKind(url.hostname);
-      if (kind) gatewayEntries.set(kind, { origin: url.origin, time: Date.now() });
-    } catch { /* Referrer may be withheld. */ }
+    const url = gatewayReferer(req);
+    if (!url) return;
+    const kind = addressKind(url.hostname);
+    if (kind) gatewayEntries.set(kind, { origin: url.origin, time: Date.now() });
   }
   function observed(req, kind) {
     const entry = gatewayEntries.get(kind);
     if (!entry || !req.cueskyGateway || Date.now() - entry.time > 86400000) return null;
     return entry.origin + fnosPrefix + "/";
   }
+  const proof = fnosSocket && gatewayProof();
   const handler = async (req, res) => {
     security(res, req.cueskyGateway);
     const base = req.cueskyGateway ? fnosPrefix : "";
@@ -554,6 +552,21 @@ export async function createCueServer({
       if (accounts) {
         if (!validEndpoint(req, lan, localGateway))
           return res.writeHead(421).end();
+        if (req.cueskyGateway && raw === "/api/gateway/write-token") {
+          if (req.method !== "GET") return res.writeHead(405).end();
+          const token = proof.token(req);
+          if (!token) return res.writeHead(403).end();
+          return res.writeHead(200, {
+            "Content-Type": types[".json"], "Cache-Control": "private, no-store",
+          }).end(JSON.stringify({ token }));
+        }
+        if (req.cueskyGateway && req.method === "POST") {
+          req.cueskyProofValid = proof.valid(req);
+          // A verified HTTPS page also needs a Secure cookie when the proxy
+          // has omitted Origin, the external port or X-Forwarded-Proto.
+          if (req.cueskyProofValid && req.headers["x-cuesky-origin"].startsWith("https://"))
+            req.cueskySecure = true;
+        }
         req.cueMember = members.current(req);
         if (raw === "/api/account" && req.method === "GET") rememberGateway(req);
         if (await accounts.handle(req, res, raw)) {

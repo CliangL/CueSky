@@ -2,13 +2,16 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+
+sys.dont_write_bytecode = True
+from acceptance import inspect_package, revision, write_record
 
 BASE = Path(__file__).resolve().parent
 RUNTIMES = {
@@ -24,7 +27,7 @@ def verify(path, expected):
             raise ValueError(f'Unexpected SHA-256 for {path.name}')
 
 
-def build(platform, release, cache, output):
+def build(platform, release, cache, output, commit):
     arch, checksum = RUNTIMES[platform]
     name = 'node-v24.24.0-linux-' + arch
     archive = cache / ('node-' + arch + '.tar.xz')
@@ -33,6 +36,11 @@ def build(platform, release, cache, output):
                         'https://nodejs.org/dist/v24.24.0/' + name + '.tar.xz'], check=True)
     verify(archive, checksum)
     verify(release / 'bundled/alpine.cuesky', ALPINE)
+    bundled = {p.name for p in (release / 'bundled').iterdir()}
+    if bundled not in ({'alpine.cuesky'}, {'alpine.cuesky', 'feed.json'}):
+        raise ValueError('Unapproved bundled file')
+    if 'feed.json' in bundled:
+        verify(release / 'bundled/feed.json', '53b1040106e5b9b78df3a800b43d390c9617e1df3187ffa985787a3b1dd2be59')
     package = json.loads((release / 'package.json').read_text())
     if package['name'] != 'cuesky' or package['version'] != json.loads((BASE.parent / 'package.json').read_text())['version']:
         raise ValueError('Source and release versions differ')
@@ -50,7 +58,7 @@ def build(platform, release, cache, output):
             raise ValueError('Package ID does not match the developer console')
         prefix = '/app/' + app_id.replace('.', '-')
         ui = json.loads((stage / 'app/ui/config').read_text())['.url'][app_id + '.main']
-        if ui['gatewayPrefix'] != prefix or ui['url'] != prefix or ('CUESKY_FNOS_PREFIX=' + prefix + '\n') not in (stage / 'cmd/main').read_text():
+        if ui['gatewaySocket'] != 'app.sock' or ui['gatewayPrefix'] != prefix or ui['url'] != prefix or ('CUESKY_FNOS_PREFIX=' + prefix + '\n') not in (stage / 'cmd/main').read_text():
             raise ValueError('Gateway prefix must match the UI and native server')
         (stage / 'manifest').write_text(re.sub(r'^platform=.+$', 'platform=' + platform, manifest, flags=re.M))
         app = stage / 'app'
@@ -78,7 +86,12 @@ def build(platform, release, cache, output):
         (app / 'bin/node').chmod(0o755)
         subprocess.run(['fnpack', 'build', '--directory', str(stage)], cwd=temp, check=True)
         result = output / f'CueSky-{version}-{platform}.fpk'
-        shutil.move(str(Path(temp) / (app_id + '.fpk')), result)
+        candidate = Path(temp) / (app_id + '.fpk')
+        fingerprint = inspect_package(candidate, platform, stage)
+        if revision() != commit:
+            raise ValueError('Source revision changed during build')
+        shutil.move(str(candidate), result)
+        write_record(result, platform, commit, fingerprint)
         print(result, result.stat().st_size, flush=True)
 
 
@@ -91,9 +104,18 @@ if __name__ == '__main__':
     args = parser.parse_args()
     for directory in (args.cache, args.output):
         directory.mkdir(parents=True, exist_ok=True)
-    # Always compile the current client once for both architectures.
-    subprocess.run(['npm', 'run', 'build'], cwd=BASE.parent, check=True,
-                   env={**os.environ, 'CUESKY_RELATIVE_ASSETS': '1', 'CUESKY_PUBLIC_RELEASE': '1'})
-    subprocess.run(['node', '--check', 'dist/_worker.js'], cwd=BASE.parent, check=True)
-    for platform in ([args.platform] if args.platform else RUNTIMES):
-        build(platform, args.release, args.cache, args.output)
+    # No skip switch. Verify both the production client and the complete source tree
+    # before touching the signing tool. Never publish a partial pair on failure.
+    commit = revision()
+    subprocess.run(['npm', 'run', 'verify:fnos'], cwd=BASE.parent, check=True)
+    if revision() != commit:
+        raise ValueError('Source revision changed during verification')
+    with tempfile.TemporaryDirectory(dir=args.output) as temp:
+        staged = Path(temp)
+        for platform in ([args.platform] if args.platform else RUNTIMES):
+            build(platform, args.release, args.cache, staged, commit)
+        for file in staged.iterdir():
+            if (args.output / file.name).exists():
+                raise FileExistsError('Use a new candidate directory; do not overwrite acceptance records')
+        for file in staged.iterdir():
+            file.rename(args.output / file.name)

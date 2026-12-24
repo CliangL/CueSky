@@ -18,7 +18,7 @@ async function loadCatalog(){
 }
 import { localCities } from "../../cities.js";
 import { initialWidgets } from "../../web/layout.js";
-import { appPath } from "../../web/appPath.js";
+import { appPath, postApi } from "../../web/appPath.js";
 
 let stateKey = "cuesky.desktop.v1";
 const oldKey = "cuesky.preview.bookmarks.v1";
@@ -403,14 +403,14 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
 import { portable, publicLink as portableLink, exportDesktop, restoreDesktop, validateProfile, mergeProfile } from "../../web/desktopBackup.js";
 
 let accountId = "";
-const desktopPath = appPath("/api/profile/desktop");
+const desktopPath = "/api/profile/desktop";
 async function remoteDesktop(sync, body) {
-  const headers = {"X-CueSky-Action":"account","Content-Type":"application/json"};
-  if (sync) headers["X-CueSky-Version"]=accountId+"."+sync.revision;
-  const response = await fetch(desktopPath,{
-    cache:"no-store", redirect:"error", signal:AbortSignal.timeout(5000),
-    headers, ...(body && {method:"POST",body:JSON.stringify(body)})
-  });
+  const signal = AbortSignal.timeout(5000);
+  const response = body ? await postApi(desktopPath, body, { signal })
+    : await fetch(appPath(desktopPath), {
+      cache: "no-store", redirect: "error", signal,
+      headers: sync ? {"X-CueSky-Version": accountId + "." + sync.revision} : {},
+    });
   if (!response.ok) throw Object.assign(Error("同步未完成"),{status:response.status});
   return response.json();
 }

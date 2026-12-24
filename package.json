@@ -8,7 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "node community/version.mjs && node community/safety.mjs && npm run check:rights",
+    "check:gateway": "node community/gateway-check.mjs",
+    "verify:fnos": "CUESKY_RELATIVE_ASSETS=1 CUESKY_PUBLIC_RELEASE=1 npm run build && node --check dist/_worker.js && npm run check && npm test && python3 -B fnos/test_acceptance.py",
+    "check": "npm run check:gateway && node community/version.mjs && node community/safety.mjs && npm run check:rights",
     "build": "node community/build.mjs",
     "start": "node community/server.mjs",
     "test": "node --test \"community/**/*.test.mjs\"",
