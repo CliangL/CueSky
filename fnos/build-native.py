@@ -76,8 +76,12 @@ def build(platform, release, cache, output, commit):
             for target in (dest / folder).rglob('*'):
                 if target.is_file():
                     shutil.copyfile(BASE.parent / target.relative_to(dest), target)
-        shutil.copyfile(BASE.parent / 'community/music.mjs', dest / 'community/music.mjs')
-        subprocess.run(['node', '--check', str(dest / 'community/server.mjs')], check=True)
+        # Older approved payloads predate these required modules. Resolve the
+        # complete staged import graph before invoking the signing tool.
+        for module in ['music.mjs', 'startup.mjs']:
+            shutil.copyfile(BASE.parent / 'community' / module, dest / 'community' / module)
+        subprocess.run(['node', '--input-type=module', '-e', 'await import("./community/server.mjs")'],
+                       cwd=dest, check=True)
         (app / 'bin').mkdir()
         with tarfile.open(archive, 'r:xz') as tar:
             for part, target in [('bin/node', 'bin/node'), ('LICENSE', 'NODE-LICENSE.txt')]:

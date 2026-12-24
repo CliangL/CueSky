@@ -170,3 +170,43 @@ if (JSON.parse(await readFile(join(root, "package.json"))).name === "cuesky")
     const result = await checkSafety(root, { sourceOnly: true });
     assert(result.client > 0 && result.pinned > 0 && !result.dist);
   });
+
+// Exercise only the runtime COPY list, not the source checkout with all its
+// dependencies. Artwork and generated assets are not needed for /healthz.
+for (const variant of ["community", "fnos"]) {
+  test(`${variant} runtime file list starts a standalone service`, async (t) => {
+    const { cp } = await import("node:fs/promises");
+    const { execFileSync } = await import("node:child_process");
+    const root = resolve(import.meta.dirname, "..");
+    const out = await mkdtemp(join(tmpdir(), "cue-runtime-"));
+    t.after(() => rm(out, { recursive: true, force: true }));
+    const recipe = await readFile(join(root, variant, "Dockerfile"), "utf8");
+    const runtime = recipe.split(/^FROM /m).at(-1);
+    for (const line of runtime.split("\n")) {
+      if (!line.startsWith("COPY ") || line === "COPY --from=build /delivery/ ./") continue;
+      const [, from, ...sources] = line.trim().split(/\s+/);
+      assert.equal(from, "--from=build");
+      const dest = sources.pop();
+      assert.match(dest, /^\.\/(?:[a-z]+\/)*[a-z]*$/);
+      await mkdir(join(out, dest), { recursive: true });
+      for (const src of sources) {
+        assert.match(src, /^\/app\/(?:[\w-]+\/)*[\w-]+(?:\.\w+)?$/);
+        if (src === "/app/dist") continue;
+        const path = src.slice(5);
+        const target = dest.endsWith("/") ? dest + path.split("/").at(-1) : dest;
+        await cp(join(root, path), join(out, target), { recursive: true });
+      }
+    }
+    execFileSync(process.execPath, ["--input-type=module", "-e", `
+      import { createCueServer } from './community/server.mjs';
+      import { once } from 'node:events';
+      const server = await createCueServer({ weather: false, feed: 'off' });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      try {
+        const response = await fetch('http://127.0.0.1:' + server.address().port + '/healthz');
+        if (response.status !== 204) throw Error('Unhealthy runtime');
+      } finally { server.close(); }
+    `], { cwd: out, env: { NODE_ENV: "production" }, timeout: 15000 });
+  });
+}
