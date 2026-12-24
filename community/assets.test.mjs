@@ -369,7 +369,8 @@ test("native head starts require observed cache hits or fast transfers; progress
       stops = 0,
       calls = 0,
       ms = 0,
-      now = 0;
+      now = 0,
+      timers = 0;
     const origin = "https://example.invalid";
     const options = {
       location: { origin },
@@ -393,6 +394,7 @@ test("native head starts require observed cache hits or fast transfers; progress
         }
       },
       setTimeout(fn, delay) {
+        timers++;
         alarm = fn;
         ms = delay;
         return 1;
@@ -414,6 +416,7 @@ test("native head starts require observed cache hits or fast transfers; progress
       calls: () => calls,
       stops: () => stops,
       ms: () => ms,
+      timers: () => timers,
       alarm: () => alarm?.(),
       emit: (entry, path = "/runtime/map/a.png", time = 0) => {
         now = time;
@@ -475,6 +478,43 @@ test("native head starts require observed cache hits or fast transfers; progress
   fast.emit({ ...quick, responseEnd: 180 });
   assert.equal(fast.calls(), 1);
   assert.equal(fast.stops(), 1);
+  const tiny = {
+    ...quick,
+    requestStart: 20,
+    responseStart: 20.4,
+    responseEnd: 20.4,
+    transferSize: 4618,
+    encodedBodySize: 4318,
+    decodedBodySize: 4318,
+  };
+  const precision = setup(quick, quick);
+  precision.emit(quick);
+  const timers = precision.timers();
+  precision.emit(tiny);
+  assert.equal(precision.calls(), 0);
+  assert.equal(precision.timers(), timers);
+  precision.alarm();
+  assert.equal(precision.calls(), 1);
+  // Ambiguous tiny responses never establish the hint or extend its lease.
+  assert.equal(setup(tiny, quick, {}, false, quick).calls(), 1);
+  assert.equal(setup(quick, tiny).calls(), 1);
+  const warm = setup();
+  warm.emit(tiny);
+  assert.equal(warm.calls(), 1);
+  for (const change of [
+    { responseStatus: 500 },
+    { workerStart: 8 },
+    { encodedBodySize: 0 },
+    { requestStart: 0 },
+    { responseStart: 60, responseEnd: 60 },
+    { responseEnd: 19 },
+    { transferSize: 300 },
+    { encodedBodySize: 524288, transferSize: 524588 },
+  ]) {
+    const invalid = setup(quick, quick);
+    invalid.emit({ ...tiny, ...change });
+    assert.equal(invalid.calls(), 1);
+  }
   const mixed = setup(quick, hit);
   assert.equal(mixed.calls(), 0);
   mixed.signal.abort();
