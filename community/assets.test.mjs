@@ -732,6 +732,27 @@ test("native head starts require observed cache hits or fast transfers; progress
   const part = wire(191, 192.2, 211.9, 6291456);
   const fromPart = (item, code = delayed, main = quick) =>
     setup(code, null, {}, true, main, undefined, undefined, item);
+  // The PNG request can be queued before the small renderer finishes;
+  // its wire bytes must arrive later and pay for the entire interval.
+  const queuedPart = wire(160, 164.7, 191.5, 6291456);
+  const concurrent = fromPart(queuedPart);
+  assert.equal(concurrent.calls(), 0, "only the wait for headers overlaps");
+  assert.equal(concurrent.ms(), 400);
+  concurrent.emit(quick);
+  assert.equal(concurrent.calls(), 0);
+  concurrent.emit(miss);
+  assert.equal(concurrent.calls(), 1);
+  for (const invalid of [
+    { responseStart: 163.2 }, // actual body overlap
+    { responseStart: 176.1 }, // slow first byte
+    { responseEnd: 340 }, // fast in isolation, slow including the renderer
+    { decodedBodySize: 6291455 },
+    { workerStart: 1 },
+    { responseStatus: 206 },
+    { transferSize: 0 },
+  ]) assert.equal(fromPart({ ...queuedPart, ...invalid }).calls(), 1);
+  assert.equal(fromPart(queuedPart, queuedCode).calls(), 1);
+  assert.equal(fromPart(queuedPart, delayed, hit).calls(), 1);
   const proven = fromPart(part);
   assert.equal(proven.calls(), 0, "measured master arrived after delayed code");
   proven.emit(quick);

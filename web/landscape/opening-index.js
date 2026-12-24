@@ -171,15 +171,16 @@ export function preferNative(
       if (!map.staticMaster || cacheHint || !wireResponse(program) || !throughput(program, false))
         return false;
       // A small renderer response can be queued behind other requests.
-      // Require an independent, later wire transfer of this exact source.
-      // Its bytes alone must pay for the entire interval, including the JS.
+      // The next request may be waiting for headers, but its body must
+      // arrive after the renderer. Only its bytes pay for both transfers.
       const [part] = mapParts(map.staticMaster);
       const url = mapPartPath(`/api/files/${map.hash}`, part);
       const first = latest(origin + url);
       return (
         fast(first, true) &&
         first.decodedBodySize === part.end + 1 &&
-        first.requestStart >= program.responseEnd &&
+        first.requestStart >= program.requestStart &&
+        first.responseStart >= program.responseEnd &&
         entryRate(first.encodedBodySize, first.responseEnd - program.requestStart)
       );
     }
