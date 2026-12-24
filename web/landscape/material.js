@@ -142,6 +142,10 @@ export const graph = {
     "gustMap",
   ],
   create({ gl, own, max, tx, upload, program, mark, clouds, nightSky }) {
+    // A fresh extension query can synchronously drain outstanding links.
+    // Decide the same optional formats before compiling the first pass.
+    const floatTarget =
+      (this.splitLake || this.openRain) && gl.getExtension("EXT_color_buffer_float");
     const volume = clouds && cloudVolume(gl, own, program, clouds);
     const stars = nightSky?.(gl, own, program);
     const visibility = program(trace);
@@ -163,7 +167,7 @@ export const graph = {
       : "";
     const composite = shading + rainfall + margin + water + stream + resolve;
     const lake =
-      this.splitLake && gl.getExtension("EXT_color_buffer_float")
+      this.splitLake && floatTarget
         ? lakePasses(gl, own, program, shading, composite, resolve)
         : null;
     const compose = lake ? null : program(composite);
@@ -171,7 +175,7 @@ export const graph = {
     // interior code so tracking hundreds of rain hits does not spill state.
     const openRain =
       this.openRain &&
-      gl.getExtension("EXT_color_buffer_float") &&
+      floatTarget &&
       lakePasses(gl, own, program, shading, composite, resolve, true);
     // This renderer owns the context. Each smoke pass follows the same
     // compose program, with no VAO and blending disabled.

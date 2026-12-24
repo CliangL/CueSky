@@ -658,3 +658,56 @@ test("a fresh search intent or edit can yield the initial context probe, never t
   assert.equal(defer(() => { throw Error("should not read again"); }, 120), false);
   assert.equal(defer(() => 130, 131), false);
 });
+
+test("lake target selection precedes every shader and retains the non-float fallback", async () => {
+  // Only replace the bundler's raw-text import, not the material selector.
+  const { registerHooks } = await import("node:module");
+  const { readFileSync } = await import("node:fs");
+  const hooks = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith(".glsl?raw")) return next(url, context);
+      const text = readFileSync(new URL(url), "utf8");
+      return { format: "module", shortCircuit: true, source: `export default ${JSON.stringify(text)}` };
+    },
+  });
+  try {
+    const { graph } = await import("../web/landscape/material.js");
+    function programs(flags, supported) {
+      const sources = [];
+      let checks = 0;
+      const gl = {
+        getExtension(name) {
+          assert.equal(name, "EXT_color_buffer_float");
+          assert.equal(sources.length, 0, "late float check");
+          checks++;
+          return supported ? {} : null;
+        },
+      };
+      graph.create.call({ ...graph, ...flags }, {
+        gl,
+        own: () => ({}),
+        program: (src) => sources.push(src),
+      });
+      assert.equal(checks, flags.splitLake || flags.openRain ? 1 : 0);
+      return sources;
+    }
+    const ordinary = programs({}, true);
+    assert.equal(ordinary.length, 3);
+    for (const variant of ["openRain", "splitLake"]) {
+      const flags = { [variant]: true };
+      assert.deepEqual(programs(flags, false), ordinary);
+      const enabled = programs(flags, true);
+      assert.equal(enabled.length, 5);
+      assert.deepEqual(enabled.slice(0, 2), ordinary.slice(0, 2));
+      if (flags.openRain) {
+        assert.equal(enabled[2], ordinary[2]);
+        assert(enabled[4].startsWith("#define OPEN_RAIN_LAKE\n"));
+      } else {
+        assert(enabled[3].startsWith("#define LAKE_SPLIT\n"));
+        assert(enabled[4].startsWith("#define LAKE_MIST\n"));
+      }
+    }
+  } finally {
+    hooks.deregister();
+  }
+});
