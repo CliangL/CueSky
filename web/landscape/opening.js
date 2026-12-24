@@ -99,7 +99,7 @@ export function createOpening(world, season, wake, uploading, image) {
           return close();
         job = { map, ...choice, abort: new AbortController() };
         const task = job;
-        preferNative(
+        task.stage = preferNative(
           map,
           import.meta.url,
           task.abort.signal,
@@ -112,7 +112,10 @@ export function createOpening(world, season, wake, uploading, image) {
         );
         return;
       }
-      if (!job.surface) return;
+      if (!job.surface) {
+        job.stage?.();
+        return;
+      }
       const { surface, photo } = job;
       surface.paint(frame);
       if (!job.visible) {

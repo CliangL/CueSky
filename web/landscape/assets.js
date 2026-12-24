@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bitmapSupport, mapPixels } from "./mapPixels.js";
 import { mapDescriptors, mapParts } from "../../sky/maps.js";
 import { checkPacket } from "../../sky/manifest.js";
-import { appPath } from "../appPath.js";
+import { mapPartPath } from "../appPath.js";
 
 // Scene maps are numeric textures. Their only persistent cache is the
 // authenticated endpoint's private, immutable HTTP response.
@@ -66,16 +66,7 @@ export function interruptedPart() {
 
 async function readPart(path, part, bytes, signal, cursor, progress) {
   const saved = cursor.offset;
-  const still = path.startsWith("/api/season-still/");
-  const suffix = part.query
-    ? "-part6-" + part.query.slice("?part6=".length) + ".bin"
-    : still
-      ? ".webp"
-      : ".png";
-  const base = still
-    ? path.replace("/api/season-still/", "/runtime/still/")
-    : path.replace("/api/scene-map/", "/runtime/map/");
-  const res = await fetch(appPath(base + suffix), {
+  const res = await fetch(mapPartPath(path, part), {
     method: "GET",
     mode: "same-origin",
     credentials: "same-origin",

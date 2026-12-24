@@ -397,6 +397,7 @@ test("native head starts require observed cache hits or fast transfers; progress
     entry = program,
     uploading,
     cacheKey,
+    firstPart,
   ) => {
     const signal = new AbortController();
     let callback,
@@ -412,11 +413,13 @@ test("native head starts require observed cache hits or fast transfers; progress
       performance: {
         now: () => now,
         getEntriesByName: (url) => [
-          url === origin + "/api/files/a.jpg"
-            ? master
-            : url === origin + "/app.js"
-              ? program
-              : entry,
+          url === origin + "/api/files/" + "a".repeat(64) + "-part6-0.bin"
+            ? firstPart
+            : url === origin + "/api/files/a.jpg"
+              ? master
+              : url === origin + "/app.js"
+                ? program
+                : entry,
         ],
       },
       PerformanceObserver: class {
@@ -438,8 +441,8 @@ test("native head starts require observed cache hits or fast transfers; progress
         alarm = null;
       },
     };
-    preferNative(
-      split ? { staticMaster: 100, hash: "a".repeat(64) } : { path: "/api/files/a.jpg" },
+    const stage = preferNative(
+      split ? { staticMaster: 16384000, hash: "a".repeat(64) } : { path: "/api/files/a.jpg" },
       origin + "/app.js",
       signal.signal,
       () => calls++,
@@ -450,6 +453,10 @@ test("native head starts require observed cache hits or fast transfers; progress
     return {
       signal,
       calls: () => calls,
+      stage: (time) => {
+        now = time;
+        stage?.();
+      },
       stops: () => stops,
       ms: () => ms,
       timers: () => timers,
@@ -666,6 +673,53 @@ test("native head starts require observed cache hits or fast transfers; progress
     [measured, { ...sameTick, transferSize: 300 }],
     [before, wire(445, 478, 480, 531056)], // low even at the map rate
   ]) assert.equal(witness(first, second).calls(), 1);
+  // A queued tiny module is not evidence of a fast connection. An actual
+  // subsequent public source transfer can independently establish that rate.
+  const delayed = wire(146.7, 162.8, 163.3, 59228);
+  const part = wire(191, 192.2, 211.9, 6291456);
+  const fromPart = (item, code = delayed, main = quick) =>
+    setup(code, null, {}, true, main, undefined, undefined, item);
+  const proven = fromPart(part);
+  assert.equal(proven.calls(), 0, "measured master arrived after delayed code");
+  proven.emit(quick);
+  assert.equal(proven.calls(), 0);
+  proven.emit(miss);
+  assert.equal(proven.calls(), 1);
+  for (const invalid of [
+    hit, { ...part, responseStatus: 206 }, { ...part, workerStart: 1 },
+    { ...part, encodedBodySize: 300 }, { ...part, transferSize: 0 },
+    { ...part, requestStart: 155 }, { ...part, responseEnd: 401 },
+    wire(400, 401, 407, 6291456),
+  ]) assert.equal(fromPart(invalid).calls(), 1);
+  assert.equal(fromPart(part, delayed, hit).calls(), 1);
+  assert.equal(fromPart(part, { ...delayed, workerStart: 1 }).calls(), 1);
+  assert.equal(fromPart(part, queuedCode).calls(), 1);
+  // Season downloads start only after the verified packet is staged. One
+  // real transition counts, repeated render ticks cannot restart the clock.
+  let active = false;
+  const phases = setup(quick, quick, {}, false, quick, () => active);
+  phases.emit(quick, "/runtime/map/details", 330);
+  const beforeStage = phases.timers();
+  phases.stage(360);
+  assert.equal(phases.timers(), beforeStage);
+  active = true;
+  phases.stage(500);
+  phases.stage(660);
+  assert.equal(phases.timers(), beforeStage + 1);
+  assert.equal(phases.ms(), 400);
+  active = false;
+  phases.emit(quick, "/runtime/map/season", 770);
+  assert.equal(phases.ms(), 230);
+  phases.stage(990);
+  phases.alarm();
+  assert.equal(phases.calls(), 1);
+  active = true;
+  phases.stage(1001);
+  assert.equal(phases.calls(), 1);
+  const failedSeason = setup(quick, quick, {}, false, quick, () => true);
+  failedSeason.stage(390);
+  failedSeason.emit(miss);
+  assert.equal(failedSeason.calls(), 1);
   const mixed = setup(quick, hit);
   assert.equal(mixed.calls(), 0);
   mixed.signal.abort();

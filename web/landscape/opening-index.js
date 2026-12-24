@@ -1,4 +1,5 @@
-import { appPath } from "../appPath.js";
+import { appPath, mapPartPath } from "../appPath.js";
+import { mapParts } from "../../sky/maps.js";
 
 // Only a currently installed catalogue may supply the optional index. Never
 // consult imported desktop data, named routes or query parameters for it.
@@ -165,16 +166,31 @@ export function preferNative(
     const program = latest(moduleURL);
     // The caller may be a small lazy renderer chunk. Check its own timing
     // as well as the module containing this catalogue, never a URL pattern.
+    const sameOrigin = moduleURL.startsWith(origin + "/");
+    function freshMaster() {
+      if (!map.staticMaster || cacheKey || !wireResponse(program) || !throughput(program, false))
+        return false;
+      // A small renderer response can be queued behind other requests.
+      // Require an independent, later wire transfer of this exact source.
+      // Its bytes alone must pay for the entire interval, including the JS.
+      const [part] = mapParts(map.staticMaster);
+      const url = mapPartPath(`/api/files/${map.hash}`, part);
+      const first = latest(origin + url);
+      return (
+        fast(first, true) &&
+        first.decodedBodySize === part.end + 1 &&
+        first.requestStart >= program.responseEnd &&
+        entryRate(first.encodedBodySize, first.responseEnd - program.requestStart)
+      );
+    }
     const quick =
-      moduleURL.startsWith(origin + "/") &&
-      fast(program) &&
-      fastCatalogue(performance);
+      sameOrigin && fastCatalogue(performance) && (fast(program) || freshMaster());
     // A split public master may already have passed the cache byte check
     // before fresh renderer code arrives. It earns only a cache head start:
     // no network map, however fast, can sustain this hint on its own.
     const verified =
       map.staticMaster && cacheKey && cacheKey === map.hash &&
-      moduleURL.startsWith(origin + "/") && wireResponse(program);
+      sameOrigin && wireResponse(program);
     const onTrack = (r) => cached(r) || (quick && fast(r));
     if (
       (!cached(program) && !quick && !verified) ||
@@ -241,6 +257,15 @@ export function preferNative(
     watcher.observe({ type: "resource", buffered: true });
     signal.addEventListener("abort", stop, { once: true });
     progress();
+    // The verified packet has moved from the network into GPU staging.
+    // That is one real phase change even when season downloads cannot start
+    // until staging finishes. Keep observing misses and the original deadline.
+    let staged = false;
+    return () => {
+      if (done || !watcher || staged || !uploading?.()) return;
+      staged = true;
+      progress();
+    };
   } catch {
     start();
   }

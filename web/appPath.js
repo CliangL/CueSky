@@ -24,3 +24,17 @@ export function appRoute(pathname = location.pathname) {
     ? pathname.slice(appPrefix.length) || "/"
     : pathname;
 }
+
+// Use one route for both the transfer and its read-only timing lookup.
+export function mapPartPath(path, part) {
+  const still = path.startsWith("/api/season-still/");
+  const suffix = part.query
+    ? "-part6-" + part.query.slice("?part6=".length) + ".bin"
+    : still
+      ? ".webp"
+      : ".png";
+  const base = still
+    ? path.replace("/api/season-still/", "/runtime/still/")
+    : path.replace("/api/scene-map/", "/runtime/map/");
+  return appPath(base + suffix);
+}
