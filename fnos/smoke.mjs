@@ -65,6 +65,17 @@ export async function smoke(socketPath, restart) {
     const refs = Object.values(initial.openings ?? {}).flat();
     async function checkOpeningAccess(allowed) {
       if (!refs.length) return;
+      const home = await fetch(appPath("/"));
+      assert.equal(home.status, allowed ? 200 : 303);
+      const hints = ["/catalog.json", "/api/runtime", "/api/desktop-starter"]
+        .map(path => `<${prefix}${path}>; rel=preload; as=fetch; crossorigin; fetchpriority=low`)
+        .join(", ");
+      assert.equal(home.headers.get("link"), allowed ? hints : null);
+      if (!allowed) {
+        const login = await fetch(appPath("/login"));
+        assert.equal(login.status, 200);
+        assert.equal(login.headers.get("link"), null);
+      }
       const response = await catalogue();
       assert.equal(response.status, allowed ? 200 : 401);
       if (allowed) assert.deepEqual((await response.json()).openings, initial.openings);

@@ -791,6 +791,15 @@ export async function createCueServer({
             "Content-Length": catalog.length,
           })
           .end(req.method === "HEAD" ? undefined : catalog);
+      // After access checks, overlap only the three ordinary, same-origin
+      // bootstrap reads with JS. Never speculate on a profile or scene. The
+      // client still performs its no-store reads if hints are not supported.
+      if (view.transfers.size && req.method === "GET" && !req.headers.range &&
+          (raw === "/" || raw === "/index.html")) {
+        res.setHeader("Link", ["/catalog.json", "/api/runtime", "/api/desktop-starter"]
+          .map(path => `<${base}${path}>; rel=preload; as=fetch; crossorigin; fetchpriority=low`)
+          .join(", "));
+      }
       if (req.cueskyGateway && path === "index.html") {
         const html = await readFile(join(dist, "index.html"), "utf8");
         const body = Buffer.from(

@@ -1189,3 +1189,28 @@ test("only active signed opening bytes are served; neither raw inputs nor dist c
     assert.equal((await get(missing, { headers })).status, 404);
   assert.equal((await get(path, { method: "POST" })).status, 405);
 });
+
+test("only an authorized opening-enabled home hints the three existing bootstrap reads", async (t) => {
+  const hash = sha("optional");
+  const library = {
+    catalog: { wallpapers: [] },
+    openings: { [sha("scene")]: [{ hash }] },
+    files: new Map([[`/runtime/opening/${hash}.bin`, {}]]),
+    async close() {},
+  };
+  const { get } = await fixture(t, { accountsEnabled: true, loadLibrary: async () => library });
+  const hints = ["/catalog.json", "/api/runtime", "/api/desktop-starter"]
+    .map(path => `<${path}>; rel=preload; as=fetch; crossorigin; fetchpriority=low`)
+    .join(", ");
+  for (const path of ["", "index.html?from=home"]) {
+    const response = await get(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("link"), hints);
+  }
+  for (const path of ["setup", "admin", "api/runtime", "catalog.json", "missing"])
+    assert.equal((await get(path, { redirect: "manual" })).headers.get("link"), null);
+  assert.equal((await get("", { method: "HEAD" })).headers.get("link"), null);
+  assert.equal((await get("", { headers: { Range: "bytes=0-1" } })).headers.get("link"), null);
+  const legacy = await fixture(t);
+  assert.equal((await legacy.get("")).headers.get("link"), null);
+});
