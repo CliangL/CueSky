@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 v0.2.0-beta.5](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
+**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 v0.2.0-beta.5](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -145,6 +145,42 @@ docker compose -f community/compose.release.yaml up -d
 **看不到江南田园的下载卡片怎么办？**
 
 请核对[发行镜像版本](community/UPGRADE.md)，在「壁纸与天气」检查更新。下载由安装主机发起。若 NAS 连接不上下载源，可通过[壁纸中心](community/gallery/README.md)导入已取得的官方壁纸文件。
+
+## 更新日志
+
+截至 2026 年 12 月 24 日，继 [0.1.0 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.1.0-beta.3) 的多设备桌面同步之后，GitHub 新增了五个程序预发布版。飞牛使用独立的安装包版本号。
+
+### 程序预发布版 · 2026 年 12 月 23 日
+
+| 版本与下载 | 主要变化 | 运行检查 |
+| --- | --- | --- |
+| [0.2.0 Beta 5](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.5) | **缩短首屏等待** · 4K 原图和动态贴图可以同时加载，完整动态画面准备好后，预览图再淡出。直达江南田园时只预载当前场景；在线预览再次打开雪山湖泊时，可复用已校验的原图。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51260234915) |
+| [0.2.0 Beta 4](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.4) | **云雾、雨丝与水面联动** · 雪山湖泊和江南田园共用一套风场。低云和山雾会向远处飘、向眼前移动，也会被山体遮挡；雨丝和水面波纹随风向、风速和降雨强度变化。原有 4K 素材和已安装的壁纸都能继续使用。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51252405634) |
+| [0.2.0 Beta 3](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.3) | **修复触屏误删** · 进入「编辑布局」后，点一下图标就能修改卡片。手机上拖动图标和点击减号分开处理，减少整理桌面时误删快捷方式的情况。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51230510998) |
+| [0.2.0 Beta 2](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.2) | **桌面编辑、备份与升级** · 打开主页先看到 1080p 模糊预览，动态画面就绪后渐显。长按网址进入编辑，拖到左侧可换分组，点减号可移除。支持下载、删除指定桌面备份和导入本地备份。在线预览接入微博热榜、新闻头条和公开 HTTPS RSS。旧版单机 Compose 可迁移，启用宿主机更新服务后，管理员能在设置中确认升级；升级失败会自动恢复。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51226724753) |
+| [0.2.0 Beta 1](https://github.com/CliangL/CueSky/releases/tag/v0.2.0-beta.1) | **手机与折叠屏** · 手机横竖屏切换、折叠屏展开时，图标会按可用宽度重新排列。修复侧栏偏移和滚动露黑，保留四季背景和动态天气。右上角可以一键切换内外网网址，鼠标移入快捷图标时会轻晃一次。新增程序和壁纸更新提醒，由用户决定是否安装。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51210118038) |
+
+### 飞牛安装包 · 2026 年 12 月 23–24 日
+
+以下是基于 0.2.0 Beta 5 的适配与测试记录，包含部分 Node 和 Docker 候选包共用的改动。**1.0.10 是飞牛测试包版本，不代表应用商店已上架，也不包含在上方的 Beta 5 下载中。**
+
+| 包版本 | 主要变化 |
+| --- | --- |
+| 1.0.10 | 管理后台移入「设置 → 通用」，左侧保留分类，右侧逐级进入访问权限、壁纸管理和服务与网络。通用设置显示可识别的局域网及公网入口。管理员和子账号均可使用 6 位纯数字密码。 |
+| 1.0.9 | 商店显示名称改为「CueSky 动态壁纸/导航」，更新简介，保留原图标和桌面短名称 CueSky。 |
+| 1.0.8 | 移除第三方在线曲目检索。音乐卡片只搜索和播放本机导入的音频及当前账号获授权的 NAS 音乐，支持按歌名、歌手、专辑和文件夹组合搜索。 |
+| 1.0.7 | 音乐卡片可直接搜索，新增播放列表、收藏和历史。新桌面内置 Solidot、少数派、BBC 中文；旧桌面可恢复缺少的订阅，单个订阅源超时不再拖住其他来源。 |
+| 1.0.6 | 修复壁纸缩略图，精简主页和设置。新增管理员、普通子账号和密码重置，账号间桌面数据隔离。可按账号关联授权的 NAS 音乐目录并播放，也曾试验在线曲目检索。 |
+| 1.0.5 | 修复局域网和 HTTP 域名访问时壁纸只显示静态画面的问题。点击飞牛桌面图标可在浏览器独立打开主页。 |
+| 1.0.4 | 修复从应用中心打开后找不到页面的问题。 |
+| 1.0.3 | 改为飞牛原生安装包，内置 Node.js 运行环境和雪山湖泊壁纸。新用户无需安装 Docker，也无需另拉镜像。 |
+| 1.0.2 | 安装时复用本机已有的对应版本镜像，减少重复下载。新设备首次安装仍需联网拉取镜像。 |
+| 1.0.1 | 修复网关路径下动态资源加载失败、升级后入口失效等问题。支持卸载时选择保留或删除数据，程序更新交给飞牛应用中心。 |
+| 1.0.0 | 首个飞牛测试包。通过飞牛统一网关进入主页，首次设密由飞牛管理员操作，应用数据保存在 NAS。 |
+
+升级前请备份数据和配置。早期飞牛测试包 `cuesky` 与原生包 `com.cliang.cuesky` 使用不同包名，数据不会自动迁移。公网地址仅在识别到入口时显示，应用不会自动开启端口映射。
+
+[程序提交对照](https://github.com/CliangL/CueSky/compare/v0.1.0-beta.3...v0.2.0-beta.5) · [飞牛早期提交（至 1.0.1）](https://github.com/CliangL/CueSky/compare/v0.2.0-beta.5...a925a74614a552b07566525390c5c9221f196ae0) · [全部预发布版](https://github.com/CliangL/CueSky/releases)
 
 ## 一起聊聊 CueSky
 
