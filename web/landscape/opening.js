@@ -1,7 +1,7 @@
 import { fetchOpening } from "./opening-data.js";
 import { openingSurface } from "./opening-gl.js";
 
-import { installed, openingChoice } from "./opening-index.js";
+import { installed, openingChoice, preferNative } from "./opening-index.js";
 export function createOpening(world, season, wake) {
   if (
     !installed ||
@@ -93,7 +93,10 @@ export function createOpening(world, season, wake) {
         if (full || document.getElementById("root")?.dataset.sunrise !== "")
           return close();
         job = { map, ...choice, abort: new AbortController() };
-        void load(job);
+        const task = job;
+        preferNative(map, import.meta.url, task.abort.signal, () => {
+          if (job === task && catalogue === installed) void load(task);
+        });
         return;
       }
       if (!job.surface) return;

@@ -350,3 +350,96 @@ test("only the active, verified scene and phase may request an opening; unknown 
   assert.equal(pick("autumn"), undefined);
   assert.equal(pick("winter"), undefined);
 });
+
+test("only a witnessed resource hit can give the native path a head start; progress, misses, stalls and teardown are bounded", async () => {
+  const { preferNative } = await import("../web/landscape/opening-index.js");
+  const hit = { transferSize: 0, decodedBodySize: 256, responseStatus: 200 };
+  const miss = { ...hit, transferSize: 556 };
+  const setup = (program = hit, master = hit, changes = {}) => {
+    const signal = new AbortController();
+    let callback,
+      alarm,
+      stops = 0,
+      calls = 0,
+      ms = 0,
+      now = 0;
+    const origin = "https://example.invalid";
+    const options = {
+      location: { origin },
+      performance: {
+        now: () => now,
+        getEntriesByName: (url) => [
+          url === origin + "/api/files/a.jpg" ? master : program,
+        ],
+      },
+      PerformanceObserver: class {
+        constructor(fn) {
+          callback = fn;
+        }
+        observe() {}
+        disconnect() {
+          stops++;
+        }
+      },
+      setTimeout(fn, delay) {
+        alarm = fn;
+        ms = delay;
+        return 1;
+      },
+      clearTimeout() {
+        alarm = null;
+      },
+    };
+    preferNative(
+      { path: "/api/files/a.jpg" },
+      "module",
+      signal.signal,
+      () => calls++,
+      { ...options, ...changes },
+    );
+    return {
+      signal,
+      calls: () => calls,
+      stops: () => stops,
+      ms: () => ms,
+      alarm: () => alarm?.(),
+      emit: (entry, path = "/runtime/map/a.png", time = 0) => {
+        now = time;
+        callback({ getEntries: () => [{ name: origin + path, ...entry }] });
+      },
+    };
+  };
+  for (const e of [
+    miss,
+    { ...hit, decodedBodySize: 0 },
+    { ...hit, responseStatus: 404 },
+    null,
+  ]) {
+    assert.equal(setup(e).calls(), 1);
+    assert.equal(setup(hit, e).calls(), 1);
+  }
+  assert.equal(setup(hit, hit, { PerformanceObserver: null }).calls(), 1);
+  assert.equal(setup(hit, hit, { performance: {} }).calls(), 1);
+  const a = setup();
+  assert.equal(a.calls(), 0);
+  a.emit(miss, "/api/weather");
+  assert.equal(a.calls(), 0);
+  a.emit(miss);
+  a.alarm();
+  assert.equal(a.calls(), 1);
+  assert.equal(a.stops(), 1);
+  const b = setup();
+  b.emit(hit);
+  const initial = b.ms();
+  assert(initial > 0 && initial < 1000);
+  b.emit(hit, "/runtime/map/b.png", 950);
+  assert(b.ms() <= 50);
+  b.alarm();
+  assert.equal(b.calls(), 1);
+  const c = setup();
+  c.signal.abort();
+  c.alarm();
+  c.emit(miss);
+  assert.equal(c.calls(), 0);
+  assert.equal(c.stops(), 1);
+});
