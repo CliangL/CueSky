@@ -2,7 +2,7 @@ import { cloudCapabilities } from "../../sky/cloud-profile.js";
 import { checkPacket } from "../../sky/manifest.js";
 import { requiredMaps } from "../../sky/maps.js";
 import { outputSize } from "./plan.js";
-import { resourceLoader, samePacket } from "./loader.js";
+import { keepPendingMaps, resourceLoader, samePacket } from "./loader.js";
 import { coverCrop, verticalLimit } from "../skyProjection.js";
 import { focusTrack } from "./conditions.js";
 import { createEnvironmentTrack } from "../environment.js";
@@ -673,7 +673,8 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
     draw,
     clear,
     imageLoaded() {
-      if (waiting !== "image" || !loader.pending) clear();
+      if (!keepPendingMaps(waiting, loader.pending, url, previous, image))
+        clear();
     },
     get measuredLake() {
       return measuredLake();

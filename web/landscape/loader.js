@@ -23,6 +23,34 @@ export function samePacket(previous, map) {
   );
 }
 
+// HTMLImageElement.complete can flip before `load` is dispatched. A draw
+// in that gap moves from waiting for the image to waiting for maps. Do not
+// tear down this exact in-flight set on the late notification. A changed
+// URL, revision, material packet or GL state still goes through draw/reset.
+export function keepPendingMaps(waiting, pending, source, packet, image) {
+  if (!pending) return false;
+  if (waiting === "image") return true;
+  if (
+    waiting !== "maps" ||
+    !packet?.native ||
+    packet.draft ||
+    packet.resources?.version !== 2 ||
+    !packet.revision ||
+    !packet.hash ||
+    !source ||
+    !image.complete ||
+    image.naturalWidth !== packet.width ||
+    image.naturalHeight !== packet.height
+  )
+    return false;
+  const key = image.dataset?.originalKey;
+  return key
+    ? key === source &&
+        key === packet.hash &&
+        image.dataset.originalPending === undefined
+    : (image.src || image.currentSrc) === source;
+}
+
 // Keep the original visible while checking the entire bundle. Installation
 // is atomic: old requests cannot alter a replacement wallpaper or context.
 export function resourceLoader(wake, prepare = () => import("./material.js")) {

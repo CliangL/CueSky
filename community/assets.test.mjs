@@ -443,3 +443,53 @@ test("only a witnessed resource hit can give the native path a head start; progr
   assert.equal(c.calls(), 0);
   assert.equal(c.stops(), 1);
 });
+
+test("an image that became complete before its load event must not restart a pending authenticated map set", async () => {
+  const { keepPendingMaps } = await import("../web/landscape/loader.js");
+  const hash = "a".repeat(64);
+  const packet = {
+    hash,
+    width: 3840,
+    height: 2402,
+    native: true,
+    revision: "b".repeat(64),
+    resources: { version: 2 },
+  };
+  const master = {
+    complete: true,
+    naturalWidth: 3840,
+    naturalHeight: 2402,
+    dataset: { originalKey: hash },
+    src: "blob:one",
+  };
+  const retain = (
+    img = master,
+    old = hash,
+    map = packet,
+    phase = "maps",
+    pending = true,
+  ) => keepPendingMaps(phase, pending, old, map, img);
+  assert(retain());
+  assert(retain(master, hash, packet, "image"));
+  assert(retain({ ...master, dataset: {}, src: "local" }, "local"));
+  assert(!retain({ ...master, dataset: {}, src: "replacement" }, "local"));
+  assert(
+    !retain({ ...master, dataset: { originalKey: hash, originalPending: "" } }),
+  );
+  assert(!retain({ ...master, naturalHeight: 10 }));
+  assert(!retain({ ...master, complete: false }));
+  assert(!retain(master, hash, { ...packet, hash: "other" }));
+  assert(!retain(master, hash, { ...packet, draft: true }));
+  assert(!retain({ ...master, dataset: {} }, master.src, { ...packet, hash: null }));
+  assert(!retain(master, hash, { ...packet, resources: { version: 1 } }));
+  assert(!retain(master, hash, packet, "maps", false));
+  assert(!retain(master, hash, packet, "image", false));
+  assert(!retain(master, hash, null));
+  assert(!retain(master, hash, { ...packet, revision: undefined }));
+  assert(!retain(master, hash, { ...packet, native: false }));
+  assert(
+    !retain({ ...master, dataset: {}, src: "", currentSrc: "new" }, "old"),
+  );
+  for (const phase of [null, "gpu", "season"])
+    assert(!retain(master, hash, packet, phase));
+});
