@@ -65,24 +65,28 @@ function cached(entry) {
     entry.decodedBodySize > 0
   );
 }
-function promptResponse(entry) {
+function wireResponse(entry) {
   return (
     entry?.responseStatus === 200 &&
     !entry.workerStart &&
     entry.requestStart > 0 &&
     entry.responseStart >= entry.requestStart &&
-    entry.responseStart - entry.requestStart <= 16 &&
     entry.decodedBodySize > 0 &&
     entry.encodedBodySize > 0 &&
     entry.transferSize >= entry.encodedBodySize
   );
+}
+function promptResponse(entry) {
+  return wireResponse(entry) && entry.responseStart - entry.requestStart <= 16;
 }
 // Compiling a second canvas can delay input on a fast cold start. Require
 // real wire bytes and a measurable body interval, not just a low RTT. The
 // catalogue module must sustain 32 KiB/ms including the round trip. Allow
 // for concurrent transfers and the fixed overhead of small map parts.
 function fast(entry, program = false) {
-  if (!promptResponse(entry)) return false;
+  return promptResponse(entry) && throughput(entry, program);
+}
+function throughput(entry, program) {
   const { requestStart, responseStart, responseEnd, encodedBodySize } = entry;
   const elapsed = responseEnd - requestStart;
   return (
@@ -168,6 +172,8 @@ export function preferNative(
       if (left <= 0) return expired();
       timer = host.setTimeout(expired, Math.min(400, left));
     }
+    let transferred = false,
+      skippedDelay = false;
     watcher = new host.PerformanceObserver((list) => {
       if (done || !watcher) return;
       let measured = false;
@@ -182,7 +188,22 @@ export function preferNative(
           promptResponse(r)
         )
           continue;
-        if (!onTrack(r)) return start();
+        if (!onTrack(r)) {
+          // After real map progress, a single late first byte can still
+          // deliver at the stricter entry rate (including the wait). It
+          // cannot renew the timer, excuse another miss or seed a fast path.
+          if (
+            transferred &&
+            !skippedDelay &&
+            wireResponse(r) &&
+            throughput(r, true)
+          ) {
+            skippedDelay = true;
+            continue;
+          }
+          return start();
+        }
+        if (!cached(r)) transferred = true;
         measured = true;
       }
       if (measured) progress();

@@ -515,6 +515,51 @@ test("native head starts require observed cache hits or fast transfers; progress
     invalid.emit({ ...tiny, ...change });
     assert.equal(invalid.calls(), 1);
   }
+  // One high-throughput map may queue for the first byte. It cannot
+  // establish speed, reset the stall timer or excuse a second outlier.
+  const queued = {
+    ...quick,
+    encodedBodySize: 3311164,
+    decodedBodySize: 3311164,
+    transferSize: 3311464,
+    responseStart: 28.2,
+    responseEnd: 52.7,
+  };
+  const burst = setup(quick, quick);
+  burst.emit(quick);
+  const lease = burst.timers();
+  burst.emit(queued);
+  assert.equal(burst.calls(), 0, "single queued map started a second canvas");
+  assert.equal(burst.timers(), lease);
+  burst.emit(quick);
+  assert.equal(burst.timers(), lease + 1);
+  burst.emit(queued);
+  assert.equal(burst.calls(), 1);
+  assert.equal(burst.stops(), 1);
+  const late = setup(quick, quick);
+  late.emit(quick);
+  late.emit(queued);
+  late.alarm();
+  assert.equal(late.calls(), 1);
+  for (const unproven of [setup(), setup(quick, quick)]) {
+    unproven.emit(hit);
+    unproven.emit(queued);
+    assert.equal(unproven.calls(), 1);
+  }
+  for (const change of [
+    { responseEnd: 112 }, // below the entry-rate threshold including RTT
+    { responseEnd: 28.2 },
+    { workerStart: 1 },
+    { responseStatus: 206 },
+    { transferSize: 300 },
+    { requestStart: 0 },
+    { decodedBodySize: 0 },
+  ]) {
+    const trial = setup(quick, quick);
+    trial.emit(quick);
+    trial.emit({ ...queued, ...change });
+    assert.equal(trial.calls(), 1);
+  }
   const mixed = setup(quick, hit);
   assert.equal(mixed.calls(), 0);
   mixed.signal.abort();
