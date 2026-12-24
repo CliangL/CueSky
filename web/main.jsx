@@ -1,7 +1,7 @@
 import { fastCatalogue, installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
-import { refreshCatalogue } from "../preview/full/runtime.js";
+import { previews, refreshCatalogue } from "../preview/full/runtime.js";
 import { DevicePage, useDeviceConnections } from "./DeviceConnections";
 import { Images } from "lucide-react";
 import "../preview/full/desktop.css";
@@ -258,46 +258,21 @@ const phoneViewport = matchMedia(
   "(max-width: 767px), (pointer: coarse) and (hover: none), (horizontal-viewport-segments: 2), (vertical-viewport-segments: 2)",
 );
 import { syncDesktop } from "../preview/full/runtime.js";
-// Resolve only approved public scenes. Do not accept URLs, coordinates or
-// arbitrary wallpaper IDs from the fragment.
-function linkedScene(catalog) {
-  const hash = location.hash;
-  const config = {
-    city: "成都",
-    lat: 30.67,
-    lon: 104.06,
-    landscape: true,
-    weatherFx: true,
-    opacity: 100,
-    shade: 0,
-    previewHash: hash,
-  };
-  if (hash === "#preview-jiangnan") {
-    const scene = catalog.wallpapers?.find((w) => w.id === "w-f67db774d480");
-    if (!scene) return null;
-    config.wall = scene.wall;
-  } else if (hash !== "#preview-alpine") return null;
-  // The caller has a desktop config, not a pristine scene catalog. A saved
-  // wall, city or shade must never override the requested preview.
-  const {alpine,title,wallpapers=[]}=catalog;
-  return publicConfig(config, {alpine,title,wallpapers});
-}
-
 // Keep the preview separate from saved desktop settings and live weather.
 // The regular controls already start at the cloudy summer sunset.
-function usePublicModal(catalog) {
-  const [linked, setLinked] = useState(() => linkedScene(catalog));
+function usePublicModal() {
+  const [linked, setLinked] = useState(() => previews.linked(location.hash));
   const [modal, open] = useState(linked ? "background" : "");
   useEffect(() => {
     function sync() {
-      const next = linkedScene(catalog);
+      const next = previews.linked(location.hash);
       if (!next && !linked) return;
       setLinked(next);
       open(next ? "background" : "");
     }
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, [linked,catalog]);
+  }, [linked]);
   function exitPreview() {
     if (linked) {
       if (location.hash === linked.previewHash)
@@ -310,7 +285,13 @@ function usePublicModal(catalog) {
     }
     open("");
   }
-  return [modal, open, linked, exitPreview];
+  function refreshLink() {
+    if (!linked) return;
+    const fresh = previews.linked(location.hash);
+    setLinked(fresh);
+    if (!fresh) open("");
+  }
+  return [modal, open, linked, exitPreview, refreshLink];
 }
 
 function Desktop({ initial, locked }) {
@@ -325,7 +306,7 @@ function Desktop({ initial, locked }) {
     [wallpapers, listWallpapers] = useState(initial.config?.wallpapers),
     [page, go] = useState(0),
     [mobile, setMobile] = useState(phoneViewport.matches),
-    [modal, open, linkedScene, exitPreview] = usePublicModal(initial.config),
+    [modal, open, linkedScene, exitPreview, refreshLink] = usePublicModal(),
     [edit, mode] = useState(false),
     [tab, pick] = useState("常用"),
     [preview, previewWeather] = useState(null),
@@ -919,6 +900,7 @@ function Desktop({ initial, locked }) {
     wallpapers,
     async libraryChanged() {
       const { catalog, version } = await refreshCatalogue();
+      refreshLink();
       listWallpapers(catalog.wallpapers);
       const reconcile = (config) => {
         const { wallpapers, ...next } = publicConfig(config, catalog);
@@ -1276,8 +1258,8 @@ function App() {
         // Start the selected full-resolution still before the grid mounts and
         // its icons compete for connections. Never hint a path before login.
         const saved = state.config ?? {};
-        const active = linkedScene(saved) ?? saved;
-        const { wall, wallSky, wallpapers, alpine } = active;
+        const active = previews.linked(location.hash) ?? saved;
+        const { wall, wallSky, alpine } = active;
         // Only overlap shared player code, never another scene's bytes.
         if (!phoneViewport.matches && openings?.[(wall ? wallSky : alpine)?.revision] && !fastCatalogue())
           void import("./weatherScene.js").catch(() => {});
@@ -1289,17 +1271,10 @@ function App() {
           // retains control of all capability checks, map downloads and GL.
           if (alpine.resources?.version === 2)
             void import("./landscape/material.js").catch(() => {});
-        } else if (
-          !phoneViewport.matches &&
-          wallSky?.seasonId &&
-          wallSky.path === wall &&
-          /^\/api\/files\/[a-f0-9]{64}\.(jpg|png|webp|gif)$/.test(wall) &&
-          wallpapers?.some(
-            (item) =>
-              item.wall === wall && item.wallSky?.seasonId === wallSky.seasonId,
-          )
-        )
-          preload(wall, { as: "image", fetchPriority: "high" });
+        } else if (!phoneViewport.matches) {
+          const master = previews.master(active);
+          if (master) preload(appPath(master), { as: "image", fetchPriority: "high" });
+        }
         load(state);
       })
       .catch(lock);

@@ -1,17 +1,21 @@
+import { publicConfig, previewDirectory } from "./catalog.js";
 import { setOpenings } from "../../web/landscape/opening-index.js";
 export let previewOnly = false;
 let catalog = {wallpapers: []};
+export let previews = previewDirectory(catalog);
 let loading;
 async function loadCatalog(){
   loading ??= fetch(appPath("/catalog.json"),{cache:"no-store"}).then(r=>{
     if(!r.ok)throw Error("无法读取壁纸目录");
     return r.json();
   }).catch(e=>{loading=undefined;throw e});
-  const {openings,...current}=await loading;
+  const data=await loading;
+  const directory=previewDirectory(data);
+  const {openings,previews: _routes,...current}=data;
+  previews=directory;
   setOpenings(openings);
   catalog=current;
 }
-import { publicConfig } from "./catalog.js";
 import { localCities } from "../../cities.js";
 import { initialWidgets } from "../../web/layout.js";
 import { appPath } from "../../web/appPath.js";
@@ -460,7 +464,11 @@ async function loadDesktop() {
   // An explicit empty list may be intentional, even on a synced desktop.
   stored.feeds ??= structuredClone(starterFeeds);
   const state=await restoreMedia(stored.profileId ? stored : withStarter(stored,items));
+  // Use the approved Pages default only for a fresh or withdrawn selection.
+  // An explicit empty wall is a visitor's choice of the built-in scene.
   state.config=publicConfig(state.config,catalog);
+  if (previewOnly && previews.home && !Object.hasOwn(state.config,"wall"))
+    state.config=publicConfig({...state.config,wall:previews.home},catalog);
   if (remote?.owner) state.ownerDesktop=true;
   if (!accountId) return state;
   state.profileId=accountId;

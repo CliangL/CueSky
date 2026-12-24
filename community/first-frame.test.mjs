@@ -113,3 +113,112 @@ test('losing the opening does not renew the original 20 + 25 second still deadli
   assert.equal(h.root.sunrise, 'leaving');
   h.dispose();
 });
+
+import * as routes from '../preview/full/catalog.js';
+function directory() {
+  const alpine = { hash: 'a'.repeat(64), revision: 'f'.repeat(64) };
+  const wallpapers = ['b', 'c'].map((ch) => {
+    const hash = ch.repeat(64),
+      wall = `/api/files/${hash}.jpg`;
+    return {
+      id: 'w-' + hash.slice(0, 12),
+      wall,
+      wallSky: { path: wall, hash, revision: hash, seasonId: hash },
+    };
+  });
+  const entries = [{ id: 'alpine', wallSky: alpine }, ...wallpapers].map(
+    ({ id, wallSky }, i) => ({
+      id,
+      revision: wallSky.revision,
+      aliases: [['ridge', 'river', 'room'][i]],
+    }),
+  );
+  entries[2].aliases.push('indoor');
+  return {
+    alpine,
+    wallpapers,
+    previews: { version: 1, default: entries[2].id, entries },
+  };
+}
+test('one installed directory drives default, old aliases, renamed and reordered previews', () => {
+  const c = directory(),
+    [river, room] = c.wallpapers;
+  c.wallpapers.reverse();
+  const d = routes.previewDirectory(c);
+  assert.equal(d.home, room.wall);
+  for (const alias of ['room', 'indoor']) {
+    const chosen = d.linked('#preview-' + alias);
+    assert.equal(chosen.wall, room.wall);
+    assert.equal(chosen.wallSky, room.wallSky);
+    assert.equal(chosen.previewHash, '#preview-' + alias);
+    assert.equal(d.master(chosen), room.wall);
+  }
+  assert.equal(d.linked('#preview-river').wall, river.wall);
+  assert(!d.linked('#preview-ridge').wall);
+  for (const hash of [
+    '#preview-constructor',
+    '#preview-__proto__',
+    '#preview-room?x',
+    '#preview-%72oom',
+    '#preview-../room',
+    room.wall,
+    '#preview-' + room.id,
+    '',
+  ])
+    assert.equal(d.linked(hash), null);
+  assert(!d.master({ wall: room.wall, wallSky: river.wallSky }));
+  assert(!d.master({ wall: 'blob:local', wallSky: room.wallSky }));
+  assert(
+    !d.master({
+      wall: room.wall,
+      wallSky: { ...room.wallSky, revision: 'a'.repeat(64) },
+    }),
+  );
+});
+test('withdrawn scenes, bad approval and stale local settings never supply preview URLs', () => {
+  for (const alter of [
+    (c) => c.wallpapers.pop(),
+    (c) => c.previews.entries.pop(),
+    (c) => (c.previews.version = 2),
+    (c) => (c.previews.default = 'unknown'),
+    (c) => (c.previews.entries[2].aliases = ['river']),
+    (c) => (c.previews.entries[1].revision = '0'.repeat(64)),
+    (c) => (c.wallpapers[1].wall = 'https://example.invalid/room'),
+    (c) => (c.previews = null),
+  ]) {
+    const c = directory();
+    alter(c);
+    assert.equal(routes.previewDirectory(c).linked('#preview-room'), null);
+  }
+  const c = directory();
+  const active = routes.publicConfig(
+    { previews: c.previews, wall: 'blob:local' },
+    c,
+  );
+  assert.equal(active.wall, 'blob:local');
+  assert(!Object.hasOwn(active, 'previews'));
+});
+test('legacy links work only for a matching installed scene and do not override a newer table', () => {
+  const c = directory();
+  const hash = 'f67db774d480' + '1'.repeat(52);
+  const wall = '/api/files/' + hash + '.jpg';
+  const row = {
+    id: 'w-' + hash.slice(0, 12),
+    wall,
+    wallSky: { path: wall, hash, revision: hash, seasonId: hash },
+  };
+  c.wallpapers[0] = row;
+  c.previews.entries[1] = {
+    id: row.id,
+    revision: hash,
+    aliases: ['new-river'],
+  };
+  assert.equal(routes.previewDirectory(c).linked('#preview-jiangnan'), null);
+  delete c.previews;
+  const old = routes.previewDirectory(c);
+  assert.equal(old.linked('#preview-jiangnan').wall, wall);
+  assert(!old.linked('#preview-alpine').wall);
+  assert.equal(old.linked('#preview-room'), null);
+  c.wallpapers.shift();
+  assert.equal(routes.previewDirectory(c).linked('#preview-jiangnan'), null);
+});
