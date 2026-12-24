@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspectClient } from "./gateway-check.mjs";
 import { smoke } from "../fnos/smoke.mjs";
+import { sha } from "./gallery/store.mjs";
 import { createCueServer } from "./server.mjs";
 
 test("fnOS: sync real member desktop through the socket with and without Origin, port omitted", async t => {
@@ -15,18 +16,25 @@ test("fnOS: sync real member desktop through the socket with and without Origin,
   await mkdir(music);
   await writeFile(join(root, "index.html"), "<head></head>");
   await writeFile(join(root, "catalog.json"), JSON.stringify({ wallpapers: [] }));
+  const data = Buffer.from("opening"), hash = sha(data), path = "/runtime/opening/" + hash + ".bin";
+  const library = {
+    catalog: { wallpapers: [] }, openings: { [sha("current")]: [{ hash, bytes: data.length }] },
+    files: new Map([[path, { sha256: hash, bytes: data.length, read: async () => data }]]),
+    async close() {},
+  };
   const start = async () => createCueServer({ root, dataDir: join(tmp, "data"), musicRoots: [await realpath(music)],
-    accountsEnabled: true, loadLibrary: async () => null, weather: false,
+    accountsEnabled: true, loadLibrary: async () => library, weather: false,
     fnosOnly: true, fnosPrefix: "/app/com-cliang-cuesky", fnosSocket: socketPath });
   let server = await start();
   const stop = () => new Promise(done => server.close(done));
   t.after(stop);
   await server.gatewayReady;
-  await smoke(socketPath, async () => {
+  const checked = await smoke(socketPath, async () => {
     await stop();
     server = await start();
     await server.gatewayReady;
   });
+  assert.equal(checked, 1);
 });
 
 test("fnOS: lint blocks the old desktop write, dynamic options and hand-written proof headers", () => {

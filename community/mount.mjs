@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openSealed } from "./gallery/sealed.mjs";
 import { infoOrNull } from "./gallery/store.mjs";
-import { validateCatalog, readPackStartup } from "./validate.mjs";
+import { validateCatalog, readPackStartup, readOpeningIndex } from "./validate.mjs";
 
 const publisher = fileURLToPath(new URL("./publisher.pub", import.meta.url));
 
@@ -21,7 +21,7 @@ export async function packagedAlpine(root) {
   return { file, publicKey: publisher };
 }
 
-// Start-up reads only the signed indexes of a previously checked installation.
+// Reopening an installation reads signed indexes, not the transfer bodies.
 // Playback verifies each requested block before handing bytes to the server.
 export async function openLibrary(packs, { check = false, builtin } = {}) {
   assert(
@@ -34,6 +34,7 @@ export async function openLibrary(packs, { check = false, builtin } = {}) {
     files = new Map(),
     scenes = [],
     startup = new Map(),
+    openings = Object.create(null),
     entries = [],
     ids = new Set(),
     seasons = new Set();
@@ -80,6 +81,17 @@ export async function openLibrary(packs, { check = false, builtin } = {}) {
         const map = scene.catalog.alpine ?? scene.catalog.wallpapers[0].wallSky;
         assert(!startup.has(map.hash), "首动场景冲突");
         startup.set(map.hash, () => readPackStartup(scene.catalog, local, scene.startupFormat));
+        // Keep the reference set tied to this pack, never to a global file
+        // lookup. Admission is strict. If optional bytes later deteriorate,
+        // withhold this opening without taking down native playback.
+        const refs = await readOpeningIndex(map, local).catch((error) => {
+          if (check) throw error;
+          console.warn("开场索引不可用，将使用完整壁纸");
+        });
+        if (refs) {
+          assert(!openings[map.revision], "开场场景修订冲突");
+          openings[map.revision] = refs;
+        }
       }
       entries.push({
         ...(base ? { builtin: true } : spec.hash ? { hash: spec.hash } : {}),
@@ -104,7 +116,7 @@ export async function openLibrary(packs, { check = false, builtin } = {}) {
         catalog.wallpapers.push(row);
       }
     }
-    return { catalog, entries, files, startup, close };
+    return { catalog, entries, files, startup, openings, close };
   } catch (error) {
     await close();
     throw error;

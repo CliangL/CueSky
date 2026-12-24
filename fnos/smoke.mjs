@@ -2,7 +2,7 @@
 // Only the HTTP transport is emulated; use the application's real sync client.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { request } from "node:http";
 
 const prefix = "/app/com-cliang-cuesky";
@@ -56,7 +56,33 @@ export async function smoke(socketPath, restart) {
     const owner = { password: secret() };
     const member = { name: "Smoke", role: "user", password: secret(), remember: true };
     assert.equal((await api("account/setup", owner)).authenticated, true);
+    // Use the real prefixed endpoint. A private home must recheck the
+    // session even with a valid validator from an earlier authorized read.
+    const catalogue = () => fetch(appPath("/catalog.json"));
+    const loaded = await catalogue();
+    assert.equal(loaded.status, 200);
+    const initial = await loaded.json();
+    const refs = Object.values(initial.openings ?? {}).flat();
+    async function checkOpeningAccess(allowed) {
+      if (!refs.length) return;
+      const response = await catalogue();
+      assert.equal(response.status, allowed ? 200 : 401);
+      if (allowed) assert.deepEqual((await response.json()).openings, initial.openings);
+      for (const { hash, bytes } of refs) {
+        assert.match(hash, /^[a-f0-9]{64}$/);
+        const path = appPath("/runtime/opening/" + hash + ".bin");
+        const result = await fetch(path, allowed ? {} : {headers: {"If-None-Match": '"' + hash + '"'}});
+        assert.equal(result.status, allowed ? 200 : 401);
+        if (!allowed) continue;
+        assert.match(result.headers.get("cache-control"), /^private, no-cache, must-revalidate$/);
+        const data = Buffer.from(await result.arrayBuffer());
+        assert.equal(data.length, bytes);
+        assert.equal(createHash("sha256").update(data).digest("hex"), hash);
+      }
+    }
+    await checkOpeningAccess(true);
     await api("account/logout", {});
+    await checkOpeningAccess(false);
     // Ordinary owner sessions intentionally expire on process restart.
     const login = await api("account/login", { ...owner, remember: true });
     assert(login.admin && login.remember);
@@ -98,6 +124,7 @@ export async function smoke(socketPath, restart) {
         const afterRestart = await api("profile/desktop");
         assert.equal(afterRestart.user?.id, id);
         assert.equal(afterRestart.revision, 1);
+        await checkOpeningAccess(true);
       }
       await api("profile/logout", {});
       assert.equal((await api("profile/desktop")).user, null);
@@ -114,12 +141,16 @@ export async function smoke(socketPath, restart) {
     const ownerSession = await api("account");
     assert(ownerSession.authenticated && ownerSession.remember);
     await musicRequest("/link", { ...grant, enabled: false });
+    if (refs.length) await api("account/access", { publicHome: false });
     await api("account/logout", {});
     cookies.clear();
     admin = false;
     await api("profile/login", member);
     assert.equal((await folders()).folders.length, 0);
+    await checkOpeningAccess(true);
     await api("profile/logout", {});
+    await checkOpeningAccess(false);
+    return refs.length;
   } finally {
     for (const [key, old] of saved) {
       if (old) Object.defineProperty(globalThis, key, old);
@@ -133,8 +164,9 @@ if (import.meta.main) {
   assert.match(dir, /^\/tmp\/cuesky-smoke-[a-zA-Z0-9]+$/);
   assert.equal(process.env.TRIM_APPDEST, dir + "/target");
   assert.equal(process.env.TRIM_PKGVAR, dir + "/var");
-  await smoke(dir + "/target/app.sock", () => {
+  const checked = await smoke(dir + "/target/app.sock", () => {
     for (const op of ["stop", "start", "status"]) execFileSync("./cmd/main", [op]);
   });
+  console.log("Opening transfers checked:", checked);
   console.log("PASS: isolated socket, accounts, member permissions, music, desktop sync, restart and re-login");
 }

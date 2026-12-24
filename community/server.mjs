@@ -465,10 +465,23 @@ export async function createCueServer({
   }
   function activate(library) {
     const previous = current;
+    // Swap the catalogue and its exact resource allowlist in one generation.
+    // No static fallback, even for a cached URL from a retired installation.
+    const openings = library?.openings;
+    const transfers = new Map();
+    for (const refs of Object.values(openings ?? {})) {
+      for (const { hash } of refs) {
+        const path = "/runtime/opening/" + hash + ".bin";
+        transfers.set(path, library.files.get(path));
+      }
+    }
     current = {
+      transfers,
       library,
       readers: 0,
-      catalog: library && Buffer.from(JSON.stringify(library.catalog)),
+      catalog: library && Buffer.from(JSON.stringify(
+        transfers.size ? { ...library.catalog, openings } : library.catalog,
+      )),
     };
     retire(previous);
   }
@@ -762,6 +775,8 @@ export async function createCueServer({
           .end(body);
       }
       const path = raw === "/" || page ? "index.html" : raw.slice(1);
+      const opening = view.transfers.get(raw);
+      if (opening) return await sendFile(req, res, path, dist, opening);
       const gallery = isGalleryPath(raw);
       if (
         !raw.startsWith("/") ||

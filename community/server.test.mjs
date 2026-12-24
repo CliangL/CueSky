@@ -1160,3 +1160,32 @@ test("fnOS: write proof survives a minute boundary, not expiry or a server resta
   now += 60000;
   assert(!proof.valid(req));
 });
+
+test("only active signed opening bytes are served; neither raw inputs nor dist can fill gaps", async t => {
+  const bytes = Buffer.from("scene-wire"), hash = sha(bytes);
+  const path = "runtime/opening/" + hash + ".bin";
+  const other = "runtime/opening/" + sha("stale") + ".bin";
+  const asset = { bytes: bytes.length, sha256: hash,
+    read: async (start, end) => bytes.subarray(start, end + 1) };
+  const library = {
+    catalog: { wallpapers: [] }, openings: { [sha("active")]: [{ hash, bytes: bytes.length }] },
+    files: new Map([["/" + path, asset], ["/" + other, asset]]), async close() {},
+  };
+  const { get, root } = await fixture(t, { loadLibrary: async () => library });
+  await mkdir(join(root, "runtime/opening"));
+  await writeFile(join(root, other), "stale");
+  assert.deepEqual((await (await get("catalog.json")).json()).openings, library.openings);
+  assert(!("openings" in library.catalog));
+  const result = await get(path);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("cache-control"), "private, no-cache, must-revalidate");
+  assert.equal(result.headers.get("content-type"), "application/octet-stream");
+  assert.equal(await result.text(), "scene-wire");
+  const headers = { "If-None-Match": result.headers.get("etag") };
+  assert.equal((await get(path, { headers })).status, 304);
+  assert.equal((await get(path, { method: "HEAD" })).headers.get("content-length"), String(bytes.length));
+  assert.equal(await (await get(path, { headers: { range: "bytes=1-3" } })).text(), "cen");
+  for (const missing of [other, path.replace(".bin", ".json"), "runtime/startup/" + hash + ".cells"])
+    assert.equal((await get(missing, { headers })).status, 404);
+  assert.equal((await get(path, { method: "POST" })).status, 405);
+});
