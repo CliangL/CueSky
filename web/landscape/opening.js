@@ -1,3 +1,4 @@
+import { checkingMaster } from "./master-upload.js";
 import { fetchOpening } from "./opening-data.js";
 import { openingSurface } from "./opening-gl.js";
 
@@ -108,7 +109,7 @@ export function createOpening(world, season, wake, uploading, image) {
           },
           globalThis,
           uploading,
-          image?.dataset?.originalCached,
+          image?.dataset?.originalCached ?? checkingMaster(image),
         );
         return;
       }

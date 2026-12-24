@@ -1,17 +1,24 @@
 import { checkImageBytes, download } from "./landscape/assets.js";
+import { beginMasterRead } from "./landscape/master-upload.js";
 import { appPath } from "./appPath.js";
 
 // Cache only the published, immutable default PNG. Account and uploaded
 // wallpaper data do not use this cache. Keep one revision on this origin.
-export async function alpineSource(spec, signal) {
+export async function alpineSource(spec, signal, target) {
   const stem = "/api/files/" + spec.hash;
   const key = stem + ".png";
   const cache = await globalThis.caches?.open("cuesky-public-alpine-v1").catch(() => null);
   try {
     const response = await cache?.match(appPath(key));
     if (response) {
-      const bytes = await checkImageBytes(spec, new Uint8Array(await response.arrayBuffer()), signal);
-      return { image: new Blob([bytes], { type: "image/png" }), cached: true };
+      signal.throwIfAborted();
+      const finish = beginMasterRead(target, spec.hash, signal);
+      try {
+        const bytes = await checkImageBytes(spec, new Uint8Array(await response.arrayBuffer()), signal);
+        return { image: new Blob([bytes], { type: "image/png" }), cached: true };
+      } finally {
+        finish?.();
+      }
     }
   } catch {
     signal.throwIfAborted();

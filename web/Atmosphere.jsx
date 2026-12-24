@@ -42,16 +42,17 @@ export function Ambient() {
   return <div className="ambient" ref={ref} style={{ backgroundPosition }} />;
 }
 
-function useStaticMaster(master) {
+function useStaticMaster(master, backdrop) {
   const [result, setResult] = useState(null);
   const { hash, bytes } = master ?? {};
   useEffect(() => {
     setResult(null);
     if (!hash) return;
     const request = new AbortController();
+    const target = backdrop.current;
     let url;
     import("./alpine-source.js")
-      .then(({ alpineSource }) => alpineSource({ hash, bytes }, request.signal))
+      .then(({ alpineSource }) => alpineSource({ hash, bytes }, request.signal, target))
       .then(({ image, cached }) => {
         if (request.signal.aborted) return;
         url = URL.createObjectURL(image);
@@ -64,7 +65,7 @@ function useStaticMaster(master) {
       request.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [hash, bytes]);
+  }, [hash, bytes, backdrop]);
   return hash && result?.hash === hash ? result : null;
 }
 
@@ -103,7 +104,7 @@ export default function Atmosphere({
   // The registered 4K export has the master's exact dimensions and crop.
   // Custom and out-of-version scenes still use the original image.
   const native = sceneMap?.native || sceneMap?.resources?.version === 2;
-  const assembled = useStaticMaster(staticMaster);
+  const assembled = useStaticMaster(staticMaster, backdrop);
   const preferred = assembled?.url ?? (native ? (texture ?? original) : src);
   const fallback = error === preferred;
   const seasonId = native ? sceneMap?.seasonId : undefined;

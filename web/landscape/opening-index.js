@@ -138,7 +138,7 @@ export function preferNative(
   begin,
   host = globalThis,
   uploading,
-  cacheKey,
+  cacheHint,
 ) {
   if (signal.aborted) return;
   let watcher,
@@ -168,7 +168,7 @@ export function preferNative(
     // as well as the module containing this catalogue, never a URL pattern.
     const sameOrigin = moduleURL.startsWith(origin + "/");
     function freshMaster() {
-      if (!map.staticMaster || cacheKey || !wireResponse(program) || !throughput(program, false))
+      if (!map.staticMaster || cacheHint || !wireResponse(program) || !throughput(program, false))
         return false;
       // A small renderer response can be queued behind other requests.
       // Require an independent, later wire transfer of this exact source.
@@ -185,15 +185,15 @@ export function preferNative(
     }
     const quick =
       sameOrigin && fastCatalogue(performance) && (fast(program) || freshMaster());
-    // A split public master may already have passed the cache byte check
-    // before fresh renderer code arrives. It earns only a cache head start:
-    // no network map, however fast, can sustain this hint on its own.
-    const verified =
-      map.staticMaster && cacheKey && cacheKey === map.hash &&
+    // A matched public master (checking or verified) earns only a cache
+    // head start. A network map still ends it, and only a separate verified
+    // key at GPU staging can retire the fallback.
+    const matched =
+      map.staticMaster && cacheHint && cacheHint === map.hash &&
       sameOrigin && wireResponse(program);
     const onTrack = (r) => cached(r) || (quick && fast(r));
     if (
-      (!cached(program) && !quick && !verified) ||
+      (!cached(program) && !quick && !matched) ||
       (!map.staticMaster &&
         (!map.path || !onTrack(latest(origin + appPath(map.path)))))
     )

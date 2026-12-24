@@ -1,3 +1,19 @@
+// A match can arrive before its bytes have been checked. This hint only
+// schedules optional work; it can never authorize a texture or a cache hit.
+const reads = new WeakMap();
+export function beginMasterRead(image, hash, signal) {
+  if (!image || signal.aborted) return;
+  const job = { hash, signal };
+  reads.set(image, job);
+  return () => {
+    if (reads.get(image) === job) reads.delete(image);
+  };
+}
+export function checkingMaster(image) {
+  const job = reads.get(image);
+  if (job && !job.signal.aborted) return job.hash;
+}
+
 // A one-shot alternative to synchronously decoding a large public PNG in
 // texImage2D. Keep the real <img> for display, recovery and slower decoders.
 // This is a colour photograph, not a numeric map: use normal colour handling.

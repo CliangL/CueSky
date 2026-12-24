@@ -58,6 +58,59 @@ test("split master reports a hit only for already cached, verified bytes", async
   assert.equal(requests.length, 2);
 });
 
+test("a provisional master hint belongs only to a matched, live read of this image", async (t) => {
+  const { alpineSource } = await import("../web/alpine-source.js");
+  const { checkingMaster } = await import("../web/landscape/master-upload.js");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "caches", original);
+    else delete globalThis.caches;
+  });
+  let read;
+  const cache = {
+    match: async () => read && { arrayBuffer: () => read.promise },
+    delete: async () => {},
+    put: async () => {},
+    keys: async () => [],
+  };
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { open: async () => cache },
+  });
+  const image = {};
+  const requests = transport(t, () => {
+    assert.equal(checkingMaster(image), undefined, "clear before network fallback");
+    return new Response(data, { headers: png });
+  });
+  const old = new AbortController();
+  const first = read = Promise.withResolvers();
+  const cancelled = alpineSource(spec(data), old.signal, image);
+  assert.equal(checkingMaster(image), undefined, "a lookup is not a match");
+  await turn();
+  assert.equal(checkingMaster(image), spec(data).hash);
+  assert.equal(checkingMaster({}), undefined);
+  old.abort();
+  assert.equal(checkingMaster(image), undefined);
+  read = Promise.withResolvers();
+  const current = alpineSource(spec(data), signal, image);
+  await turn();
+  first.resolve(data);
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(checkingMaster(image), spec(data).hash, "old read cannot clear new hint");
+  read.resolve(data);
+  assert.equal((await current).cached, true);
+  assert.equal(checkingMaster(image), undefined);
+  read = Promise.withResolvers();
+  const corrupt = alpineSource(spec(data), signal, image);
+  await turn();
+  assert.equal(checkingMaster(image), spec(data).hash);
+  read.resolve(new Uint8Array(data.length));
+  assert.equal((await corrupt).cached, false);
+  read = null;
+  assert.equal((await alpineSource(spec(data), signal, image)).cached, false);
+  assert.equal(requests.length, 2);
+});
+
 // The real reader and abort signals run normally. Only advance wall timers.
 function transport(t, reply) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
