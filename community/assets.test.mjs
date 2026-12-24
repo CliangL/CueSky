@@ -862,3 +862,82 @@ test("lake target selection precedes every shader and retains the non-float fall
     hooks.deregister();
   }
 });
+
+test("a verified master bitmap is borrowed once by its exact image and always released", async () => {
+  const { primeMaster, uploadMaster } = await import("../web/landscape/master-upload.js");
+  const image = { src: "blob:test", naturalWidth: 12, naturalHeight: 8 };
+  const blob = new Blob([data], { type: "image/png" });
+  let closed = 0;
+  const bitmap = { width: 12, height: 8, close() { closed++; } };
+  const decode = async (source) => {
+    assert.equal(source, blob);
+    return bitmap;
+  };
+  const read = (source) => source;
+  const stop = primeMaster(image, image.src, blob, decode);
+  await turn();
+  assert.equal(uploadMaster(image, read), bitmap);
+  assert.equal(closed, 1);
+  stop();
+  assert.equal(uploadMaster(image, read), image);
+  assert.equal(closed, 1);
+  primeMaster(image, image.src, blob, decode);
+  await turn();
+  assert.throws(() => uploadMaster(image, () => { throw Error("upload error"); }), /upload error/);
+  assert.equal(closed, 2);
+  for (const change of [{ src: "blob:next" }, { naturalHeight: 9 }, { currentSrc: "blob:other" }]) {
+    const target = { ...image };
+    primeMaster(target, target.src, blob, decode);
+    await turn();
+    Object.assign(target, change);
+    assert.equal(uploadMaster(target, read), target);
+  }
+  assert.equal(closed, 5);
+});
+
+test("an optional decode cannot block native upload, survive cancellation or replace a newer source", async () => {
+  const { primeMaster, uploadMaster } = await import("../web/landscape/master-upload.js");
+  const img = { src: "blob:early", naturalWidth: 12, naturalHeight: 8 };
+  const blob = new Blob([data], {type:"image/png"});
+  let closed = 0;
+  const decode = async () => ({ width: 12, height: 8, close() { closed++; } });
+  const read = (source) => source;
+  const cancel = primeMaster(img, img.src, blob, decode);
+  cancel();
+  await turn();
+  assert.equal(closed, 1);
+  primeMaster(img, img.src, blob, decode);
+  assert.equal(uploadMaster(img, read), img);
+  await turn();
+  assert.equal(closed, 2);
+  const old = primeMaster(img, img.src, blob, decode);
+  img.src = "blob:late";
+  const stop = primeMaster(img, img.src, blob, decode);
+  await turn();
+  old();
+  assert.equal(closed, 3);
+  assert.notEqual(uploadMaster(img, read), img);
+  stop();
+  assert.equal(closed, 4);
+  for (const fail of [null, () => {throw Error("not supported");}, async () => {throw Error("decode");}]) {
+    primeMaster(img, img.src, blob, fail)?.();
+    await turn();
+    assert.equal(uploadMaster(img, read), img);
+  }
+});
+
+test("a verified bitmap expires even when a stalled renderer never uploads", async (t) => {
+  const { primeMaster, uploadMaster } = await import("../web/landscape/master-upload.js");
+  const img = { src: "blob:idle", naturalWidth: 12, naturalHeight: 8 };
+  let closed = 0;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const stop = primeMaster(img, img.src, new Blob([data]), async () => ({
+    width: 12, height: 8, close() { closed++; },
+  }));
+  await turn();
+  t.mock.timers.tick(2000);
+  assert.equal(closed, 1);
+  assert.equal(uploadMaster(img, (source) => source), img);
+  stop();
+  assert.equal(closed, 1);
+});

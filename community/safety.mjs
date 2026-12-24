@@ -9,7 +9,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "62e20cc45579c9435f4419debcc9e07d7fe713e0b062ebd98d128f4c26f7d92b";
+  "2137050548c9cc7a26a6501786e5489bbe3795f19ab9511c216d0d4864f87120";
 const pins = {
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",

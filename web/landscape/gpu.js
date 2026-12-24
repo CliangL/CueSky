@@ -1,3 +1,4 @@
+import { uploadMaster } from "./master-upload.js";
 import { turbulence } from "./grain.js";
 import common from "./shared.glsl?raw";
 import sky from "./sky.glsl?raw";
@@ -229,7 +230,7 @@ export function createGpu(canvas, graph = null) {
     function* prepare(image, area, maps) {
       if (Math.max(image.naturalWidth, image.naturalHeight) > max)
         throw Error("Texture too large");
-      upload(0, image);
+      uploadMaster(image, (source) => upload(0, source));
       gl.generateMipmap(tx);
       gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       if (pipeline) yield;

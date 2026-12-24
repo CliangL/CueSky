@@ -1,3 +1,4 @@
+import { primeMaster } from "./landscape/master-upload.js";
 import { wallpaper } from "./wallpaper";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 const lake=undefined;
@@ -54,7 +55,7 @@ function useStaticMaster(master) {
       .then(({ image, cached }) => {
         if (request.signal.aborted) return;
         url = URL.createObjectURL(image);
-        setResult({ hash, url, cached });
+        setResult({ hash, url, cached, image });
       })
       .catch(() => {
         if (!request.signal.aborted) setResult({ hash, url: null });
@@ -120,6 +121,11 @@ export default function Atmosphere({
   const animated = !!sky && c.landscape !== false;
   const transparent = opacity === 0;
   const revision = sceneMap?.revision;
+  const prime = native && animated && !transparent && !fallback;
+  useEffect(() => {
+    if (!prime || !assembled?.image || document.hidden) return;
+    return primeMaster(backdrop.current, assembled.url, assembled.image);
+  }, [prime, assembled]);
   useLayoutEffect(() => watchFirstFrame(
     document.getElementById("root"), layer.current, world.current, backdrop.current,
     animated, transparent, revision,
