@@ -1,4 +1,4 @@
-import { appPath } from "./appPath.js";
+import { postApi, appPath } from "./appPath.js";
 import { Server, Users } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings } from "./Account";
@@ -521,12 +521,8 @@ const updateResults = {
   success: "版本切换完成，服务运行正常。",
 };
 async function updateRequest(body, signal) {
-  const res = await fetch(appPath("/api/system-update"), {
-    cache:"no-store", redirect:"error", signal,
-    ...(body && {method:"POST", headers:{
-      "Content-Type":"application/json","X-CueSky-Action":"system-update",
-    },body:JSON.stringify(body)}),
-  });
+  const res = body ? await postApi("/api/system-update", body, { signal })
+    : await fetch(appPath("/api/system-update"), { cache:"no-store", redirect:"error", signal });
   if (res.status === 403 || res.status === 401) return {login:true};
   if (res.status === 404) return {legacy:true};
   const data = await res.json();

@@ -1,10 +1,9 @@
-import { appPath } from './appPath.js';
+import { postApi, appPath } from './appPath.js';
 
 export async function musicRequest(path, body, signal) {
-  const res = await fetch(appPath('/api/music' + path), {
-    cache: 'no-store', redirect: 'error', signal,
-    ...(body && {method:'POST', headers:{'X-CueSky-Action':'music','Content-Type':'application/json'},body:JSON.stringify(body)}),
-  });
+  const api = '/api/music' + path;
+  const res = body ? await postApi(api, body, { signal })
+    : await fetch(appPath(api), { cache: 'no-store', redirect: 'error', signal });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) throw Error(data?.error || '暂时无法连接曲库');
   return data;

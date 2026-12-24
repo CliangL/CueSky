@@ -1,6 +1,6 @@
 // New desktops are public. Only a trusted installation device can set the first password.
 import { createSessions } from "./sessions.mjs";
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import {
   lstat,
   mkdir,
@@ -130,18 +130,78 @@ function originFor(req, secure) {
     return null;
   }
 }
-// Same-origin check for state-changing requests. Behind the fnOS gateway
-// the browser scheme is not visible on the socket, so either scheme with
-// the same Host counts; the Host itself was already validated upstream.
+// fnOS sometimes omits the browser port from Host. Never ignore an explicit
+// backend port, and never use the host name alone as proof of same origin.
+function gatewayURL(req, value) {
+  if (!req.cueskyGateway || !req.cueskyPrefix || !value) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+      return null;
+    const host = req.headers.host.toLowerCase();
+    const port = url.port || (url.protocol === "https:" ? "443" : "80");
+    if (host !== url.hostname && host !== url.hostname + ":" + port) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function gatewayReferer(req) {
+  const url = gatewayURL(req, req.headers.referer);
+  return url && (url.pathname === req.cueskyPrefix ||
+    url.pathname.startsWith(req.cueskyPrefix + "/")) ? url : null;
+}
+
+// Only the Unix listener sets cueskyGateway. The custom page header is not
+// an identity: it binds the two same-origin fetches to the browser's full
+// origin even when the proxy omits Origin, the public port, or both.
+const writeActions = new Set(["account", "gallery", "music", "containers", "system-update"]);
+export function gatewayProof() {
+  const key = randomBytes(32);
+  function issue(req, minute) {
+    const h = req.headers;
+    if (!req.cueskyGateway || !/^\d{1,20}$/.test(h["x-trim-userid"]) ||
+        !["true", "false"].includes(h["x-trim-isadmin"]) ||
+        !writeActions.has(h["x-cuesky-action"])) return null;
+    const page = gatewayURL(req, h["x-cuesky-origin"]);
+    if (!page || page.origin !== h["x-cuesky-origin"] ||
+        (h.origin !== undefined && h.origin !== page.origin) ||
+        (h.referer !== undefined && gatewayReferer(req)?.origin !== page.origin) ||
+        (h["sec-fetch-site"] !== undefined && h["sec-fetch-site"] !== "same-origin"))
+      return null;
+    return createHmac("sha256", key).update(JSON.stringify([
+      req.cueskyPrefix, h.host, page.origin, h["x-trim-userid"],
+      h["x-trim-isadmin"], h["x-cuesky-action"], minute,
+    ])).digest("hex");
+  }
+  return {
+    token(req) {
+      return issue(req, Math.floor(Date.now() / 60000));
+    },
+    valid(req) {
+      const proof = req.headers["x-cuesky-csrf"];
+      if (!/^[0-9a-f]{64}$/.test(proof)) return false;
+      const minute = Math.floor(Date.now() / 60000);
+      return [minute, minute - 1].some(at => {
+        const expected = issue(req, at);
+        return expected !== null && timingSafeEqual(Buffer.from(expected), Buffer.from(proof));
+      });
+    },
+  };
+}
+
 function sameOrigin(req, secure) {
+  const { origin, host, "sec-fetch-site": site } = req.headers;
+  if (site !== undefined && site !== "same-origin") return false;
   const url = originFor(req, secure);
-  return Boolean(
-    url &&
-      (req.headers.origin === url.origin ||
-        (req.cueskyGateway &&
-          (req.headers.origin === "http://" + req.headers.host ||
-            req.headers.origin === "https://" + req.headers.host))),
-  );
+  if (!url) return false;
+  // A supplied proof must pass in full. Older pages with no proof can
+  // only use the original, exact Origin/Host comparison.
+  if (req.cueskyGateway && req.headers["x-cuesky-csrf"] !== undefined)
+    return req.cueskyProofValid === true;
+  return origin === url.origin || (req.cueskyGateway === true &&
+    (origin === "http://" + host || origin === "https://" + host));
 }
 async function jsonBody(req, limit = maxBody) {
   requireThat(

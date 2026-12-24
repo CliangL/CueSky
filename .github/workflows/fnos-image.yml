@@ -8,7 +8,21 @@ permissions:
   packages: write
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --include=optional --no-fund --no-audit
+      - run: mkdir -p wallpapers && npm run verify:fnos
   build:
+    needs: verify
     strategy:
       fail-fast: false
       matrix:

@@ -1034,3 +1034,127 @@ test("a path that is not a socket is refused and leaves the file alone", async (
   assert.equal(await readFile(socketPath, "utf8"), "not a socket");
   await new Promise((ok) => server.close(ok));
 });
+
+test("fnOS: gateway without Origin uses a write proof and keeps role checks", async t => {
+  const tmp = await mkdtemp(join(tmpdir(), "cue-qa-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const socketPath = join(tmp, "app.sock"), prefix = "/app/com-cliang-cuesky";
+  const root = join(tmp, "public");
+  await mkdir(root);
+  await writeFile(join(root, "index.html"), "<head></head>");
+  const server = await createCueServer({ root, dataDir: join(tmp, "data"),
+    accountsEnabled: true, loadLibrary: async () => null, weather: false,
+    fnosOnly: true, fnosPrefix: prefix, fnosSocket: socketPath });
+  t.after(() => new Promise(done => server.close(done)));
+  await server.gatewayReady;
+  const page = { "x-cuesky-origin": "http://example.invalid:5666" };
+  const admin = { ...page, "x-trim-userid": "1000", "x-trim-isadmin": "true" };
+  const user = { ...page, "x-trim-userid": "1001", "x-trim-isadmin": "false" };
+  const setup = { password: randomBytes(16).toString("hex") };
+  const send = (headers, body, path = body ? "account/setup" : "gateway/write-token") =>
+    new Promise((ok, fail) => {
+      const r = httpRequest({socketPath, path: prefix + "/api/" + path,
+        method: body ? "POST" : "GET", headers: {host:"example.invalid:5666",
+          "Content-Type":"application/json", "X-CueSky-Action":"account", ...headers}}, res => {
+        let text = "";
+        res.on("data", chunk => text += chunk);
+        res.on("end", () => ok({code: res.statusCode, text, headers: res.headers}));
+      });
+      r.on("error", fail);
+      r.end(body ? JSON.stringify(body) : undefined);
+    });
+  const write = async (headers, action = "account") => {
+    const h = { ...headers, "X-CueSky-Action": action };
+    const res = await send(h);
+    assert.equal(res.code, 200);
+    assert.match(res.headers["cache-control"], /no-store/);
+    return {...h,"x-cuesky-csrf": JSON.parse(res.text).token};
+  };
+  assert.equal((await send({})).code, 403);
+  assert.equal((await send(admin, setup)).code, 403);
+  const proof = await write(admin);
+  for (const extra of [ {origin:"null"}, {origin:"https://example.invalid"},
+    {"sec-fetch-site":"cross-site"}, {"x-trim-userid":"1002"},
+    {"x-trim-isadmin":"false"}, {host:"example.invalid:5667"} ]) {
+    assert.equal((await send({...proof, ...extra},setup)).code,403);
+  }
+  assert.equal((await send(await write(user),setup)).code,403);
+  assert.equal((await send(await write(admin,"music"),setup)).code,403);
+  assert.equal((await send(proof,setup)).code,200);
+  assert.equal((await send(await write(admin),{},"account/logout")).code,200);
+  assert.equal((await send(await write(admin),setup,"account/login")).code,200);
+});
+
+
+test("fnOS: preserve the browser port when the gateway drops it from Host", async t => {
+  const tmp = await mkdtemp(join(tmpdir(), "cue-port-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const socketPath = join(tmp, "app.sock"), prefix = "/app/com-cliang-cuesky";
+  const root = join(tmp, "public");
+  await mkdir(root);
+  await writeFile(join(root, "index.html"), "<head></head>");
+  const server = await createCueServer({ root, dataDir: join(tmp, "data"),
+    accountsEnabled: true, loadLibrary: async () => null, weather: false,
+    fnosOnly: true, fnosPrefix: prefix, fnosSocket: socketPath });
+  t.after(() => new Promise(done => server.close(done)));
+  await server.gatewayReady;
+  const origin = "http://example.invalid:16666";
+  const admin = {host: "example.invalid", "x-trim-userid":"1000", "x-trim-isadmin":"true",
+    "x-cuesky-action":"account", "x-cuesky-origin":origin, referer:origin + prefix};
+  const send = (headers, path = "gateway/write-token", data) => new Promise((ok, fail) => {
+    const req = httpRequest({socketPath, path: prefix + "/api/" + path,
+      method: data ? "POST" : "GET", headers: {"content-type":"application/json", ...headers}}, res => {
+      let text = "";
+      res.on("data", chunk => text += chunk);
+      res.on("end", () => ok({status:res.statusCode, headers:res.headers, text}));
+    });
+    req.on("error", fail);
+    req.end(data ? JSON.stringify(data) : undefined);
+  });
+  for (const bad of [{host:"example.invalid:9988"}, {origin:"null"},
+      {referer: origin + prefix + "-other"}, {referer:"https://invalid.example" + prefix},
+      {"x-cuesky-origin": origin + "/admin"}, {"x-cuesky-origin":"https://invalid.example"}])
+    assert.equal((await send({...admin, ...bad})).status, 403);
+  const proof = JSON.parse((await send(admin)).text).token;
+  const post = {...admin, origin, "x-cuesky-csrf": proof};
+  const data = {password:randomBytes(18).toString("hex")};
+  const setup = headers => send(headers, "account/setup", data);
+  assert.equal((await setup({...admin, origin})).status, 403);
+  const other = "http://example.invalid:16667";
+  for (const bad of [{origin:other}, {origin:"null"}, {referer:other + prefix},
+      {origin:other, "x-cuesky-origin":other, referer:other + prefix},
+      {"sec-fetch-site":"same-site"}, {"x-cuesky-action":"music"}, {"x-cuesky-csrf":""}])
+    assert.equal((await setup({...post, ...bad})).status, 403);
+  const created = await setup(post);
+  assert.equal(created.status, 200);
+  const session = created.headers["set-cookie"][0];
+  assert.doesNotMatch(session, /; Secure/);
+  const cookie = session.split(";")[0];
+  await send({...admin, cookie}, "account");
+  const system = await send({...admin, cookie}, "system");
+  assert.equal(JSON.parse(system.text).publicUrl, origin + prefix + "/");
+  const direct = {...admin, "x-cuesky-origin":"https://example.invalid:14443"};
+  delete direct.referer;
+  const token = JSON.parse((await send(direct)).text).token;
+  const login = await send({...direct, "x-cuesky-csrf":token}, "account/login", data);
+  assert.equal(login.status, 200);
+  assert.match(login.headers["set-cookie"][0], /; Secure/);
+});
+
+test("fnOS: write proof survives a minute boundary, not expiry or a server restart", async t => {
+  const { gatewayProof } = await import("./accounts.mjs");
+  const proof = gatewayProof();
+  const req = { cueskyGateway: true, cueskyPrefix: "/app/com-cliang-cuesky", headers: {
+    host: "example.invalid", "x-trim-userid": "1000", "x-trim-isadmin": "true",
+    "x-cuesky-action": "account", "x-cuesky-origin": "https://example.invalid:16666",
+  }};
+  let now = 119999;
+  t.mock.method(Date, "now", () => now);
+  req.headers["x-cuesky-csrf"] = proof.token(req);
+  now++;
+  assert(proof.valid(req));
+  assert(!gatewayProof().valid(req));
+  assert(!proof.valid({ ...req, cueskyPrefix: "/app/other" }));
+  now += 60000;
+  assert(!proof.valid(req));
+});

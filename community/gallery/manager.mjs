@@ -1,5 +1,6 @@
 // Local installation only. The browser supplies a file or a signed digest,
 // never a server filename, a trust anchor or a destination URL.
+import { sameOrigin } from "../accounts.mjs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -47,12 +48,11 @@ function access(req, token, dataDir, mounted) {
 }
 function authorize(req, mode, token) {
   const { origin, host, authorization } = req.headers;
-  const sameOrigin =
-    origin === "https:" + "//" + host ||
-    (site(req) && origin === "http:" + "//" + host) ||
-    (req.cueskyGateway && origin === "http:" + "//" + host);
+  const allowed = req.cueskyGateway
+    ? sameOrigin(req, !!req.cueskySecure)
+    : origin === "https:" + "//" + host || (site(req) && origin === "http:" + "//" + host);
   requireRequest(
-    sameOrigin &&
+    allowed &&
       req.headers["x-cuesky-action"] === "gallery" &&
       (!req.headers["sec-fetch-site"] ||
         req.headers["sec-fetch-site"] === "same-origin"),

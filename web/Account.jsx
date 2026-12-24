@@ -20,23 +20,14 @@ import {
 import "./account.css";
 import { readAccount, sessionChanges } from "./lib";
 import { accessUrls } from "./lanTarget.js";
-import { appPath, appPrefix, appRoute } from "./appPath.js";
+import { postApi, appPath, appPrefix, appRoute } from "./appPath.js";
 
 async function request(path, data) {
   let response, result;
   try {
-    response = await fetch(appPath("/api/" + path), {
-      cache: "no-store",
-      credentials: "same-origin",
-      redirect: "error",
-      ...(data && {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CueSky-Action": "account",
-        },
-        body: JSON.stringify(data),
-      }),
+    const api = "/api/" + path;
+    response = data ? await postApi(api, data) : await fetch(appPath(api), {
+      cache: "no-store", credentials: "same-origin", redirect: "error",
     });
     result = await response.json();
   } catch {

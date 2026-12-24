@@ -1,0 +1,126 @@
+// Run in a separate Node process against a fresh, disposable Unix socket.
+// Only the HTTP transport is emulated; use the application's real sync client.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { request } from "node:http";
+
+const prefix = "/app/com-cliang-cuesky";
+const origin = "http://example.invalid:16666";
+
+export async function smoke(socketPath, restart) {
+  const saved = new Map();
+  function stub(key, value) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, value, writable: true });
+  }
+  const storage = new Map(), cookies = new Map(), calls = [];
+  let admin = true, forwardOrigin = false;
+  stub("location", { origin });
+  stub("document", { querySelector: sel => sel === 'meta[name="cuesky-prefix"]' ? { content: prefix } : null });
+  stub("localStorage", { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v) });
+  stub("fetch", (path, options = {}) => new Promise((resolve, reject) => {
+    assert(path.startsWith(prefix + "/"));
+    const { method = "GET", signal, headers = {}, body } = options;
+    calls.push({ method, path: path.slice(prefix.length), signal, version: headers["X-CueSky-Version"] });
+    const req = request({ socketPath, path, signal, method, agent: false, timeout: 15000,
+      headers: { ...headers, host: "example.invalid", referer: origin + prefix,
+        ...(forwardOrigin && method === "POST" && { origin }),
+        "x-trim-userid": admin ? "1000" : "1001", "x-trim-isadmin": String(admin),
+        cookie: [...cookies.values()].join("; ") } }, res => {
+      for (const row of res.headers["set-cookie"] ?? []) {
+        const pair = row.split(";")[0];
+        cookies.set(pair.split("=")[0], pair);
+      }
+      const chunks = [];
+      res.on("data", chunk => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () => resolve(new Response(res.statusCode === 204 ? null : Buffer.concat(chunks),
+        { status: res.statusCode, headers: res.headers })));
+    });
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy(Error("Socket timeout")));
+    req.end(body);
+  }));
+  try {
+    const { appPath, postApi } = await import("../web/appPath.js");
+    const { demoApi, syncDesktop } = await import("../preview/full/runtime.js");
+    const { musicRequest } = await import("../web/musicLibrary.js");
+    const api = async (path, body) => {
+      const res = body ? await postApi("/api/" + path, body) : await fetch(appPath("/api/" + path));
+      assert.equal(res.status, 200, `${path}: HTTP ${res.status}`);
+      return res.json();
+    };
+    assert.equal((await api("account")).initialized, false);
+    const secret = () => randomBytes(20).toString("hex");
+    const owner = { password: secret() };
+    const member = { name: "Smoke", role: "user", password: secret(), remember: true };
+    assert.equal((await api("account/setup", owner)).authenticated, true);
+    await api("account/logout", {});
+    assert.equal((await api("account/login", owner)).admin, true);
+    await api("account/access", { publicHome: true });
+    const { members } = await api("profile/create", member);
+    const id = members[0].id;
+    const folders = () => musicRequest("?folders=1");
+    const grant = { id: (await folders()).folders[0].id, target: id, enabled: true };
+    await musicRequest("/link", grant);
+    const ownerCookies = new Map(cookies);
+    cookies.clear();
+    admin = false;
+    assert.equal((await api("profile/login", member)).user.id, id);
+    assert.equal((await folders()).folders.length, 1);
+    assert.equal((await postApi("/api/music/link", grant)).status, 403);
+    const state = await demoApi("state");
+    assert.equal(state.profileId, id);
+    const item = { id: "test1", name: "收藏验收", url: "https://example.com/", group: "QA" };
+    let current = state;
+    for (const revision of [0, 1]) {
+      forwardOrigin = revision === 1;
+      const edited = await demoApi("state", { ...current, groups: ["QA"], items: [{...item, name: item.name + revision}] }, "PUT");
+      calls.length = 0;
+      const result = await syncDesktop(edited);
+      assert.equal(result?.notice, "");
+      assert.equal(result.state._sync.revision, revision + 1);
+      assert.deepEqual(calls.map(c => c.method + " " + c.path), [
+        "GET /api/profile/desktop", "GET /api/gateway/write-token", "POST /api/profile/desktop",
+      ]);
+      assert.equal(calls[0].version, id + "." + revision);
+      assert(calls[1].signal && calls[1].signal === calls[2].signal);
+      if (revision === 0 && restart) await restart();
+      await api("profile/logout", {});
+      assert.equal((await api("profile/desktop")).user, null);
+      await api("profile/login", member);
+      storage.clear();
+      current = await demoApi("state");
+      assert.equal(current._sync.revision, revision + 1);
+      assert.equal(current.items[0].name, item.name + revision);
+    }
+    await api("profile/logout", {});
+    admin = true;
+    cookies.clear();
+    for (const [k,v] of ownerCookies) cookies.set(k,v);
+    await musicRequest("/link", { ...grant, enabled: false });
+    await api("account/logout", {});
+    cookies.clear();
+    admin = false;
+    await api("profile/login", member);
+    assert.equal((await folders()).folders.length, 0);
+    await api("profile/logout", {});
+  } finally {
+    for (const [key, old] of saved) {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else delete globalThis[key];
+    }
+  }
+}
+
+if (import.meta.main) {
+  const dir = process.cwd();
+  assert.match(dir, /^\/tmp\/cuesky-smoke-[a-zA-Z0-9]+$/);
+  assert.equal(process.env.TRIM_APPDEST, dir + "/target");
+  assert.equal(process.env.TRIM_PKGVAR, dir + "/var");
+  await smoke(dir + "/target/app.sock", () => {
+    for (const op of ["stop", "start", "status"]) execFileSync("./cmd/main", [op]);
+  });
+  console.log("PASS: isolated socket, accounts, member permissions, music, desktop sync, restart and re-login");
+}
