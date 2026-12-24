@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openSealed } from "./gallery/sealed.mjs";
 import { infoOrNull } from "./gallery/store.mjs";
-import { validateCatalog } from "./validate.mjs";
+import { validateCatalog, readPackStartup } from "./validate.mjs";
 
 const publisher = fileURLToPath(new URL("./publisher.pub", import.meta.url));
 
@@ -33,6 +33,7 @@ export async function openLibrary(packs, { check = false, builtin } = {}) {
   const catalog = { wallpapers: [] },
     files = new Map(),
     scenes = [],
+    startup = new Map(),
     entries = [],
     ids = new Set(),
     seasons = new Set();
@@ -68,10 +69,17 @@ export async function openLibrary(packs, { check = false, builtin } = {}) {
         local.set(url, entry);
         if (!existing) files.set(url, entry);
       }
-      if (check && !base) {
+      if (check && (!base || scene.startupFormat === 1)) {
         // validateCatalog reads every registered entry, checks its digest and
         // rejects unreferenced files. The reader authenticates every block.
-        await validateCatalog(scene.catalog, local, { single: true });
+        await validateCatalog(scene.catalog, local, {
+          single: true, startupFormat: scene.startupFormat,
+        });
+      }
+      if (scene.startupFormat === 1) {
+        const map = scene.catalog.alpine ?? scene.catalog.wallpapers[0].wallSky;
+        assert(!startup.has(map.hash), "首动场景冲突");
+        startup.set(map.hash, () => readPackStartup(scene.catalog, local, scene.startupFormat));
       }
       entries.push({
         ...(base ? { builtin: true } : spec.hash ? { hash: spec.hash } : {}),
@@ -96,7 +104,7 @@ export async function openLibrary(packs, { check = false, builtin } = {}) {
         catalog.wallpapers.push(row);
       }
     }
-    return { catalog, entries, files, close };
+    return { catalog, entries, files, startup, close };
   } catch (error) {
     await close();
     throw error;

@@ -23,6 +23,8 @@ import {
   requireValue as check,
 } from "./store.mjs";
 
+import { startupPath, startupEntries } from "../startup.mjs";
+
 const magic = Buffer.from([67, 117, 101, 83, 107, 121, 0, 1]);
 // Public mode is an anti-casual-copy container, not DRM. The independently
 // pinned signing key authenticates all data including the playback key.
@@ -86,6 +88,8 @@ function decrypt(key, header, ordinal, data) {
 
 function layout(manifest, headSize) {
   const { catalog, revision, entries } = manifest;
+  const startupFormat = Object.hasOwn(manifest,"startupFormat") ? manifest.startupFormat : 0;
+  check(!Object.hasOwn(manifest,"startupFormat") || startupFormat === 1, "启动附件版本不支持");
   check(Number.isSafeInteger(revision) && revision > 0, "密封版本无效");
   check(
     isObject(catalog) &&
@@ -116,7 +120,7 @@ function layout(manifest, headSize) {
     originals = 0;
   for (const { url, sha256, bytes } of entries) {
     check(
-      isGalleryPath(url) &&
+      (isGalleryPath(url) || (startupFormat === 1 && startupPath(url))) &&
         url !== "/catalog.json" &&
         !seen.has(url.toLowerCase()),
       "密封资源路径无效",
@@ -133,7 +137,7 @@ function layout(manifest, headSize) {
     if (url.startsWith("/api/files/")) originals++;
     if (builtin)
       check(
-        url === "/lake.png" || url.startsWith("/runtime/map/"),
+        url === "/lake.png" || url.startsWith("/runtime/map/") || startupPath(url),
         "内置场景夹带其他壁纸",
       );
     let resource = objects.get(sha256);
@@ -155,7 +159,8 @@ function layout(manifest, headSize) {
         : !paths.has("/lake.png") && originals === 1),
     "单套壁纸资源不完整",
   );
-  return { paths, objects, offset, count };
+  startupEntries(startupFormat, paths);
+  return { paths, objects, offset, count, startupFormat };
 }
 
 async function writeBytes(handle, buffer) {
@@ -382,7 +387,7 @@ export async function openSealed({ file, credential, publicKey }) {
     check(key.length === 32, "播放凭证长度错误");
     const manifest = JSON.parse(decrypt(key, header, 0, index));
     const { catalog, revision, blocks } = manifest;
-    const { paths, objects, offset, count } = layout(manifest, header.length);
+    const { paths, objects, offset, count, startupFormat } = layout(manifest, header.length);
     check(
       offset === indexOffset &&
         Array.isArray(blocks) &&
@@ -442,7 +447,7 @@ export async function openSealed({ file, credential, publicKey }) {
     const files = new Map(
       [...paths].map(([url, { sha256, bytes }]) => [url, { bytes, sha256 }]),
     );
-    return { catalog, revision, files, read, verifyAll, close };
+    return { catalog, revision, files, read, verifyAll, close, startupFormat };
   } catch (error) {
     await close();
     throw error;

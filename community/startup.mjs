@@ -313,3 +313,42 @@ export function eligibleMotion(plan, state) {
     return [];
   return plan.regions.filter((r) => r === "sky" || state.ice === 0);
 }
+
+// Separate namespace: never permit these paths as gallery images, thumbnails,
+// season maps, catalog fields or arbitrary files in an unversioned package.
+export function startupPath(url) {
+  return (
+    typeof url === "string" &&
+    /^\/runtime\/startup\/[a-f0-9]{64}\.(json|cells)$/.test(url)
+  );
+}
+export function startupEntries(format, files) {
+  check(format === 0 || format === 1, "unsupported envelope");
+  let descriptor = false,
+    grid = false,
+    total = 0;
+  const subset = new Map();
+  for (const [url, entry] of files) {
+    if (!startupPath(url)) continue;
+    const { bytes, sha256 } = entry;
+    check(
+      format === 1 &&
+        validHash(sha256) &&
+        url.startsWith("/runtime/startup/" + sha256 + ".") &&
+        Number.isSafeInteger(bytes) &&
+        bytes > 0 &&
+        (total += bytes) <= startupLimit,
+      "invalid startup entry",
+    );
+    if (url.endsWith(".json")) {
+      check(!descriptor && bytes <= 16384, "invalid declaration");
+      descriptor = true;
+    } else {
+      check(!grid, "duplicate cells");
+      grid = true;
+    }
+    subset.set(url, entry);
+  }
+  check(descriptor === (format === 1), "missing declaration");
+  return subset;
+}

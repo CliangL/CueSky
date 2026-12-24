@@ -6,6 +6,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { crc32 } from "node:zlib";
+import { readStartup, startupEntries, startupPath } from "./startup.mjs";
 import { checkPacket } from "../sky/manifest.js";
 import {
   digest,
@@ -63,7 +64,7 @@ function publicData(data, depth = 0) {
     );
 }
 
-export async function directoryFiles(dir) {
+export async function directoryFiles(dir, { startupFormat = 0 } = {}) {
   const files = new Map();
   let total = 0;
   async function visit(root, prefix, depth) {
@@ -81,7 +82,9 @@ export async function directoryFiles(dir) {
         continue;
       }
       check(
-        isGalleryPath(url) && entry.isFile() && files.size < 10000,
+        (isGalleryPath(url) || (startupFormat === 1 && startupPath(url))) &&
+          entry.isFile() &&
+          files.size < 10000,
         "存在未知路径、链接或超量文件",
       );
       const stat = await lstat(path);
@@ -271,8 +274,55 @@ function packet(map, version) {
   exact(resourcesFor(map), map.resources, "素材描述含额外字段");
 }
 
-export async function validateCatalog(catalog, files, { single = false } = {}) {
-  await inspect(catalog, files, single, false);
+// For a previously verified installation, defer reading optional bytes until
+// this exact scene is selected. Never combine inventories from other packages.
+export async function readPackStartup(catalog, files, startupFormat) {
+  const subset = startupEntries(startupFormat, files);
+  if (!startupFormat) return null;
+  const map = catalog.alpine ?? catalog.wallpapers[0].wallSky;
+  async function load(entry) {
+    const body = entry.path
+      ? await regularBytes(entry.path, entry.bytes)
+      : await entry.read();
+    check(
+      Buffer.isBuffer(body) &&
+        body.length === entry.bytes &&
+        sha(body) === entry.sha256,
+      "启动附件字节或摘要不符",
+    );
+    return body;
+  }
+  const input = new Map();
+  for (const [url, entry] of subset) input.set(url, await load(entry));
+  let season = null;
+  if (map.seasonId) {
+    const entry = files.get("/runtime/season/" + map.seasonId + ".json");
+    check(entry?.bytes <= manifestLimit, "缺少启动对应季相");
+    season = JSON.parse(await load(entry));
+  }
+  return readStartup(map, season, {
+    format: startupFormat,
+    required: true,
+    files: input,
+  });
+}
+
+export async function validateCatalog(
+  catalog,
+  files,
+  { single = false, startupFormat = 0 } = {},
+) {
+  if (startupFormat === 0)
+    return void (await inspect(catalog, files, single, false));
+  check(
+    single && files instanceof Map && files.size <= 10000,
+    "启动声明必须与单包核对",
+  );
+  const extra = startupEntries(startupFormat, files);
+  const native = new Map(files);
+  for (const url of extra.keys()) native.delete(url);
+  await inspect(catalog, native, true, false);
+  return readPackStartup(catalog, files, startupFormat);
 }
 
 // Author-side projection only. Never use this to validate a received pack:

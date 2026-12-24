@@ -216,3 +216,50 @@ if (dir)
     );
     await assert.rejects(verify(), /文件缺失/);
   });
+
+test("startup envelope is explicit, per-pack and separate from the native catalog", async () => {
+  const { startupContext } = await import("./startup.mjs");
+  const { catalog, files } = fixture();
+  const native = new Map(files);
+  const scene = startupContext(catalog.alpine, null);
+  const entry = memory({
+    v: 1,
+    reader: 1,
+    scene,
+    mode: "none",
+    reason: "no-safe-cell",
+    regions: [],
+    roles: [],
+  });
+  const url = "/runtime/startup/" + entry.sha256 + ".json";
+  files.set(url, entry);
+  const verify = (inventory, format = 1, single = true) =>
+    validateCatalog(catalog, inventory, { single, startupFormat: format });
+  await assert.rejects(verify(native));
+  await assert.rejects(verify(files, 0));
+  await assert.rejects(verify(files, 2));
+  await assert.rejects(verify(files, 1, false));
+  const plan = await verify(files);
+  assert.equal(plan.scene.binding, scene.binding);
+  assert.deepEqual([...files.keys()], [...native.keys(), url]);
+  for (const bad of [
+    { ...entry, bytes: 1048577 },
+    { ...entry, sha256: sha("foreign") },
+    { ...entry, read: async () => Buffer.from("bad") },
+  ])
+    await assert.rejects(verify(new Map(files).set(url, bad)));
+  const cross = memory({
+    v: 1,
+    reader: 1,
+    scene: { ...scene, revision: sha("unknown") },
+    mode: "none",
+    reason: "no-safe-cell",
+    regions: [],
+    roles: [],
+  });
+  await assert.rejects(
+    verify(
+      new Map(native).set("/runtime/startup/" + cross.sha256 + ".json", cross),
+    ),
+  );
+});
