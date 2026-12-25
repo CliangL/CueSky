@@ -430,8 +430,7 @@ export function customSearch(providers, engine, query) {
   return row?.template.replace("{q}", encodeURIComponent(query));
 }
 
-// The account document contains portable settings only. Device routes, files,
-// connections and personal media never enter this transport.
+// Public projections never carry private addresses.
 export function publicLink(url) {
   if (!url) return "";
   try {
@@ -462,15 +461,23 @@ export function portable(d) {
     : "";
   return { desktop, scene };
 }
-export function validateProfile(doc) {
-  check(record(doc).length === (Object.hasOwn(doc, "icons") ? 3 : 2));
+// Private account records share the backup allowlist, never the public links projection.
+export function accountProfile(d) {
+  const scene = d.config.wall?.startsWith("/api/files/") ? selectedScene(d.config.wall) : "";
+  return { desktop: parseDesktop(exportDesktop(d)), scene, routes: true };
+}
+export function validateProfile(doc, account = false) {
+  const routes = account && doc?.routes === true;
+  check(record(doc).length === 2 + Number(Object.hasOwn(doc, "icons")) + Number(routes));
   const desktop = parseDesktop(
     JSON.stringify({ format, desktop: doc.desktop }),
   );
-  for (const p of desktop.searchProviders ?? []) check(publicLink(p.template));
-  for (const i of desktop.items)
-    check(!Object.hasOwn(i, "lan") && i.url === publicLink(i.url));
-  const result = { desktop, scene: selectedScene(doc.scene) };
+  if (!routes) {
+    for (const p of desktop.searchProviders ?? []) check(publicLink(p.template));
+    for (const i of desktop.items)
+      check(!Object.hasOwn(i, "lan") && i.url === publicLink(i.url));
+  }
+  const result = { desktop, scene: selectedScene(doc.scene), ...(routes && { routes: true }) };
   // A thumbnail belongs to exactly one bookmark. Do not accept SVG, a URL,
   // a filesystem name, an IDB key or an unbounded original on this channel.
   if (Object.hasOwn(doc, "icons")) {
@@ -492,7 +499,7 @@ export function validateProfile(doc) {
   return result;
 }
 
-export function mergeProfile(base, local, remote) {
+export function mergeProfile(base, local, remote, account = false) {
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const object = (x) => !!x && Object.getPrototypeOf(x) === Object.prototype;
   function merge(a, b, c, key) {
@@ -529,19 +536,28 @@ export function mergeProfile(base, local, remote) {
     }
     throw Error("同一设置已在另一台设备修改");
   }
-  return validateProfile(merge(base, local, remote));
+  return validateProfile(merge(base, local, remote), account);
 }
 
 export function desktopStatus(d) {
-  if (d.syncMode === "ask" || d.syncMode === "local") return "仅本机 · 未开启账号同步";
-  if (!d._sync) return "仅本机 · 清除网站数据前请导出";
+  if (!d._sync) return "仅本机";
   if (d._sync.dirty) return "已存本机 · 等待同步";
-  return d._sync.revision ? "已同步 · 第 " + d._sync.revision + " 版" : "账号已连接 · 尚无已保存版本";
+  return d._sync.revision ? "已同步到 NAS" : "自动同步到 NAS";
 }
 
-// An external file carries only projected user settings and embedded media.
-// Never deserialize a runtime state, installation catalogue or storage key.
-export const userFormat = "CueSky.user.v2";
+// Project only user settings and icons. Read old files without copying media forward.
+export const userFormat = "CueSky.user.v3";
+export const legacyFormat = "CueSky.user.v2";
+
+// A roster carries neither reusable identifiers nor access to another desktop.
+export function validateRoster(rows) {
+  const result = array(100, row => {
+    check(record(row).length === 3 && typeof row.name === "string" && /^[\p{L}\p{N}._-]{1,32}$/u.test(row.name));
+    return { name: row.name, role: choice("user", "admin")(row.role), disabled: bool(row.disabled) };
+  })(rows);
+  unique(result.map(row => row.name));
+  return result;
+}
 export const userLimit = 160 * 1024 ** 2;
 const image = /^image\/(png|jpeg|webp|gif);base64,/;
 const audio = /^audio\/(mpeg|mp4|x-m4a|flac|x-flac|wav|x-wav|ogg|aac|webm);base64,/;
@@ -575,23 +591,21 @@ export function decodeFile(data, thumbnail = false, sound = false) {
   return bytes;
 }
 
-export function userDocument(d, { routes = false, icons = {}, media = {} } = {}) {
-  const doc = portable(d);
-  return {
-    format: userFormat,
-    desktop: routes ? parseDesktop(exportDesktop(d)) : doc.desktop,
-    // A device-only photo is not a request to reset another device's wall.
-    scene: d.config.wall?.startsWith("blob:") ? null : doc.scene,
-    icons, media,
-  };
+export function userDocument(d, { icons = {}, members = [] } = {}) {
+  const { desktop, scene } = accountProfile(d);
+  return { format: userFormat, desktop, scene: d.config.wall?.startsWith("blob:") ? null : scene,
+    icons, members: validateRoster(members) };
 }
 
 export function parseUserDocument(json) {
   check(typeof json === "string" && json.length <= userLimit && new Blob([json]).size <= userLimit);
   const file = JSON.parse(json);
   if (file?.format === format) return { desktop: parseDesktop(json), scene: null, icons: {}, media: {} };
-  check(record(file).length === 5 && file.format === userFormat);
-  const { icons, media, scene } = file;
+  const current = file?.format === userFormat;
+  check(record(file).length === 5 && (current || file.format === legacyFormat));
+  const { icons, scene } = file;
+  const members = current ? validateRoster(file.members) : [];
+  const media = current ? {} : file.media;
   const desktop = parseDesktop(JSON.stringify({ format, desktop: file.desktop }));
   if (scene !== null) selectedScene(scene);
   const valid = new Set(desktop.items.filter(i => !i.icon).map(i => i.id));
@@ -624,5 +638,5 @@ export function parseUserDocument(json) {
       })(value);
     } else check(false);
   }
-  return { desktop, scene, icons, media };
+  return { desktop, scene, icons, media, members };
 }

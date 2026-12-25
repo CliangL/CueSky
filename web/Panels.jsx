@@ -1,7 +1,7 @@
 import MusicDeck, { importMusic } from "./MusicDeck";
 import { filterSongs, musicRequest } from "./musicLibrary.js";
 import { previewOnly, feedAddress, subscriptionRows, unsubscribe } from "../preview/full/runtime.js";
-import { AccessSettings, Management, MemberSettings, AboutPrivacy, DesktopSyncChoice } from "./Account";
+import { AccessSettings, Management, MemberSettings, AboutPrivacy } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
@@ -241,7 +241,6 @@ export default function Panels(props) {
 }
 
 function PanelPage({
-  chooseSync,
   desktopSettings,
   d,
   wallpapers,
@@ -808,10 +807,7 @@ function PanelPage({
       )}
       {type === "devices" && <DeviceSettings profileId={d.profileId || (d.ownerDesktop ? "owner" : "")}/>}
       {type === "privacy" && <AboutPrivacy />}
-      {type === "profile" && <>
-        <DesktopSyncChoice d={d} choose={chooseSync} busy={busy || edit} open={open} />
-        <MemberSettings d={d} />
-      </>}
+      {type === "profile" && <MemberSettings d={d} />}
       {type === "systemUpdate" && !previewOnly && <SystemUpdate />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
       {type === "feeds" && (

@@ -219,8 +219,9 @@ test("bookmark removal preserves siblings, respects locks and cleans all layouts
   assert.deepEqual(data.grids["phone-全部"].cells.a, {});
 });
 
-import { userDocument, parseUserDocument, exportDesktop, desktopStatus } from '../web/desktopBackup.js';
-import { exportUserBackup, readUserBackup, restoreUserBackup } from '../preview/full/runtime.js';
+import { userDocument, parseUserDocument, exportDesktop, desktopStatus, accountProfile, legacyFormat } from '../web/desktopBackup.js';
+import { exportUserBackup, readUserBackup, restoreUserBackup, cleanVersion } from '../preview/full/runtime.js';
+import { createHash } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 // Generate a transparent test pixel; no embedded artwork in the release.
 function chunk(type, payload) {
@@ -243,12 +244,15 @@ const fixture = () => ({
   config: { wall: '/api/files/' + 'a'.repeat(64) + '.png', wallSky: {revision:'internal'}, wallpapers:[{}] },
   account: { session: 'internal' }, features: { access:true }, tracks: [],
 });
-test('external files carry a selection, never a catalogue, private route or session by default', async () => {
+test('external files carry a selection, including private bookmarks but never a catalogue, personal files or session', async () => {
   const d = fixture();
+  d.config.mobileWall = 'blob:external';
+  d.widgets[0].photos = ['blob:external'];
+  d.tracks = [{src:'blob:external'}];
   const json = await exportUserBackup(d);
-  assert.doesNotMatch(json, /localhost|internal|session|wallSky|wallpapers|access|features|profileId|_sync/);
+  assert.doesNotMatch(json, /external|media|tracks|internal|session|wallSky|wallpapers|access|features|profileId|_sync/);
   assert.equal(readUserBackup(json).scene, d.config.wall);
-  assert.equal(readUserBackup(await exportUserBackup(d, {routes:true})).desktop.items[0].lan, d.items[0].lan);
+  assert.equal(readUserBackup(json).desktop.items[0].lan, d.items[0].lan);
   assert.throws(() => readUserBackup(json.replace('Google','Bing')));
   assert.equal(readUserBackup(exportDesktop(d)).scene,null);
   const other = { ...d, config: { wall: 'blob:local' } };
@@ -261,7 +265,12 @@ test('external files carry a selection, never a catalogue, private route or sess
 });
 
 test('user media is scoped to a bookmark or photo widget, never an executable or device reference', () => {
-  const doc = userDocument(fixture(), { icons:{link:uploadPng}, media:{ albums:{album:{interval:5,photos:[uploadPng]}} } });
+  const { members, ...settings } = userDocument(fixture(), { icons:{link:uploadPng} });
+  const doc = { ...settings, format:legacyFormat, media:{ albums:{album:{interval:5,photos:[uploadPng]}} } };
+  const checksum = createHash('sha256').update(JSON.stringify(doc)).digest('hex');
+  const clean = cleanVersion(JSON.stringify({...doc,checksum}));
+  assert.doesNotMatch(clean, /albums|photos|media/);
+  assert.equal(readUserBackup(clean).icons.link, uploadPng);
   const read = patch => parseUserDocument(JSON.stringify({...doc,...patch}));
   assert.equal(read({}).media.albums.album.photos[0],uploadPng);
   for (const patch of [
@@ -298,14 +307,11 @@ test('a second read cannot invalidate an editor or replace a temporarily missing
   t.mock.method(globalThis, 'fetch', async path => {
     if (path === '/catalog.json') return Response.json({wallpapers:[]});
     if (path === '/api/profile/desktop') return Response.json(remote);
+    if (path === '/api/profile/roster') return Response.json({members:[]});
     return new Response(null, {status:204});
   });
   const tab = await import('../preview/full/runtime.js?missing');
   const other = await import('../preview/full/runtime.js?second');
-  const initial = await tab.demoApi('state');
-  assert.equal(initial.syncMode,'ask');
-  assert.equal(initial._sync,undefined);
-  tab.chooseDesktopMode(initial,'enabled');
   const first = await tab.demoApi('state');
   const second = await other.demoApi('state');
   assert.equal(second.version,first.version);
@@ -319,7 +325,7 @@ test('a second read cannot invalidate an editor or replace a temporarily missing
   await assert.rejects(tab.demoApi('state',first,'PUT'),/标签页/);
 });
 
-test('sync consent is local to the actor; paused edits survive reload; unavailable storage cannot opt in', async t => {
+test('automatic accounts isolate pending edits, preserve earlier paused copies and reject stale writes', async t => {
   const old = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   const cache = new Map();
   let offline = false, id = 'a';
@@ -336,29 +342,46 @@ test('sync consent is local to the actor; paused edits survive reload; unavailab
     if (path === '/catalog.json') return Response.json({wallpapers:[]});
     if (path !== '/api/profile/desktop') return new Response(null,{status:204});
     requests.push([options.method ?? 'GET', options.headers['X-CueSky-Version']]);
-    return Response.json({user:{id},identityOnly:true});
+    assert.equal(options.method ?? 'GET', 'GET');
+    return Response.json({user:{id},revision:0,doc:null});
   });
-  const rt=await import('../preview/full/runtime.js?local-consent');
+  const rt=await import('../preview/full/runtime.js?auto-account');
   const d=await rt.demoApi('state');
-  rt.chooseDesktopMode(d,'local');
-  const local=await rt.demoApi('state');
-  const edited=await rt.demoApi('state',{...local,groups:['local'],items:[]},'PUT');
-  assert.equal(await rt.syncDesktop(edited),undefined);
+  assert.equal(d._sync.revision,0);
+  assert.equal(d.syncMode,undefined);
+  const edited=await rt.demoApi('state',{...d,groups:['local'],items:[]},'PUT');
+  assert.equal(edited._sync.dirty,true);
+  const key='cuesky.profile.v1.a';
+  const legacy=JSON.parse(cache.get(key));
+  legacy._sync={revision:0, dirty:true, compare:true, checkpoint:true};
+  cache.set(key,JSON.stringify(legacy));
   const resumed=await rt.demoApi('state');
   assert.deepEqual(resumed.groups,['local']);
-  assert.equal(resumed.syncMode,'local');
   assert.equal(resumed._sync.checkpoint,true);
-  assert.match(desktopStatus(resumed), /仅本机/);
+  assert.match(desktopStatus(resumed), /等待同步/);
   assert.doesNotMatch(await rt.exportUserBackup(resumed), /syncMode|checkpoint/);
-  rt.chooseDesktopMode(resumed,'enabled');
   id='b';
   const other=await rt.demoApi('state');
-  assert.equal(other.syncMode,'ask');
-  assert.throws(()=>rt.chooseDesktopMode(resumed,'enabled'));
-  id='a'; offline=true;
-  const blocked=await rt.demoApi('state');
-  assert.equal(blocked.syncMode,'ask');
-  assert.throws(()=>rt.chooseDesktopMode(blocked,'enabled'), /存储/);
-  assert.equal(await rt.syncDesktop(blocked),undefined);
-  assert.deepEqual(requests,Array(5).fill(['GET','identity']));
+  assert.equal(other.profileId,'b');
+  assert.notDeepEqual(other.groups,['local']);
+  assert.equal(await rt.syncDesktop(resumed),undefined);
+  await assert.rejects(rt.demoApi('state',resumed,'PUT'));
+  offline=true;
+  await assert.rejects(rt.demoApi('state',other,'PUT'));
+  assert.deepEqual(requests,Array(3).fill(['GET',undefined]));
+});
+
+test('private account links never enter the public projection or accept credentials', () => {
+  const d=fixture();
+  const doc=accountProfile(d);
+  assert.equal(validateProfile(doc,true).desktop.items[0].lan,d.items[0].lan);
+  assert.throws(()=>validateProfile(doc));
+  assert.doesNotMatch(JSON.stringify(portable(d)), /localhost/);
+  for (const url of ['http://host/?token=a','http://user:password@host/','javascript:bad()']) {
+    d.items[0].lan = doc.desktop.items[0].lan = url;
+    assert.throws(()=>validateProfile(doc,true));
+    assert.equal(accountProfile(d).desktop.items[0].lan,'');
+  }
+  for (const row of [{name:'A',role:'user',disabled:false,password:'123'}, {name:'A',role:'owner',disabled:false}])
+    assert.throws(()=>userDocument(d,{members:[row]}));
 });

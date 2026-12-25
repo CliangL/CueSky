@@ -154,8 +154,7 @@ test("RSS defaults survive backup and never replace a saved empty or custom list
   const member = await import("../preview/full/runtime.js?member");
   const pending = await member.demoApi("state");
   assert.deepEqual(pending.feeds, desktop.feeds);
-  assert.equal(pending.syncMode, "ask");
-  member.chooseDesktopMode(pending, "enabled");
+  assert.equal(pending._sync.revision, 0);
   for (const feeds of [saved, []]) {
     remote = { ...remote, revision: 1, doc: { desktop: parseDesktop(exportDesktop({ ...desktop, feeds })), scene: "" } };
     assert.deepEqual((await member.demoApi("state")).feeds, feeds);

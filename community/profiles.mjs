@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { validateProfile, backupLimit } from "../web/desktopBackup.js";
+import { validateProfile, validateRoster, backupLimit } from "../web/desktopBackup.js";
 import { inbox, messageLimit } from "./inbox.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
@@ -207,12 +207,20 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     if (owner(req)) return { id: "owner", user: null, table: "owner_desktop" };
   }
 
+  // Back up only the owner-managed roster, not logins, permissions to files,
+  // member desktops or shared links. Never bind imported data to a live user.
+  function roster(req) {
+    requireThat(desktopActor(req)?.id === "owner", 403, "仅主管理员可管理子账号备份");
+    return db.prepare("SELECT name,role,hash='' AS disabled FROM members ORDER BY name").all()
+      .map(row => ({ ...row, disabled: !!row.disabled }));
+  }
   async function action(req, res, path) {
+    if (req.method === "GET" && path === "/roster") return { members: roster(req) };
     if (req.method === "GET" && path === "/desktop") {
       const actor = desktopActor(req);
       if (!actor) return { user: null };
       const { user, id, table } = actor;
-      // Before this browser opts in, identify the account without reading its desktop.
+      // Older clients can request just the authenticated identity.
       if (req.headers["x-cuesky-version"] === "identity")
         return { user, ...(!user && { owner: true }), identityOnly: true };
       const row = get(`SELECT revision,content FROM ${table} WHERE member=?`, id);
@@ -254,6 +262,30 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
         get("SELECT id,name FROM members WHERE name=? AND hash<>''", data.to);
       return box.handle(op, user, data, recipient);
     }
+    if (path === "/roster") {
+      const body = await jsonBody(req, 64 * 1024);
+      const existing = new Set(roster(req).map(row => row.name));
+      let members;
+      try {
+        if (Object.keys(body).length === 1) members = validateRoster(body.members);
+      } catch { /* invalid import */ }
+      requireThat(members, 400, "子账号备份无效");
+      const missing = members.filter(row => !existing.has(row.name));
+      requireThat(existing.size + missing.length <= settings.maxProfiles, 409, "子账号数量超限");
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const { name, role } of missing) {
+          requireThat(validName(name) && validRole(role), 400, "子账号信息无效");
+          // Fresh identity with no usable credential. Owner must reset its password.
+          run("INSERT INTO members (id,name,salt,hash,role) VALUES (?,?,'','',?)", randomUUID(), name, role);
+        }
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      return { added: missing.map(row => row.name), kept: members.length - missing.length };
+    }
     if (path === "/desktop") {
       const { id, revision, doc } = await jsonBody(req, backupLimit + 1024);
       const actor = desktopActor(req);
@@ -266,7 +298,7 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
       );
       let content;
       try {
-        content = JSON.stringify(validateProfile(doc));
+        content = JSON.stringify(validateProfile(doc, true));
       } catch {}
       requireThat(
         content && Buffer.byteLength(content) <= backupLimit,
