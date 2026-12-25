@@ -453,20 +453,43 @@ export function portable(d) {
     ...item,
     url: publicLink(item.url),
   }));
-  const desktop = parseDesktop(exportDesktop({ ...d, items }));
+  const providers = d.searchProviders?.filter(p => publicLink(p.template));
+  const engine = d.searchProviders?.some(p => p.name === d.engine && !publicLink(p.template))
+    ? "Google" : d.engine;
+  const desktop = parseDesktop(exportDesktop({ ...d, items, searchProviders: providers, engine }));
   const scene = d.config.wall?.startsWith("/api/files/")
     ? selectedScene(d.config.wall)
     : "";
   return { desktop, scene };
 }
 export function validateProfile(doc) {
-  check(record(doc).length === 2);
+  check(record(doc).length === (Object.hasOwn(doc, "icons") ? 3 : 2));
   const desktop = parseDesktop(
     JSON.stringify({ format, desktop: doc.desktop }),
   );
+  for (const p of desktop.searchProviders ?? []) check(publicLink(p.template));
   for (const i of desktop.items)
     check(!Object.hasOwn(i, "lan") && i.url === publicLink(i.url));
-  return { desktop, scene: selectedScene(doc.scene) };
+  const result = { desktop, scene: selectedScene(doc.scene) };
+  // A thumbnail belongs to exactly one bookmark. Do not accept SVG, a URL,
+  // a filesystem name, an IDB key or an unbounded original on this channel.
+  if (Object.hasOwn(doc, "icons")) {
+    const keys = new Set(desktop.items.filter(i => !i.icon).map(i => i.id));
+    let size = 0;
+    result.icons = Object.fromEntries(record(doc.icons).map(([key, data]) => {
+      check(keys.has(key) && typeof data === "string" && data.length <= 64 * 1024);
+      size += data.length;
+      check(size <= backupLimit);
+      const bytes = decodeFile(data, true);
+      const view = new DataView(bytes.buffer);
+      check(bytes.length >= 45 && view.getUint32(8) === 13 &&
+        view.getUint32(12) === 0x49484452 && view.getUint32(16) > 0 &&
+        view.getUint32(16) <= 96 && view.getUint32(20) > 0 &&
+        view.getUint32(20) <= 96 && view.getUint32(bytes.length - 8) === 0x49454e44);
+      return [key, data];
+    }));
+  }
+  return result;
 }
 
 export function mergeProfile(base, local, remote) {
@@ -507,4 +530,98 @@ export function mergeProfile(base, local, remote) {
     throw Error("同一设置已在另一台设备修改");
   }
   return validateProfile(merge(base, local, remote));
+}
+
+export function desktopStatus(d) {
+  if (!d._sync) return "仅本机 · 清除网站数据前请导出";
+  if (d._sync.dirty) return "已存本机 · 等待同步";
+  return d._sync.revision ? "已同步 · 第 " + d._sync.revision + " 版" : "账号已连接 · 尚无已保存版本";
+}
+
+// An external file carries only projected user settings and embedded media.
+// Never deserialize a runtime state, installation catalogue or storage key.
+export const userFormat = "CueSky.user.v2";
+export const userLimit = 160 * 1024 ** 2;
+const image = /^image\/(png|jpeg|webp|gif);base64,/;
+const audio = /^audio\/(mpeg|mp4|x-m4a|flac|x-flac|wav|x-wav|ogg|aac|webm);base64,/;
+export function decodeFile(data, thumbnail = false, sound = false) {
+  check(typeof data === "string" && data.startsWith("data:"));
+  const match = (sound ? audio : image).exec(data.slice(5, 64));
+  check(match && (!thumbnail || match[1] === "png"));
+  const code = data.slice(5 + match[0].length);
+  const max = (sound ? 100 : 48) * 1024 ** 2;
+  check(code.length > 0 && code.length <= Math.ceil(max / 3) * 4 && code.length % 4 === 0);
+  const raw = atob(code);
+  check(raw.length <= max && btoa(raw) === code);
+  const has = (s, pos = 0) => raw.startsWith(s, pos);
+  const magic = (...bytes) => bytes.every((byte, i) => raw.charCodeAt(i) === byte);
+  const kind = match[1];
+  if (sound) {
+    const frame = raw.charCodeAt(0) === 255 && (raw.charCodeAt(1) & 224) === 224;
+    check((kind === "mpeg" && (has("ID3") || frame)) ||
+      (kind === "aac" && frame) || (["mp4", "x-m4a"].includes(kind) && has("ftyp", 4)) ||
+      (["flac", "x-flac"].includes(kind) && has("fLaC")) ||
+      (["wav", "x-wav"].includes(kind) && has("RIFF") && has("WAVE", 8)) ||
+      (kind === "ogg" && has("OggS")) || (kind === "webm" && magic(0x1a, 0x45, 0xdf, 0xa3)));
+  } else {
+    check((kind === "png" && magic(137, 80, 78, 71, 13, 10, 26, 10)) ||
+      (kind === "jpeg" && magic(255, 216, 255)) ||
+      (kind === "webp" && has("RIFF") && has("WEBP", 8)) ||
+      (kind === "gif" && (has("GIF87a") || has("GIF89a"))));
+  }
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+export function userDocument(d, { routes = false, icons = {}, media = {} } = {}) {
+  const doc = portable(d);
+  return {
+    format: userFormat,
+    desktop: routes ? parseDesktop(exportDesktop(d)) : doc.desktop,
+    // A device-only photo is not a request to reset another device's wall.
+    scene: d.config.wall?.startsWith("blob:") ? null : doc.scene,
+    icons, media,
+  };
+}
+
+export function parseUserDocument(json) {
+  check(typeof json === "string" && json.length <= userLimit && new Blob([json]).size <= userLimit);
+  const file = JSON.parse(json);
+  if (file?.format === format) return { desktop: parseDesktop(json), scene: null, icons: {}, media: {} };
+  check(record(file).length === 5 && file.format === userFormat);
+  const { icons, media, scene } = file;
+  const desktop = parseDesktop(JSON.stringify({ format, desktop: file.desktop }));
+  if (scene !== null) selectedScene(scene);
+  const valid = new Set(desktop.items.filter(i => !i.icon).map(i => i.id));
+  for (const [key, data] of record(icons)) {
+    check(valid.has(key));
+    decodeFile(data);
+  }
+  const albums = new Set(desktop.widgets.filter(w => w.kind === "照片").map(w => w.id));
+  for (const [key, value] of record(media)) {
+    if (key === "wall" || key === "mobileWall") {
+      check(key !== "wall" || scene === null);
+      decodeFile(value);
+    } else if (key === "albums") {
+      for (const [key, row] of record(value)) {
+        check(albums.has(key) && record(row).length === 2);
+        choice(0, 5, 15, 30, 60, 300)(row.interval);
+        array(24, v => { decodeFile(v); })(row.photos);
+      }
+    } else if (key === "tracks") {
+      const ids = new Set();
+      array(1000, row => {
+        const rules = { id, title: string(500), artist: string(500), album: string(500),
+          lrc: string(1000000), src: v => decodeFile(v, false, true), cover: v => decodeFile(v) };
+        for (const [k, v] of record(row)) {
+          check(Object.hasOwn(rules, k));
+          rules[k](v);
+        }
+        check(row.id && row.src && !ids.has(row.id));
+        ids.add(row.id);
+      })(value);
+    } else check(false);
+  }
+  return { desktop, scene, icons, media };
 }

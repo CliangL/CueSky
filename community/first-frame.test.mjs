@@ -28,7 +28,7 @@ function mount(t, revision = 'current') {
   };
   const world = { style: {} };
   const image = new EventTarget();
-  const dispose = watchFirstFrame(root, scene, world, image, true, false, revision);
+  const dispose = watchFirstFrame(root, scene, world, image, true, false, revision, "season");
   return {
     root: root.dataset, dispose, tick: ms => t.mock.timers.tick(ms),
     finish: () => root.dispatchEvent(Object.assign(new Event('transitionend'), {
@@ -45,7 +45,7 @@ function mount(t, revision = 'current') {
       scene.dataset.engineStatus = 'ready';
       notify?.();
     },
-    still() { scene.dataset.stillStatus = 'ready'; notify?.(); },
+    still(season, status = 'ready') { scene.dataset.stillStatus = status; scene.dataset.stillSeason = season; notify?.(); },
     watching: () => !!notify,
   };
 }
@@ -221,4 +221,17 @@ test('legacy links work only for a matching installed scene and do not override 
   assert.equal(old.linked('#preview-room'), null);
   c.wallpapers.shift();
   assert.equal(routes.previewDirectory(c).linked('#preview-jiangnan'), null);
+});
+
+test('only a current, decoded seasonal plate can uncover the scene during loading', t => {
+  const h = mount(t, 'next');
+  h.still('old'); h.tick(1); h.tick(1);
+  assert.equal(h.root.sunrise, '');
+  h.still('season', 'retained'); h.tick(1); h.tick(1);
+  assert.equal(h.root.sunrise, '');
+  h.still('season'); h.tick(1); h.still('season', 'loading'); h.tick(1);
+  assert.equal(h.root.sunrise, '');
+  h.still('season'); h.tick(1); h.tick(1);
+  assert.equal(h.root.sunrise, 'leaving');
+  h.dispose();
 });

@@ -1,3 +1,4 @@
+import { desktopStatus } from "./desktopBackup.js";
 import React, {
   useEffect,
   useId,
@@ -692,7 +693,7 @@ export function MemberSettings({ d }) {
   async function run(action, body) {
     if (pending) return;
     if (
-      action === "logout" &&
+      (action === "logout" || action === "login") &&
       d._sync?.dirty &&
       !confirm(
         "还有更改尚未同步。退出后需在本浏览器重新登录才能继续同步。确认退出？",
@@ -744,10 +745,10 @@ export function MemberSettings({ d }) {
       {info && (
         <>
           <h3>我的桌面</h3>
-          <p>每个子账号独立同步导航、布局、组件、城市和壁纸。导入的媒体只保存在本浏览器的当前账号下。</p>
+          <p>{desktopStatus(d)}。主管理员和各子账号分别保存桌面、图标和壁纸选择。内网地址、照片和音乐仅在本机，请另行导出。</p>
           {info.user && <div className="settingsGroup"><div className="prefRow memberRow">
             <span><strong>{info.user.name} · {info.user.role === "admin" ? "管理员" : "普通账户"}</strong>
-              <small>{d._sync?.dirty ? "等待同步" : "已连接账号桌面"}</small></span>
+              </span>
             <button className="pill" onClick={() => edit(info.user)}>修改密码</button>
             <button className="pill" disabled={pending} onClick={() => run("logout", {})}>退出子账号</button>
           </div></div>}

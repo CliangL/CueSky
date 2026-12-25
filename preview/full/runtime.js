@@ -257,15 +257,16 @@ function rememberFiles(state) {
 async function getMedia(ref, value) {
   if (slots.has(ref)) return slots.get(ref);
   const pending = (async () => {
-    const scope = accountId || (stateKey === "cuesky.owner.v1" ? "owner" : "");
-    const db = await (storage ??= openMedia("cuesky.media" + (scope ? "."+scope : "")));
+    const db = await mediaStore();
     let blob = await mediaFile(db, ref, value);
-    if (!blob && accountId && previousRefs.has(ref)) {
+    if (!blob && accountId && accountId !== "owner" && previousRefs.has(ref)) {
       const old = await (legacyMedia ??= openMedia("cuesky.media"));
       blob = await mediaFile(old, ref);
       if (blob) await mediaFile(db, ref, blob).catch(()=>{});
     }
-    if (!blob) return "";
+    // A missing local thumbnail may be refilled from this account below.
+    // Only cache a successful read, never the empty result of an evicted file.
+    if (!blob) { slots.delete(ref); return ""; }
     const url = URL.createObjectURL(blob);
     reverse.set(url, ref);
     return url;
@@ -372,7 +373,7 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
       if (savedState().version !== body.version)
         throw Error("布局已在另一个标签页保存，请刷新");
       if (accountId) {
-        if(body.profileId!==accountId) throw Error("账号已切换，请刷新");
+        if(!matchesState(body)) throw Error("账号已切换，请刷新");
         portable(body);
         return storeProfile(body,{...body._sync,dirty:true});
       }
@@ -423,12 +424,25 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
   }
 }
 
-import { portable, publicLink as portableLink, exportDesktop, restoreDesktop, validateProfile, mergeProfile } from "../../web/desktopBackup.js";
+import { portable, publicLink as portableLink, restoreDesktop, validateProfile, mergeProfile,
+  userDocument, userFormat, parseUserDocument, decodeFile, backupLimit, userLimit } from "../../web/desktopBackup.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+
+const fingerprint = str => Array.from(sha256(new TextEncoder().encode(str)),
+  byte => byte.toString(16).padStart(2, "0")).join("");
+const actor = remote => remote?.user?.id ||
+  (remote?.owner && Number.isSafeInteger(remote.revision) ? "owner" : "");
+const matchesState = d => accountId === "owner" ? d.ownerDesktop && !d.profileId : d.profileId === accountId;
+function mediaStore() {
+  const scope = accountId || (stateKey === "cuesky.owner.v1" ? "owner" : "");
+  return storage ??= openMedia("cuesky.media" + (scope ? "." + scope : ""));
+}
+
 
 let accountId = "";
 const desktopPath = "/api/profile/desktop";
 async function remoteDesktop(sync, body) {
-  const signal = AbortSignal.timeout(5000);
+  const signal = AbortSignal.timeout(15000);
   const response = body ? await postApi(desktopPath, body, { signal })
     : await fetch(appPath(desktopPath), {
       cache: "no-store", redirect: "error", signal,
@@ -443,26 +457,104 @@ function writeCache(state) {
   catch { throw Error("浏览器没有保存空间，请导出备份"); }
   temporary=JSON.parse(json);
 }
-function applyDoc(doc,local) {
-  const { desktop,scene } = validateProfile(doc);
-  const updated=restoreDesktop(desktop,local);
-  updated.items=updated.items.map(item=>{
-    const old=local.items.find(i=>i.id===item.id);
-    return {...item,...(old?.lan && {lan:old.lan}),
-      ...(!item.url && old?.url && !portableLink(old.url) && {url:old.url})};
-  });
-  if (scene || !local.config.wall?.startsWith("blob:")) {
+const thumbnails = new Map();
+async function thumbnail(url) {
+  if (thumbnails.has(url)) return thumbnails.get(url);
+  if (!reverse.has(url)) throw Error("图标未保存在当前账号");
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const scale = Math.min(1, 96 / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL("image/png");
+  thumbnails.set(url, png);
+  return png;
+}
+function asBlob(data, sound = false) {
+  return new Blob([decodeFile(data, false, sound)], { type: data.slice(5, data.indexOf(";")) });
+}
+// A fallback is presentation, not a new selection. Keep the account choice
+// until the user actually switches (including an explicit built-in "").
+function preserveSelection(d, doc) {
+  const sync = d._sync;
+  if (doc.scene !== null && sync && Object.hasOwn(sync, "fallback") &&
+      (d.config.wall ?? null) === sync.fallback) doc.scene = sync.base.scene;
+  return doc;
+}
+async function accountDocument(d) {
+  const doc = preserveSelection(d, portable(d));
+  const icons = {};
+  let size = new Blob([JSON.stringify(doc)]).size;
+  for (const { id, icon } of d.items) {
+    if (!icon?.startsWith("blob:")) continue;
+    icons[id] = await thumbnail(icon);
+    size += icons[id].length;
+    if (size > backupLimit) throw Error("桌面及图标超过同步上限");
+  }
+  return validateProfile({ ...doc, icons });
+}
+// Keep only fingerprints for three-way comparison in localStorage. The
+// original and the restored images live in this identity's IndexedDB.
+function synced(doc, revision, state) {
+  const { icons, ...base } = doc;
+  const hashes = icons && Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, fingerprint(v)]));
+  return { revision, base, hashes,
+    ...(missingScene(doc.scene) && { fallback: state.config.wall ?? null }) };
+}
+function unchangedDesktop(state, sync) {
+  if (JSON.stringify(state._sync) !== JSON.stringify(sync)) return false;
+  const files = new Set(state.items.filter(i => i.icon?.startsWith("blob:")).map(i => i.id));
+  return Object.keys(sync.hashes ?? {}).every(id => files.has(id));
+}
+function commonBase(sync, local, remote) {
+  if (!sync.hashes) return sync.base;
+  const icons = Object.fromEntries(Object.entries(sync.hashes).map(([key, hash]) => {
+    const previous = [local.icons?.[key], remote.icons?.[key]].find(v => v && fingerprint(v) === hash);
+    // A differing digest is a sentinel, never valid media in the merge result.
+    return [key, previous ?? hash];
+  }));
+  return { ...sync.base, icons };
+}
+async function applyDoc(doc, local) {
+  const { desktop, scene, icons } = validateProfile(doc);
+  const updated = restoreDesktop(desktop, local);
+  for (const p of local.searchProviders ?? []) {
+    if (portableLink(p.template) || updated.searchProviders?.some(v => v.name === p.name)) continue;
+    (updated.searchProviders ??= []).push(p);
+    if (local.engine === p.name) updated.engine = p.name;
+  }
+  for (const item of updated.items) {
+    const old = local.items.find(i => i.id === item.id);
+    if (old?.lan) item.lan = old.lan;
+    if (!item.url && old?.url && !portableLink(old.url)) item.url = old.url;
+    if (icons?.[item.id]) {
+      const data = icons[item.id];
+      if (old?.icon?.startsWith("blob:") && await thumbnail(old.icon) === data) {
+        item.icon = old.icon; // Keep the original, not a thumbnail of it.
+      } else {
+        item.icon = await getMedia(mediaPrefix + "icon:" + fingerprint(data), asBlob(data));
+        thumbnails.set(item.icon, data);
+      }
+    } else if (icons && item.icon?.startsWith("blob:")) delete item.icon;
+  }
+  if ((scene && catalog.wallpapers.some(w => w.wall === scene)) ||
+      (!scene && !local.config.wall?.startsWith("blob:"))) {
     delete updated.config.wallSky;
     delete updated.config.wallSize;
-    updated.config.wall=scene;
+    updated.config.wall = scene;
   }
-  return {...local,...updated,config:publicConfig(updated.config,catalog)};
+  return { ...local, ...updated, config: publicConfig(updated.config, catalog) };
 }
 function storeProfile(data,sync) {
   const config={...data.config};
   delete config.alpine;
   delete config.wallpapers;
   delete config.title;
+  delete config.openings;
+  delete config.previews;
   if (config.wall?.startsWith("/api/files/")) delete config.wallSky;
   const saved={...data,config,features:undefined,version:data.version+1,_sync:sync};
   writeCache(saved);
@@ -473,75 +565,261 @@ async function loadDesktop() {
   const [,items,host] = await Promise.all([loadCatalog(),loadStarter(),
     fetch(appPath("/api/runtime"),{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
   previewOnly = host?.previewOnly === true;
-  if (previewOnly) stateKey = "cuesky.demo.v1";
   // A failed identity request is not a guest login. Do not load another desktop.
   const remote = previewOnly ? null : host?.accounts ? await remoteDesktop() : await remoteDesktop().catch(()=>null);
-  if (remote?.owner) stateKey = "cuesky.owner.v1";
-  if (remote?.user?.id) {
-    accountId=remote.user.id;
-    stateKey="cuesky.profile.v1."+accountId;
-    temporary=undefined;
+  const key = previewOnly ? "cuesky.demo.v1" : remote?.user?.id ? "cuesky.profile.v1." + remote.user.id :
+    remote?.owner ? "cuesky.owner.v1" : "cuesky.desktop.v1";
+  if (key !== stateKey) {
+    stateKey = key;
+    temporary = storage = undefined;
+    previousRefs.clear(); slots.clear(); reverse.clear(); thumbnails.clear();
   }
+  accountId = actor(remote);
   const stored=savedState();
-  if (accountId && stored.profileId === accountId) rememberFiles(stored);
+  if (stored.profileId && stored.profileId === accountId) rememberFiles(stored);
   // An explicit empty list may be intentional, even on a synced desktop.
   stored.feeds ??= structuredClone(starterFeeds);
-  const state=await restoreMedia(stored.profileId ? stored : withStarter(stored,items));
+  const state=await restoreMedia(stored.profileId || stored.ownerDesktop ? stored : withStarter(stored,items));
   // Use the approved Pages default only for a fresh or withdrawn selection.
   // An explicit empty wall is a visitor's choice of the built-in scene.
   state.config=publicConfig(state.config,catalog);
   if (previewOnly && previews.home && !Object.hasOwn(state.config,"wall"))
     state.config=publicConfig({...state.config,wall:previews.home},catalog);
   if (remote?.owner) state.ownerDesktop=true;
-  if (!accountId) return state;
-  state.profileId=accountId;
+  if (!accountId) { delete state._sync; return state; }
+  if (remote.user) state.profileId = accountId;
   if (state._sync?.dirty) return state;
-  if (remote.doc) {
-    const updated=applyDoc(remote.doc,state);
-    return storeProfile(updated,{base:remote.doc,revision:remote.revision});
+  const legacyOwner = accountId === "owner" && !stored._sync && (stored.ownerDesktop || stored.version > 1);
+  const oldIcons = !stored._sync?.hashes && state.items.some(i => i.icon?.startsWith("blob:"));
+  if (legacyOwner || oldIcons || (!remote.doc && stored._sync?.revision)) {
+    // Never overwrite an unversioned local desktop or a newly empty account.
+    // Keep both sides until the user resolves differing initial copies.
+    const sync = state._sync ?? { base: portable(state), revision: 0 };
+    const compare = legacyOwner || (oldIcons && !!remote.doc?.icons) || remote.revision !== sync.revision;
+    const migration = { ...sync, dirty: true, compare: !!compare, checkpoint: true };
+    // Do not make a local-only owner wait for IndexedDB to see their desktop.
+    // Snapshot it during the first sync, before any network write.
+    return { ...state, _sync: migration };
   }
-  state._sync={base:portable(state),revision:0};
+  if (remote.doc) {
+    // A read in another tab must not bump this tab's optimistic edit version.
+    // Also compare the full base and icon digests: a restored DB may reuse a revision.
+    if (unchangedDesktop(state, synced(remote.doc, remote.revision, state))) return state;
+    const updated = await applyDoc(remote.doc, state);
+    if (savedState().version !== state.version) throw Error("另一个标签页已保存修改，请刷新");
+    return storeProfile(updated, synced(remote.doc, remote.revision, updated));
+  }
+  state._sync = { base: portable(state), revision: 0 };
   return state;
 }
 
-let checking=false;
-export async function syncDesktop(state,choice,ready=()=>true) {
-  if (!accountId || checking) return;
-  checking=true;
-  const stale=()=>savedState().version!==state.version;
+let checking = false;
+export async function syncDesktop(state, choice, ready = () => true) {
+  if (!accountId || !matchesState(state) || checking) return;
+  checking = true;
+  const stale = () => savedState().version !== state.version;
   try {
-    if(stale()) return {notice:"此浏览器的其他标签页已保存修改，请刷新"};
-    const sync=state._sync;
-    const remote=await remoteDesktop(sync);
-    if (remote.user?.id!==accountId) { location.reload();return; }
+    if (stale()) return { notice: "此浏览器的其他标签页已保存修改，请刷新" };
+    const sync = state._sync;
+    if (sync.checkpoint) {
+      const json = await exportUserBackup(state, { routes: true });
+      if (stale() || !ready()) return;
+      await saveVersion("首次同步前 · 本机桌面与图标", json);
+      if (stale() || !ready()) return;
+      // Persist the marker before a retry or conflict so waiting does not
+      // rotate a user's ten versions every time the network is checked.
+      return {state: storeProfile(state, { ...sync, checkpoint: false }), notice: ""};
+    }
+    const remote = await remoteDesktop(sync.compare ? null : sync);
+    if (actor(remote) !== accountId) { location.reload(); return; }
     if (stale() || !ready()) return;
-    let updated=state;
-    if (remote.revision!==sync.revision) {
-      if (!sync.dirty) updated=applyDoc(remote.doc,state);
+    let updated = state, revision = remote.revision, base = remote.doc;
+    let write = sync.dirty, merged;
+    if (revision !== sync.revision || (sync.compare && remote.doc)) {
+      if (!remote.doc) {
+        if (!choice?.local || choice.revision !== 0)
+          return { notice: "账号桌面为空，已保留本机修改。是否重新上传？", conflict: 0 };
+        write = true;
+      } else if (!sync.dirty) updated = await applyDoc(remote.doc, state);
       else {
+        const local = await accountDocument(state);
         try {
-          const merged=mergeProfile(sync.base,portable(state),remote.doc);
-          updated=applyDoc(merged,state);
+          if (sync.compare && JSON.stringify(local) !== JSON.stringify(remote.doc)) throw Error();
+          merged = sync.compare ? local : mergeProfile(commonBase(sync, local, remote.doc), local, remote.doc);
         } catch {
-          if (!choice || choice.revision!==remote.revision)
-            return {notice:"两台设备修改了同一设置。两份桌面均已保留。",conflict:remote.revision};
-          const key="cuesky.versions.v1."+accountId;
-          const rows=JSON.parse(localStorage.getItem(key)||"[]");
-          const snapshot=choice.local?remote.doc.desktop:state;
-          localStorage.setItem(key,JSON.stringify([{at:Date.now(),name:"同步冲突前 · "+(choice.local?"账号":"本机"),json:exportDesktop(snapshot)},...rows].slice(0,10)));
-          if (!choice.local) updated=applyDoc(remote.doc,state);
+          if (!choice || choice.revision !== revision)
+            return { notice: "本机与账号桌面不同。两份均已保留，请选择。", conflict: revision };
+          const json = choice.local ? encodeBackup({ format: userFormat, desktop: remote.doc.desktop,
+            scene: remote.doc.scene, icons: remote.doc.icons ?? {}, media: {} }) :
+            await exportUserBackup(state, { routes: true, personal: true });
+          await saveVersion("同步冲突前 · " + (choice.local ? "账号" : "本机"), json);
+          merged = choice.local ? local : remote.doc;
         }
+        write = JSON.stringify(merged) !== JSON.stringify(remote.doc);
+        updated = await applyDoc(merged, state);
       }
-    } else if (!sync.dirty) return {notice:""};
-    let revision=remote.revision,base=remote.doc;
-    if (sync.dirty && (!choice || choice.local)) {
-      base=portable(updated);
-      revision=(await remoteDesktop(null,{id:accountId,revision,doc:base})).revision;
+    } else if (!sync.dirty) return { notice: "" };
+    if (write) {
+      base = merged ?? await accountDocument(updated);
+      if (stale() || !ready()) return;
+      const ack = await remoteDesktop(null, { id: accountId, revision, doc: base });
+      const read = await remoteDesktop();
+      if (actor(read) !== accountId || ack.revision !== revision + 1 || read.revision !== ack.revision ||
+          JSON.stringify(read.doc) !== JSON.stringify(base))
+        return { notice: "账号回读未确认，已保留本机修改" };
+      revision = read.revision;
     }
     if (stale() || !ready()) return;
-    return {state:storeProfile(updated,{revision,base}),notice:""};
+    return { state: storeProfile(updated, synced(base, revision, updated)), notice: "" };
   } catch (error) {
-    if(error.status===401) { location.reload(); return; }
-    return {notice:error.status===400?"请检查桌面格式和大小，已保留本机修改":"暂未同步，连接恢复后自动重试"};
-  } finally { checking=false; }
+    if (error.status === 401) { location.reload(); return; }
+    return { notice: error.status === 400 || !error.status && !(error instanceof TypeError) && error.name !== "TimeoutError"
+      ? "暂未同步，请检查桌面、图标大小和本机存储。已保留本机修改" : "暂未同步，连接恢复后自动重试" };
+  } finally { checking = false; }
+}
+
+// External backups are not sync payloads. Only explicit local selections can
+// add private addresses or personal files. No URL from a file is fetched.
+function encodeBackup(doc) {
+  const checksum = fingerprint(JSON.stringify(doc));
+  const json = JSON.stringify({ ...doc, checksum });
+  if (new Blob([json]).size > userLimit) throw Error("备份超过 160 MB，请减少所选媒体");
+  return json;
+}
+export function readUserBackup(json) {
+  if (typeof json !== "string" || json.length > userLimit) throw Error("备份过大");
+  const file = JSON.parse(json);
+  if (file?.format !== userFormat) return parseUserDocument(json);
+  const { checksum, ...doc } = file;
+  const text = JSON.stringify(doc);
+  if (fingerprint(text) !== checksum) throw Error("备份校验失败");
+  return parseUserDocument(text);
+}
+export async function exportUserBackup(d, { routes = false, personal = false } = {}) {
+  let remaining = userLimit;
+  async function embedded(url, icon = false) {
+    const ref = reverse.get(url);
+    const file = ref && await mediaFile(await mediaStore(), ref);
+    if (!(file instanceof Blob)) throw Error("找不到本机媒体");
+    if (icon && !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return thumbnail(url);
+    remaining -= 4 * Math.ceil(file.size / 3);
+    if (remaining < 0) throw Error("备份超过 160 MB，请减少所选媒体");
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+  const icons = {}, media = {};
+  for (const item of d.items)
+    if (item.icon?.startsWith("blob:")) icons[item.id] = await embedded(item.icon, true);
+  if (personal) {
+    for (const key of ["wall", "mobileWall"])
+      if (d.config[key]?.startsWith("blob:")) media[key] = await embedded(d.config[key]);
+    media.albums = {};
+    for (const w of d.widgets) {
+      if (w.kind !== "照片") continue;
+      const photos = [];
+      for (const photo of w.photos ?? []) photos.push(await embedded(photo));
+      media.albums[w.id] = { photos, interval: w.photoInterval ?? 15 };
+    }
+    media.tracks = [];
+    for (const { id, title, artist, album, lrc, src, cover } of d.tracks ?? []) {
+      if (!src?.startsWith("blob:")) continue;
+      media.tracks.push({ id, title, artist, album, lrc, src: await embedded(src),
+        ...(cover && { cover: await embedded(cover) }) });
+    }
+  }
+  const doc = preserveSelection(d, userDocument(d, { routes, icons, media }));
+  // An unreadable export must never be reported as a successful checkpoint.
+  parseUserDocument(JSON.stringify(doc));
+  return encodeBackup(doc);
+}
+export const missingScene = scene => !!scene && !catalog.wallpapers.some(w => w.wall === scene);
+export async function restoreUserBackup({ desktop, scene, icons, media }, current) {
+  const next = restoreDesktop(desktop, current);
+  for (const item of next.items) {
+    const old = current.items.find(i => i.id === item.id);
+    if (icons[item.id]) item.icon = (await addImage(asBlob(icons[item.id]))).path;
+    if (!item.url && old?.url && !portableLink(old.url)) item.url = old.url;
+    if (!Object.hasOwn(item, "lan") && old?.lan && old.url === item.url) item.lan = old.lan;
+  }
+  if (scene !== null && !missingScene(scene)) {
+    const row = catalog.wallpapers.find(w => scene && w.wall === scene);
+    Object.assign(next.config, { wall: scene, wallSky: row?.wallSky, wallSize: row?.wallSize });
+  }
+  for (const key of ["wall", "mobileWall"]) {
+    if (!media[key]) continue;
+    const { path, size } = await addImage(asBlob(media[key]));
+    Object.assign(next.config, { [key]: path, [key+"Size"]: size, [key+"Sky"]: undefined });
+  }
+  for (const w of next.widgets) {
+    const album = media.albums?.[w.id];
+    if (!album) continue;
+    w.photos = [];
+    w.photoInterval = album.interval;
+    for (const data of album.photos) w.photos.push((await addImage(asBlob(data), true)).path);
+  }
+  if (media.tracks) {
+    next.tracks = [];
+    for (const { src, cover, ...track } of media.tracks) {
+      const url = await getMedia(mediaPrefix + localId(), asBlob(src, true));
+      next.tracks.push({ ...track, src: url, url, ...(cover && { cover: (await addImage(asBlob(cover))).path }) });
+    }
+  }
+  return next;
+}
+
+// Named versions are local checkpoints, not off-device backups. Store their
+// bytes outside localStorage so they cannot crowd out the live desktop.
+const versionScope = () => accountId || (stateKey === "cuesky.owner.v1" ? "owner" : previewOnly ? "demo" : "local");
+async function versions(change) {
+  const scope = versionScope();
+  const db = await openMedia("cuesky.versions.v2." + scope);
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("files", "readwrite");
+      const store = tx.objectStore("files");
+      const request = store.get("list");
+      let rows;
+      tx.onabort = () => reject(tx.error ?? Error("本机版本保存失败"));
+      tx.oncomplete = () => resolve(rows);
+      request.onsuccess = () => {
+        try {
+          rows = request.result;
+          if (!rows) {
+            const legacy = JSON.parse(localStorage.getItem("cuesky.versions.v1." + (scope === "demo" ? "local" : scope)) || "[]");
+            rows = legacy.slice(0, 10).map(({ at, name, json }) => {
+              const key = localId();
+              store.put(json, key);
+              return { at, name, key };
+            });
+          }
+          if (change) rows = change(rows, store);
+          if (change || !request.result) store.put(rows, "list");
+        } catch { tx.abort(); }
+      };
+    });
+  } finally { db.close(); }
+}
+export const listVersions = () => versions();
+export async function versionFile(key) {
+  const db = await openMedia("cuesky.versions.v2." + versionScope());
+  try { return await mediaFile(db, key); } finally { db.close(); }
+}
+export function saveVersion(name, json) {
+  return versions((rows, store) => {
+    const key = localId();
+    store.put(json, key);
+    rows.unshift({ key, name, at: Date.now() });
+    while (rows.length > 10) store.delete(rows.pop().key);
+    return rows;
+  });
+}
+export function deleteVersion(key) {
+  return versions((rows, store) => {
+    store.delete(key);
+    return rows.filter(r => r.key !== key);
+  });
 }

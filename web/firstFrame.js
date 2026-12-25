@@ -1,13 +1,13 @@
 // Keep the HTML poster behind controls until the renderer has actually painted.
 // A decoded texture alone is not a frame. An opening is only a temporary owner.
-export function watchFirstFrame(root, scene, world, image, animated, transparent, revision) {
+export function watchFirstFrame(root, scene, world, image, animated, transparent, revision, seasonId) {
   if (root?.dataset.sunrise !== "") return;
   let frame, timeout, settle, fallback, opening;
   let deadline = false, leaving = false;
   const observer = new MutationObserver(changed);
   function observe() {
     observer.observe(scene, { attributes: true, attributeFilter: [
-      "data-opening", "data-engine-status", "data-still-status", "data-season-photo",
+      "data-opening", "data-engine-status", "data-still-status", "data-still-season", "data-season-photo",
     ] });
     observer.observe(world, { attributes: true, attributeFilter: ["style"] });
   }
@@ -39,6 +39,8 @@ export function watchFirstFrame(root, scene, world, image, animated, transparent
     observe();
     check();
   }
+  const exactPlate = () => seasonId && scene.dataset.stillSeason === seasonId &&
+    scene.dataset.stillStatus === "ready";
   function check() {
     if (leaving) return;
     const { engineStatus: status, stillStatus } = scene.dataset;
@@ -49,7 +51,8 @@ export function watchFirstFrame(root, scene, world, image, animated, transparent
     const candidate = revision && scene.dataset.opening === revision &&
       scene.querySelector("canvas[data-startup]");
     opening = candidate && candidate.dataset.startup === revision ? candidate : null;
-    const ready = opening || (painted && ["ready", "degraded"].includes(status));
+    const plate = !opening && !painted && exactPlate();
+    const ready = opening || plate || (painted && ["ready", "degraded"].includes(status));
     clearTimeout(settle);
     if (!transparent && !ready) {
       if (!still && !loaded) return;
@@ -64,7 +67,7 @@ export function watchFirstFrame(root, scene, world, image, animated, transparent
     observer.disconnect();
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        if (opening && !opening.isConnected) {
+        if ((opening && !opening.isConnected) || (plate && !exactPlate())) {
           leaving = false;
           observe();
           check();

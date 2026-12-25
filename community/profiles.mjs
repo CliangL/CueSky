@@ -48,6 +48,10 @@ const migrations = [
    CREATE TABLE music_links (
      principal TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY(principal,folder)
    ) STRICT;`,
+  `CREATE TABLE owner_desktop (
+    member TEXT PRIMARY KEY CHECK(member='owner'),
+    revision INTEGER NOT NULL, content TEXT NOT NULL
+  ) STRICT;`,
 ];
 
 export function openProfiles(dataDir, configDir) {
@@ -195,18 +199,25 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     };
   }
 
+  // Only a real primary session can use the singleton. A member with the
+  // admin role still has only their own member desktop, even with two cookies.
+  function desktopActor(req) {
+    const user = current(req);
+    if (user) return { id: user.id, user, table: "desktops" };
+    if (owner(req)) return { id: "owner", user: null, table: "owner_desktop" };
+  }
+
   async function action(req, res, path) {
     if (req.method === "GET" && path === "/desktop") {
-      const user = current(req);
-      if (!user) return { user: null, ...(owner(req) && {owner:true}) };
-      const row = get(
-        "SELECT revision,content FROM desktops WHERE member=?",
-        user.id,
-      );
+      const actor = desktopActor(req);
+      if (!actor) return { user: null };
+      const { user, id, table } = actor;
+      const row = get(`SELECT revision,content FROM ${table} WHERE member=?`, id);
       const revision = row?.revision || 0;
-      const same = req.headers["x-cuesky-version"] === user.id + "." + revision;
+      const same = req.headers["x-cuesky-version"] === id + "." + revision;
       return {
         user,
+        ...(!user && { owner: true }),
         revision,
         ...(same ? {} : { doc: row ? JSON.parse(row.content) : null }),
       };
@@ -242,8 +253,9 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
     }
     if (path === "/desktop") {
       const { id, revision, doc } = await jsonBody(req, backupLimit + 1024);
-      const user = current(req);
-      requireThat(user && id === user.id, 401, "成员已切换，请刷新");
+      const actor = desktopActor(req);
+      requireThat(actor && id === actor.id, 401, "账号已切换，请刷新");
+      const { table } = actor;
       requireThat(
         Number.isSafeInteger(revision) && revision >= 0,
         400,
@@ -260,9 +272,9 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
       );
       const result =
         revision === 0
-          ? run("INSERT OR IGNORE INTO desktops VALUES (?,1,?)", id, content)
+          ? run(`INSERT OR IGNORE INTO ${table} VALUES (?,1,?)`, id, content)
           : run(
-              "UPDATE desktops SET revision=revision+1,content=? WHERE member=? AND revision=?",
+              `UPDATE ${table} SET revision=revision+1,content=? WHERE member=? AND revision=?`,
               content,
               id,
               revision,

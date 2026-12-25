@@ -411,7 +411,7 @@ function Desktop({ initial, locked }) {
     if (!d.profileId && !d.ownerDesktop) return;
     const verify = async () => {
       const account = await readAccount();
-      if (account && (d.profileId ? account.memberId !== d.profileId : !account.authenticated)) location.reload();
+      if (account && (d.profileId ? account.memberId !== d.profileId : !account.authenticated || account.memberId)) location.reload();
     };
     const timer = setInterval(verify, 15000);
     document.addEventListener("visibilitychange",verify);
@@ -422,7 +422,7 @@ function Desktop({ initial, locked }) {
   async function refreshDesktop(choice) {
     const ready=()=>liveState.current.d===d && !liveState.current.edit && !liveState.current.busy &&
       (!liveState.current.modal || choice || d._sync?.dirty);
-    if (!ready() || !d.profileId) return;
+    if (!ready() || !d._sync) return;
     const result=await syncDesktop(d,choice,ready);
     if(!result || liveState.current.d!==d) return;
     setSync({notice:result.notice, conflict:result.conflict});
@@ -434,7 +434,7 @@ function Desktop({ initial, locked }) {
     }
   }
   useEffect(()=>{
-    if(!d.profileId || edit || busy) return;
+    if(!d._sync || edit || busy) return;
     const check=()=>{if(!document.hidden) refreshDesktop()};
     const id=setInterval(check,4500);
     const timer=setTimeout(check,d._sync?.dirty?120:1500);
@@ -1234,7 +1234,8 @@ function Desktop({ initial, locked }) {
       )}
       {modal && modal !== "background" && <Panels {...panelProps} />}
       {sync.notice && <div className="glass syncStatus" role="status">{sync.notice}
-        {sync.conflict && <><button onClick={()=>refreshDesktop({local:true,revision:sync.conflict})}>保留本机</button>
+        {sync.conflict === 0 && <button onClick={()=>refreshDesktop({local:true,revision:0})}>重新上传本机桌面</button>}
+        {sync.conflict > 0 && <><button onClick={()=>refreshDesktop({local:true,revision:sync.conflict})}>保留本机</button>
         <button onClick={()=>refreshDesktop({local:false,revision:sync.conflict})}>采用账号</button></>}
       </div>}
       {msg && <div className="toast">{msg}</div>}

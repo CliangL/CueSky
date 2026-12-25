@@ -117,6 +117,13 @@ export async function smoke(socketPath, restart) {
     const folders = () => musicRequest("?folders=1");
     const grant = { id: (await folders()).folders[0].id, target: id, enabled: true };
     await musicRequest("/link", grant);
+    const primary = await demoApi("state");
+    assert(primary.ownerDesktop && !primary.profileId);
+    const modified = await demoApi("state", { ...primary, engine: "Bing" }, "PUT");
+    const synced = await syncDesktop(modified);
+    assert.equal(synced.notice, "");
+    assert.equal(synced.state._sync.revision, 1);
+    assert.equal((await api("profile/desktop")).doc.desktop.engine, "Bing");
     const ownerCookies = new Map(cookies);
     cookies.clear();
     admin = false;
@@ -140,7 +147,7 @@ export async function smoke(socketPath, restart) {
       assert.equal(result?.notice, "");
       assert.equal(result.state._sync.revision, revision + 1);
       assert.deepEqual(calls.map(c => c.method + " " + c.path), [
-        "GET /api/profile/desktop", "GET /api/gateway/write-token", "POST /api/profile/desktop",
+        "GET /api/profile/desktop", "GET /api/gateway/write-token", "POST /api/profile/desktop", "GET /api/profile/desktop",
       ]);
       assert.equal(calls[0].version, id + "." + revision);
       assert(calls[1].signal && calls[1].signal === calls[2].signal);
@@ -169,6 +176,11 @@ export async function smoke(socketPath, restart) {
     for (const [k,v] of ownerCookies) cookies.set(k,v);
     const ownerSession = await api("account");
     assert(ownerSession.authenticated && ownerSession.remember);
+    storage.clear();
+    const ownerRestored = await demoApi("state");
+    assert(ownerRestored.ownerDesktop && !ownerRestored.profileId);
+    assert.equal(ownerRestored.engine, "Bing");
+    assert.equal(ownerRestored._sync.revision, 1);
     await musicRequest("/link", { ...grant, enabled: false });
     if (refs.length) await api("account/access", { publicHome: false });
     await api("account/logout", {});

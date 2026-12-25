@@ -15,7 +15,7 @@ test("profile migration, volume reuse and recovery of a consistent SQLite snapsh
   writeFileSync(config, '{"maxProfiles":6}');
   const store = openProfiles(dir, dir);
   assert.equal(store.settings.maxProfiles, 6);
-  store.db.exec(`ALTER TABLE members DROP COLUMN role; DROP TABLE music_links;
+  store.db.exec(`DROP TABLE owner_desktop; ALTER TABLE members DROP COLUMN role; DROP TABLE music_links;
     INSERT INTO members VALUES ('m','A','','');
     INSERT INTO desktops VALUES ('m',3,'{}');
     DROP TABLE tickets; DROP TABLE shares; PRAGMA user_version=1`);
@@ -113,8 +113,9 @@ test("member sessions and desktop revisions survive restart without exposing pri
       body: data ? JSON.stringify(data) : undefined,
     });
   const cookie = (res) => res.headers.get("set-cookie").split(";")[0];
+  const credentials = { password: randomUUID() };
   const first = cookie(
-    await request("account/setup", "", { password: randomUUID() }),
+    await request("account/setup", "", credentials),
   );
   const access = await request("account/access", first, { publicHome: true });
   assert.equal(access.status, 200);
@@ -141,9 +142,17 @@ test("member sessions and desktop revisions survive restart without exposing pri
   });
   const path = "profile/desktop",
     change = { id: user.id, revision: 0, doc };
+  const primary = { id: "owner", revision: 0, doc: { ...doc, desktop: { ...doc.desktop, engine: "Bing" } } };
+  assert.deepEqual(await (await request(path, admin)).json(), {user:null,owner:true,revision:0,doc:null});
+  assert.equal((await request(path, "", primary)).status, 401);
+  assert.equal((await request(path, client, primary)).status, 401);
+  assert.equal((await request(path, admin, primary)).status, 200);
+  assert.equal((await request(path, admin, primary)).status, 409);
   assert.equal((await request(path, client, change)).status, 200);
   await stop();
   await start();
+  const relogin = cookie(await request("account/login", "", credentials));
+  assert.deepEqual(await (await request(path, relogin)).json(), {user:null,owner:true,revision:1,doc:primary.doc});
   const saved = await (await request(path, client)).json();
   assert.equal(saved.revision, 1);
   assert.deepEqual(saved.doc, doc);

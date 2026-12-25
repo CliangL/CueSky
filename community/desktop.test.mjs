@@ -218,3 +218,99 @@ test("bookmark removal preserves siblings, respects locks and cleans all layouts
   assert.equal(data.items.length, 2);
   assert.deepEqual(data.grids["phone-全部"].cells.a, {});
 });
+
+import { userDocument, parseUserDocument, exportDesktop, desktopStatus } from '../web/desktopBackup.js';
+import { exportUserBackup, readUserBackup, restoreUserBackup } from '../preview/full/runtime.js';
+import { crc32, deflateSync } from 'node:zlib';
+// Generate a transparent test pixel; no embedded artwork in the release.
+function chunk(type, payload) {
+  const bytes = Buffer.alloc(payload.length + 12);
+  bytes.writeUInt32BE(payload.length);
+  bytes.write(type,4);
+  payload.copy(bytes,8);
+  bytes.writeUInt32BE(crc32(bytes.subarray(4,-4)),bytes.length-4);
+  return bytes;
+}
+const header = Buffer.alloc(13);
+header.writeUInt32BE(1,0); header.writeUInt32BE(1,4); header[8]=8; header[9]=6;
+const uploadPng = 'data:image/png;base64,' + Buffer.concat([
+  Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR',header),
+  chunk('IDAT',deflateSync(Buffer.alloc(5))), chunk('IEND',Buffer.alloc(0)),
+]).toString('base64');
+const fixture = () => ({
+  groups: ['A'], items: [{ id: 'link', name: 'x', group: 'A', url: 'https://example.com/', lan: 'http://localhost/' }],
+  engine: 'Google', feeds: [], widgets: [{ id: 'album', kind: '照片' }],
+  config: { wall: '/api/files/' + 'a'.repeat(64) + '.png', wallSky: {revision:'internal'}, wallpapers:[{}] },
+  account: { session: 'internal' }, features: { access:true }, tracks: [],
+});
+test('external files carry a selection, never a catalogue, private route or session by default', async () => {
+  const d = fixture();
+  const json = await exportUserBackup(d);
+  assert.doesNotMatch(json, /localhost|internal|session|wallSky|wallpapers|access|features|profileId|_sync/);
+  assert.equal(readUserBackup(json).scene, d.config.wall);
+  assert.equal(readUserBackup(await exportUserBackup(d, {routes:true})).desktop.items[0].lan, d.items[0].lan);
+  assert.throws(() => readUserBackup(json.replace('Google','Bing')));
+  assert.equal(readUserBackup(exportDesktop(d)).scene,null);
+  const other = { ...d, config: { wall: 'blob:local' } };
+  const restored = await restoreUserBackup(readUserBackup(json), other);
+  assert.equal(restored.config.wall,'blob:local');
+  assert.equal(restored.items[0].lan,d.items[0].lan);
+  assert.match(desktopStatus(d), /仅本机/);
+  assert.match(desktopStatus({_sync:{dirty:true,revision:3}}), /等待同步/);
+  assert.match(desktopStatus({_sync:{revision:3}}), /已同步/);
+});
+
+test('user media is scoped to a bookmark or photo widget, never an executable or device reference', () => {
+  const doc = userDocument(fixture(), { icons:{link:uploadPng}, media:{ albums:{album:{interval:5,photos:[uploadPng]}} } });
+  const read = patch => parseUserDocument(JSON.stringify({...doc,...patch}));
+  assert.equal(read({}).media.albums.album.photos[0],uploadPng);
+  for (const patch of [
+    { media: {wall:'cuesky-local:other'} }, { icons:{link:'blob:local'} }, { icons:{missing:uploadPng} },
+    { icons:{link:'data:image/svg+xml;base64,' + btoa('<svg/>')} }, { media:{tracks:[{id:'x',src:uploadPng}]} },
+    { media:{albums:{wrong:{interval:5,photos:[uploadPng]}}} }, { media:{files:[]} },
+    { scene:'https://example.com/' }, { desktop:{...doc.desktop, config:{wallSky:{}}} }, {code:'test'},
+  ]) assert.throws(() => read(patch));
+});
+
+test('account icon transport accepts bounded PNG only and rejects foreign keys and route leakage', () => {
+  const doc = {...portable(fixture()), icons:{link:uploadPng}};
+  assert.deepEqual(validateProfile(doc),doc);
+  for (const icons of [{other:uploadPng},{link:'data:image/svg+xml;base64,' + btoa('<svg/>')},{link:'cuesky-local:key'},
+    {link:uploadPng+'A'.repeat(65536)}, {link:'data:image/png;base64,' + btoa('bad')}])
+    assert.throws(()=>validateProfile({...doc,icons}));
+  const d = fixture();
+  d.searchProviders = [{name:'Private',template:'https://localhost/search?q={q}'}];
+  d.engine = 'Private';
+  assert.doesNotMatch(JSON.stringify(portable(d)), /localhost|Private/);
+});
+
+test('a second read cannot invalidate an editor or replace a temporarily missing account scene', async t => {
+  const remote = { owner:true, revision:4, doc:{ ...portable(fixture()), icons:{} } };
+  const cache = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
+    getItem:k => cache.get(k) ?? null, setItem:(k,v) => cache.set(k,v),
+  } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis,'localStorage',original);
+    else delete globalThis.localStorage;
+  });
+  t.mock.method(globalThis, 'fetch', async path => {
+    if (path === '/catalog.json') return Response.json({wallpapers:[]});
+    if (path === '/api/profile/desktop') return Response.json(remote);
+    return new Response(null, {status:204});
+  });
+  const tab = await import('../preview/full/runtime.js?missing');
+  const other = await import('../preview/full/runtime.js?second');
+  const first = await tab.demoApi('state');
+  const second = await other.demoApi('state');
+  assert.equal(second.version,first.version);
+  assert.equal(first.config.wall,undefined);
+  assert.equal(readUserBackup(await tab.exportUserBackup(first)).scene,remote.doc.scene);
+  assert.equal(readUserBackup(await tab.exportUserBackup({...first,config:{...first.config,wall:''}})).scene,'');
+  // A restored server may have a different document at the same revision.
+  remote.doc.desktop.engine = 'Bing';
+  const replaced = await other.demoApi('state');
+  assert.equal(replaced.engine,'Bing');
+  await assert.rejects(tab.demoApi('state',first,'PUT'),/标签页/);
+});

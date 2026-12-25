@@ -69,7 +69,7 @@ Double-click an empty area to hide the desktop and double-click again to bring i
 
 ### One desktop across devices
 
-In **Settings → Accounts & sync (账号与同步)**, sign in to the same member account on each computer. Move a bookmark or resize a widget on one screen and the layout follows you. The server stores each member’s desktop in SQLite. The browser keeps local media and network choices on that device.
+In **Settings → Accounts & sync (账号与同步)**, sign in to the same member account on each computer. Move a bookmark or resize a widget on one screen and the layout follows you. The owner and each member have separate desktops, including uploaded icon thumbnails. Guests and the demo use browser storage only. Use Backup & restore to download a user-only file. Private links and local media are opt-in.
 
 - **Organize** bookmarks by folder, preview an import, add a custom search engine and adjust spacing for each group. Undo layout changes or restore a named snapshot.
 - **Choose a scene** by time and weather, save a preview or pick an installed wallpaper manually.

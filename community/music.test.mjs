@@ -52,6 +52,13 @@ test("private desktop: roles, owner separation and password reset preserve only 
   assert.equal((await request("profile/role",admin,{id:normal.id,role:"admin"})).status,403);
   const doc=portable({groups:["Desk"],items:[],engine:"Google",feeds:[],config:{city:"杭州",lat:30,lon:120},widgets:[]});
   const change={id:normal.id, revision:0, doc};
+  const primary = { ...change, id: "owner" };
+  assert.equal((await request("profile/desktop",owner,primary,{origin:"https://example.invalid"})).status,403);
+  assert.equal((await request("profile/desktop",owner,primary)).status,200);
+  for (const cookie of [member,admin,owner+"; "+admin]) {
+    assert.equal((await request("profile/desktop",cookie,primary)).status,401);
+    assert.equal((await request("profile/desktop",cookie).then(r=>r.json())).doc,null);
+  }
   assert.equal((await request("profile/desktop",member,change)).status,200);
   assert.equal((await request("profile/desktop",admin,change)).status,401);
   assert.equal((await request("profile/desktop",admin).then(r=>r.json())).doc,null);

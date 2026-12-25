@@ -18,6 +18,7 @@ export function seasonStill(layer, base, id, refresh, frames) {
     visible?.remove();
     visible = visiblePath = failed = selection = arrival = null;
     delete info.stillStatus;
+    delete info.stillSeason;
     delete info.stillPhoto;
     delete info.stillPhase;
   }
@@ -42,6 +43,7 @@ export function seasonStill(layer, base, id, refresh, frames) {
     const img = new Image();
     const controller = new AbortController();
     pending = { img, path, controller };
+    delete info.stillSeason;
     info.stillStatus = "loading";
     img.alt = "";
     img.fetchPriority = "high";
@@ -71,6 +73,10 @@ export function seasonStill(layer, base, id, refresh, frames) {
       info.stillStatus = "ready";
       info.stillPhoto = photo;
       info.stillPhase = phase;
+      // Only the exact signed plate chosen with a known local clock can
+      // dismiss the poster early. A retained or default plate is not proof.
+      if (spec && photo !== "_default" && selection?.localTime && selection.path === path)
+        info.stillSeason = id;
     } catch {
       if (pending?.img !== img) return;
       info.stillStatus = visible ? "retained" : "unavailable";
@@ -93,6 +99,7 @@ export function seasonStill(layer, base, id, refresh, frames) {
       selection.observation !== observation ||
       selection.profile !== profile ||
       selection.phase !== phase ||
+      selection.localTime !== !!frame.localTime ||
       selection.manual !== manual ||
       Math.floor(timeMs / 1000) !== selection.second
     ) {
@@ -110,6 +117,7 @@ export function seasonStill(layer, base, id, refresh, frames) {
         "/" +
         phase;
       selection = {
+        localTime: !!frame.localTime,
         observation,
         profile,
         manual,
@@ -120,6 +128,7 @@ export function seasonStill(layer, base, id, refresh, frames) {
       };
     }
     const { photo, path } = selection;
+    if (!selection.localTime) delete info.stillSeason;
     if (pending?.path === path) return;
     if (pending) cancel();
     if (visiblePath === path) {

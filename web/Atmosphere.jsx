@@ -129,7 +129,7 @@ export default function Atmosphere({
   }, [prime, assembled]);
   useLayoutEffect(() => watchFirstFrame(
     document.getElementById("root"), layer.current, world.current, backdrop.current,
-    animated, transparent, revision,
+    animated, transparent, revision, seasonId,
   ), [animated, transparent, seasonId, revision]);
   const builtIn = !c.wall && !(mobile && c.mobileWall);
   useEffect(() => {

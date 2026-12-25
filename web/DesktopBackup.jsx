@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
-import {
-  backupLimit,
-  exportDesktop,
-  parseDesktop,
-  restoreDesktop,
-} from "./desktopBackup";
+import { userLimit, desktopStatus } from "./desktopBackup";
+import { listVersions, saveVersion, deleteVersion, versionFile, exportUserBackup,
+  readUserBackup, restoreUserBackup, missingScene } from "../preview/full/runtime.js";
 
 function summary(d) {
   return (
@@ -26,118 +23,90 @@ export default function DesktopBackup({ d, patch, busy }) {
   const [reading, wait] = useState(false);
   const disabled = busy || reading;
 
-  const shelf = "cuesky.versions.v1." + (d.profileId || (d.ownerDesktop ? "owner" : "local"));
   const [name, rename] = useState("");
-  function versions() {
-    const rows = JSON.parse(localStorage.getItem(shelf) || "[]");
-    if (!Array.isArray(rows)) throw Error();
-    return rows;
+  const [list, show] = useState([]);
+  const [routes, setRoutes] = useState(false);
+  const [personal, setPersonal] = useState(false);
+  useEffect(() => {
+    let active = true;
+    listVersions().then(rows => { if (active) show(rows); })
+      .catch(() => report("本机版本不可用，请直接导出文件。"));
+    return () => { active = false; };
+  }, []);
+  async function run(fn) {
+    wait(true);
+    report("");
+    try { await fn(); }
+    catch { report("操作未完成。请检查备份格式、媒体、文件大小和本机剩余空间。"); }
+    finally { wait(false); }
   }
-  const [list, show] = useState(() => {
-    try {
-      return versions();
-    } catch {
-      return [];
-    }
-  });
-  function write(rows) {
-    localStorage.setItem(shelf, JSON.stringify(rows));
-    show(rows);
-  }
-  function checkpoint(label) {
-    try {
-      const json = exportDesktop(d);
-      parseDesktop(json);
-      write(
-        [{ name: label, at: Date.now(), json }, ...versions()].slice(0, 10),
-      );
-      rename("");
-      report("已保存版本");
-      return true;
-    } catch {
-      report("保存失败，请检查浏览器存储空间或先导出备份。");
-      return false;
-    }
+  async function checkpoint(label) {
+    const json = await exportUserBackup(d, { routes: true, personal: true });
+    show(await saveVersion(label, json));
+    rename("");
+    report("已保存本机版本");
   }
   function erase(row) {
     if (!confirm("删除版本「" + row.name + "」？")) return;
-    try {
-      write(versions().filter((x) => x.at !== row.at));
+    run(async () => {
+      show(await deleteVersion(row.key));
       preview(null);
       report("已删除版本");
-    } catch {
-      report("删除失败");
-    }
+    });
   }
   function download(row) {
-    try {
-      const json = row ? row.json : exportDesktop(d);
-      const saved = parseDesktop(json);
+    run(async () => {
+      const json = row ? await versionFile(row.key) : await exportUserBackup(d, { routes, personal });
+      const saved = readUserBackup(json);
+      if (row && !confirm("本机版本可能包含内网地址和个人媒体，确认下载到本机？")) return;
       const a = document.createElement("a");
       a.download = "CueSky-" + new Date(row?.at ?? Date.now()).toISOString().slice(0, 19).replaceAll(":", "-") + ".json";
-      const url = URL.createObjectURL(
-        new Blob([json], { type: "application/json" }),
-      );
+      const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
       a.href = url;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
-      if (row) return report("备份已下载");
-      const skipped =
-        saved.items.filter(
-          (v, i) => (!v.url && d.items[i].url) || (!v.lan && d.items[i].lan),
-        ).length +
-        d.feeds.length -
-        saved.feeds.length;
-      report(
-        skipped
-          ? "已跳过 " + skipped + " 项含凭据或无效的地址。"
-          : "已生成桌面备份。",
-      );
-    } catch {
-      report("无法生成备份，请检查桌面内容和文件大小。");
-    }
+      const skipped = !row && (saved.desktop.items.some((v, i) =>
+        (!v.url && d.items[i].url) || (!v.lan && d.items[i].lan)) || d.feeds.length !== saved.desktop.feeds.length);
+      report(skipped ? "已导出。未包含未勾选的私有地址、含凭据或无效的地址。" : "已生成用户备份，请妥善保管。");
+    });
   }
-
-  async function select(event) {
-    const selected = event.target.files[0];
-    if (!selected) return;
-    event.target.value = "";
-    wait(true);
-    report("");
+  function inspect(file, row) {
     preview(null);
-    try {
-      if (selected.size > backupLimit)
-        return report("请选择 2 MB 以内的 JSON 备份。");
-      const data = parseDesktop(await selected.text());
-      preview({ data, version: d.version });
-    } catch {
-      report("无法读取这个备份，请检查文件格式和内容。");
-    } finally {
-      wait(false);
-    }
+    run(async () => {
+      if (file && file.size > userLimit) return report("请选择 160 MB 以内的 JSON 备份。");
+      const data = readUserBackup(file ? await file.text() : await versionFile(row.key));
+      preview({ data, version: d.version, name: row?.name });
+    });
   }
-
-  async function restore() {
+  function select(event) {
+    const selected = event.target.files[0];
+    event.target.value = "";
+    if (selected) inspect(selected);
+  }
+  function restore() {
     if (candidate.version !== d.version) {
       preview(null);
       return report("桌面已更改，请重新选择备份。");
     }
-    if (!checkpoint("恢复前自动保存")) return;
-    if (await patch(restoreDesktop(candidate.data, d), false)) {
+    run(async () => {
+      await checkpoint("恢复前自动保存");
+      const next = await restoreUserBackup(candidate.data, d);
+      if (!await patch(next, false)) return report("未能恢复，请重新核对当前版本。");
       preview(null);
-      report("桌面已恢复。");
-    } else report("未能恢复桌面，请稍后重试。");
+      report(missingScene(candidate.data.scene) ? "桌面已恢复。该壁纸未安装，保留当前壁纸。" : "桌面已恢复。");
+    });
   }
 
   return (
     <>
+      <p>{desktopStatus(d)}</p>
       <h3>本机版本</h3>
       <div className="settingsGroup">
         <form
           className="prefRow"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim()) checkpoint(name.trim());
+            if (name.trim()) run(() => checkpoint(name.trim()));
           }}
         >
           <input
@@ -152,7 +121,7 @@ export default function DesktopBackup({ d, patch, busy }) {
           </button>
         </form>
         {list.map((row) => (
-          <div className="prefRow backupEntry" key={row.at}>
+          <div className="prefRow backupEntry" key={row.key}>
             <div style={{ overflowWrap: "anywhere", flex: 1 }}>
               {row.name}
               <small>{new Date(row.at).toLocaleString()}</small>
@@ -160,18 +129,7 @@ export default function DesktopBackup({ d, patch, busy }) {
             <button
               className="pill"
               disabled={disabled}
-              onClick={() => {
-                try {
-                  preview({
-                    data: parseDesktop(row.json),
-                    version: d.version,
-                    name: row.name,
-                  });
-                  report("");
-                } catch {
-                  report("无法读取版本");
-                }
-              }}
+              onClick={() => inspect(null, row)}
             >
               预览
             </button>
@@ -186,8 +144,12 @@ export default function DesktopBackup({ d, patch, busy }) {
           </div>
         ))}
       </div>
-      <small>保留最近 10 个版本。恢复前自动保存当前配置。</small>
-      <h3>本浏览器的桌面</h3>
+      <small>保留最近 10 版，含本机内网地址与支持的个人媒体。恢复前自动保存。清除网站数据会删除这些版本，请另行下载。</small>
+      <h3>独立用户备份</h3>
+      <div className="settingsGroup">
+        <label className="prefRow">包含内网及其他非公开网址<input type="checkbox" checked={routes} disabled={disabled} onChange={e=>setRoutes(e.target.checked)} /></label>
+        <label className="prefRow">包含本机壁纸、相册和音乐<input type="checkbox" checked={personal} disabled={disabled} onChange={e=>setPersonal(e.target.checked)} /></label>
+      </div>
       <div className="settingsGroup">
         <div className="prefRow">
           <div>
@@ -225,16 +187,19 @@ export default function DesktopBackup({ d, patch, busy }) {
               {candidate.name || "导入桌面"} · 将替换当前配置
               <small>当前 · {summary(d)}</small>
               <small>
-                将恢复 · {candidate.data.groups.join("、")} ·{" "}
-                {candidate.data.engine}
+                将恢复 · {candidate.data.desktop.groups.join("、")} ·{" "}
+                {candidate.data.desktop.engine}
               </small>
-              <small>{summary(candidate.data)}</small>
-              {candidate.data.feeds.length > 0 && (
+              <small>{summary(candidate.data.desktop)}</small>
+              <small>{Object.keys(candidate.data.icons).length} 个上传图标 · {Object.keys(candidate.data.media).length ? "含个人媒体设置" : "不含个人媒体"}</small>
+              <small>{missingScene(candidate.data.scene) ? "选装壁纸未安装，将保留当前壁纸" : candidate.data.scene === null ? (candidate.data.media.wall ? "恢复本机图片" : "保留当前壁纸") : candidate.data.scene ? "恢复已安装壁纸选择" : "恢复内置壁纸"}</small>
+              {d._sync && <small>恢复后，可同步的内容将写入当前账号。</small>}
+              {candidate.data.desktop.feeds.length > 0 && (
                 <small style={{ overflowWrap: "anywhere" }}>
                   订阅来源　
                   {[
                     ...new Set(
-                      candidate.data.feeds.map((f) => new URL(f.url).hostname),
+                      candidate.data.desktop.feeds.map((f) => new URL(f.url).hostname),
                     ),
                   ].join("、")}
                 </small>
@@ -257,7 +222,7 @@ export default function DesktopBackup({ d, patch, busy }) {
       )}
       {status && <p role="status">{status}</p>}
       <small>
-        备份包含网址、待办和备忘录，请妥善保管。密码、设备连接、媒体和嵌入内容留在本机。恢复时保留已安装的壁纸。
+        默认包含布局、公开网址、订阅、待办、笔记、图标与壁纸选择。不含程序、壁纸包、登录凭据、设备连接及嵌入代码。文件未加密，最大 160 MB，请妥善保管。
       </small>
     </>
   );
