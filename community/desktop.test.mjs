@@ -377,7 +377,7 @@ test('private account links never enter the public projection or accept credenti
   assert.equal(validateProfile(doc,true).desktop.items[0].lan,d.items[0].lan);
   assert.throws(()=>validateProfile(doc));
   assert.doesNotMatch(JSON.stringify(portable(d)), /localhost/);
-  for (const url of ['http://host/?token=a','http://user:password@host/','javascript:bad()']) {
+  for (const url of ['http://localhost/?token=a','https://name@invalid.example/','javascript:bad()']) {
     d.items[0].lan = doc.desktop.items[0].lan = url;
     assert.throws(()=>validateProfile(doc,true));
     assert.equal(accountProfile(d).desktop.items[0].lan,'');

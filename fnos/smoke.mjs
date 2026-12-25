@@ -26,7 +26,7 @@ export async function smoke(socketPath, restart) {
     const req = request({ socketPath, path, signal, method, agent: false, timeout: 15000,
       headers: { ...headers, host: "example.invalid", referer: origin + prefix,
         ...(forwardOrigin && method === "POST" && { origin }),
-        ...(conflicting && method === "POST" && {origin: "https://conflict.invalid"}),
+        ...(conflicting && method === "POST" && {origin: "https://preview.invalid"}),
         "x-trim-userid": admin ? "1000" : "1001", "x-trim-isadmin": String(admin),
         cookie: [...cookies.values()].join("; ") } }, res => {
       for (const row of res.headers["set-cookie"] ?? []) {
@@ -151,7 +151,7 @@ export async function smoke(socketPath, restart) {
     assert.equal((await fetch(appPath("/api/profile/roster"))).status,403);
     assert.equal((await postApi("/api/profile/roster",{members:rows})).status,403);
     assert.deepEqual(readUserBackup(await exportUserBackup(state)).members,[]);
-    const item = { id: "test1", name: "收藏验收", url: "https://example.com/", lan:"http://nas.local:8080/", group: "QA" };
+    const item = { id: "test1", name: "收藏验收", url: "https://example.com/", lan:"http://localhost:8080/", group: "QA" };
     let current = state;
     for (const revision of [0, 1]) {
       forwardOrigin = revision === 1;
