@@ -291,6 +291,7 @@ function project(data, importing) {
                 mode: choice(
                   "",
                   "晴天",
+                  "晴间多云",
                   "多云",
                   "阴天",
                   "大雾",

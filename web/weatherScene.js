@@ -156,6 +156,7 @@ function celestial(g, p, w, s, t, particles, view, light) {
 // Two seamless cloud banks travel at different altitudes. Mist drifts lower
 // and rolls in ribbons, leaving the sky and the navigation readable.
 function clouds(g, patterns, p, w, h, travel, t, day = 1, ice) {
+  if (!p.fog && p.cover === 0) return;
   function layer(type, span, y, height, offset, alpha) {
     const atlas = texture(type);
     const x = wrap(offset, span);
@@ -876,7 +877,7 @@ export function createWeather(canvas, image, world, host = {}) {
       !enhanced &&
       !waiting &&
       (!view || config.landscape === false) &&
-      (p.mode === "多云" || p.mode === "阴天" || p.storm)
+      (p.cloud || p.storm)
     ) {
       // No semantic sky on an unprocessed custom wallpaper. Ambient motion
       // stays soft and never invents a visible sun or a lightning origin.
@@ -906,7 +907,8 @@ export function createWeather(canvas, image, world, host = {}) {
           fallbackOrb(light);
         }
         celestial(g, p, w, s, t, particles, view, light);
-      } else {
+      }
+      if (p.cloud || p.fog || p.rain || p.snow) {
         if (!enhanced) {
           // Follow the visible opening, including skies framed by an arch
           // or canopy that begin well below the top of the viewport.
@@ -1147,7 +1149,7 @@ export function createWeather(canvas, image, world, host = {}) {
     if (lastPlate && status === "degraded") return fx && (p.rain || p.snow);
     const motion =
       (scene && (view || skyMap.regions?.water || skyMap.regions?.trees)) ||
-      (fx && (p.cloud || p.mode === "多云" || p.mode === "阴天"));
+      (fx && p.cloud);
 
     return motion || (fx && (p.snow || p.rain || p.fog));
   }

@@ -10,10 +10,8 @@ export function sceneObservation(live, map, config, now = Date.now()) {
   const night = sun.alt < -5;
   return {
     ambient: true,
-    mode: night ? "夜晚" : "晴天",
+    mode: "未知",
     is_day: +!night,
-    wind_speed_10m: 0,
-    cloud_cover: 0,
   };
 }
 

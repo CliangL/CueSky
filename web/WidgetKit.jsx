@@ -16,6 +16,8 @@ import {
   Bookmark,
   Images,
   CloudMoon,
+  Cloudy,
+  CircleHelp,
   Sun,
   Cloud,
   CloudLightning,
@@ -63,11 +65,13 @@ export const dayDistance = (target, now) => {
 };
 export function weatherIcon(info) {
   if (info?.is_day === 0 && info?.mode === "晴天") return MoonStar;
-  if (info?.is_day === 0 && info?.mode === "多云") return CloudMoon;
+  if (info?.is_day === 0 && ["晴间多云", "多云"].includes(info?.mode)) return CloudMoon;
   return (
     {
       晴天: Sun,
-      多云: CloudSun,
+      晴间多云: CloudSun,
+      多云: Cloudy,
+      未知: CircleHelp,
       下雨: CloudRain,
       下雪: CloudSnow,
       大雾: CloudFog,

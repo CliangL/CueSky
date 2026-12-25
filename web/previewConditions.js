@@ -28,7 +28,7 @@ export const weathers = [
 // Mode, WMO code, low/middle/high cover (%), humidity (%), visibility (m),
 // snowfall (cm/h). These values never enter the forecast store.
 const samples = {
-  clear: ["晴天", 1, 0, 0, 18, 56, 24000],
+  clear: ["晴天", 0, 0, 0, 18, 56, 24000],
   cloudy: ["多云", 2, 31, 46, 0, 68, 18000],
   overcast: ["阴天", 3, 91, 76, 0, 82, 9000],
   highOvercast: ["阴天", 3, 0, 15, 96, 36, 18680],

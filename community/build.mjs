@@ -74,8 +74,9 @@ export async function buildAll(relative = process.env.CUESKY_RELATIVE_ASSETS ===
     ...cities.map(([, , lat, lon]) => [lat.toFixed(2), lon.toFixed(2)].join(",")),
   ]);
   const workerModules = await Promise.all(
-    ["weather.js", "thermal-history.js", "weather-edge.js"].map((name) =>
-      read("preview/full/" + name),
+    ["web/weatherInput.js", "web/openForecast.js", "preview/full/weather.js",
+      "preview/full/thermal-history.js", "preview/full/weather-edge.js"].map((name) =>
+      read(name),
     ),
   );
   // Development builds must never send requests on behalf of the public project.

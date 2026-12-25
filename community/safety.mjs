@@ -9,7 +9,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "2137050548c9cc7a26a6501786e5489bbe3795f19ab9511c216d0d4864f87120";
+  "da7b260e1b49314bfb907aab78260c604621d0e570d32db15a8aa6e4fd0e4984";
 const pins = {
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
@@ -167,7 +167,7 @@ aa.usno.navy.mil aaron212.top api.met.no beneb.info book.douban.com
 chatgpt.com cloud.tencent.com www.aliyun.com www.cloudflare.com www.feishu.cn www.youtube.com
 creativecommons.org sources.debian.org docs.docker.com docs.qq.com fpsunflower.github.io
 github.com release-assets.githubusercontent.com jquery.org lucide.dev lukeed.com mathiasbynens.be music.163.com
-open-meteo.com opencollective.com openfontlicense.org opensource.org
+api.open-meteo.com open-meteo.com opencollective.com openfontlicense.org opensource.org
 paulmillr.com power.larc.nasa.gov react.dev registry.npmjs.org
 science.nasa.gov sindresorhus.com svs.gsfc.nasa.gov tidelift.com
 underscorejs.org www.amap.com www.apache.org www.baidu.com www.bilibili.com

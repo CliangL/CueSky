@@ -1,3 +1,4 @@
+import { normalizeWeather, observationUnits } from "./weatherInput.js";
 import { weatherReceivedAt } from "./weatherStore.js";
 import { weatherProfile } from "./weatherProfile.js";
 import { landscapeLens } from "./skyProjection.js";
@@ -6,6 +7,7 @@ import {
   climate,
   smokeClimate,
   temperatureHistory,
+  usesLevelWind,
 } from "./landscape/climate.js";
 import {
   canvasLight,
@@ -19,34 +21,7 @@ import { directLight } from "./landscape/plan.js";
 // Bearings are clockwise from true north. Wind directions denote the source,
 // while the rendered east/north vectors describe motion towards the target.
 export const ENVIRONMENT_VERSION = 1;
-export const observationUnits = Object.freeze({
-  temperature_2m: "°C",
-  interval: "s",
-  rain: "mm",
-  showers: "mm",
-  precipitation: "mm",
-  snowfall: "cm",
-  snow_depth: "m",
-  cloud_cover: "%",
-  cloud_cover_low: "%",
-  cloud_cover_mid: "%",
-  cloud_cover_high: "%",
-  visibility: "m",
-  relative_humidity_2m: "%",
-  elevation: "m",
-  surface_pressure: "hPa",
-  direct_radiation_instant: "W/m²",
-  diffuse_radiation_instant: "W/m²",
-  wind_gusts_10m: "km/h",
-  wind_speed_10m: "km/h",
-  wind_direction_10m: "°",
-  wind_speed_850hPa: "km/h",
-  wind_direction_850hPa: "°",
-  wind_speed_600hPa: "km/h",
-  wind_direction_600hPa: "°",
-  wind_speed_300hPa: "km/h",
-  wind_direction_300hPa: "°",
-});
+export { observationUnits };
 
 // Replay completed local days once. A corrected day replaces the original.
 // Old preview fixtures have ordered, undated days and must keep all of them.
@@ -94,8 +69,29 @@ function observation(live, config, preview) {
     const value = ambient ? null : live[field];
     readings[field] = reading(field, value);
   }
+  const model = source === "met-norway" || source === "open-meteo";
+  const missing = Object.keys(readings).filter((key) => readings[key] == null);
   return {
     version: ENVIRONMENT_VERSION,
+    kind: model ? "model" : source,
+    rawCode: model ? (live.rawCode ?? live.weather_code ?? null) : null,
+    validAtMs: model ? (live.validAtMs ?? null) : null,
+    summarySeconds: model ? (live.summarySeconds ?? null) : null,
+    accumulation: model ? (live.accumulation ?? null) : null,
+    missing,
+    windBasis: [
+      [850, 1500],
+      [600, 4200],
+      [300, 9200],
+    ].map(([level, altitude]) =>
+      usesLevelWind(readings, level, altitude)
+        ? "level"
+        : readings.wind_speed_10m == null
+          ? "missing"
+          : readings.wind_speed_10m && readings.wind_direction_10m == null
+            ? "estimated-direction"
+            : "surface",
+    ),
     source,
     stale: !!live?.stale,
     city: config.city ?? null,
@@ -128,10 +124,11 @@ function observationSelector() {
       (previous.environment.source === "preview") === preview
     )
       return previous;
+    input = live;
+    if (!preview) live = normalizeWeather(live);
     const environment = observation(live, config, preview);
     const values =
       environment.source === "ambient" ? live : environment.readings;
-    input = live;
     previous = {
       live: live && { ...live, ...values, history: environment.history },
       environment,

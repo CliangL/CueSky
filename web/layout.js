@@ -17,7 +17,7 @@ export const widgetRegistry = Object.freeze({
   "内嵌网页": { icon: "PanelTop", tint: "#a9cfff", description: "网页实时预览", size: "l", multiple: true },
   "自定义 HTML": { icon: "CodeXml", tint: "#cfb7ff", description: "自定义静态内容", size: "l", multiple: true },
   "时钟": { icon: "Clock3", tint: "#bacbff", description: "世界时钟", size: "m", multiple: true },
-  "天气": { icon: "CloudSun", tint: "#ffdb8c", description: "实况和三日预报", size: "m", multiple: true },
+  "天气": { icon: "CloudSun", tint: "#ffdb8c", description: "当前天气和三日预报", size: "m", multiple: true },
   "书签夹": { icon: "Bookmark", tint: "#97c9ff", description: "分组快捷入口", size: "m", multiple: true },
   "IP 信息": { icon: "Globe2", tint: "#8ae5ed", description: "查看与复制 IP", size: "m", multiple: true },
 });

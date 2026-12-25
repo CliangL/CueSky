@@ -1,3 +1,4 @@
+import { weatherMode } from "../../web/weatherInput.js";
 // Shared by the edge handler and its local verification. These are model
 // estimates mapped into CueSky's existing weather units.
 const timeZone = "Asia/Shanghai";
@@ -16,20 +17,33 @@ export function cityGrid(params) {
   return [Number(lat).toFixed(2), Number(lon).toFixed(2)].join(",");
 }
 
-function condition(raw) {
+function symbolCode(raw) {
   const symbol = raw.split("_")[0];
-  if (symbol.includes("thunder")) return ["闪电", 95];
-  if (symbol.includes("sleet") || symbol.includes("snow"))
-    return ["下雪", symbol.startsWith("heavy") ? 75 : 73];
-  if (symbol.includes("rain"))
-    return [
-      "下雨",
-      symbol.startsWith("heavy") ? 65 : symbol.startsWith("light") ? 51 : 61,
-    ];
-  if (symbol === "fog") return ["大雾", 45];
-  if (symbol === "cloudy") return ["阴天", 3];
-  if (symbol === "partlycloudy" || symbol === "fair") return ["多云", 2];
-  return symbol === "clearsky" ? ["晴天", 0] : null;
+  if (
+    /^(?:light|heavy)?(?:rain|snow|sleet)(?:showers)?andthunder$/.test(symbol)
+  )
+    return 95;
+  if (/^(?:light|heavy)?(?:sleet|snow)(?:showers)?$/.test(symbol))
+    return symbol.startsWith("heavy")
+      ? 75
+      : symbol.startsWith("light")
+        ? 71
+        : 73;
+  if (/^(?:light|heavy)?rain(?:showers)?$/.test(symbol))
+    return symbol.startsWith("heavy")
+      ? 65
+      : symbol.startsWith("light")
+        ? 51
+        : 61;
+  return (
+    new Map([
+      ["clearsky", 0],
+      ["fair", 1],
+      ["partlycloudy", 2],
+      ["cloudy", 3],
+      ["fog", 45],
+    ]).get(symbol) ?? null
+  );
 }
 
 export function modelWeather(payload, now = Date.now()) {
@@ -51,8 +65,7 @@ export function modelWeather(payload, now = Date.now()) {
     if (!Number.isFinite(ms) || !Number.isFinite(t)) continue;
     // Never issue a future observation: the photo selector rejects it for
     // the entire receipt lifetime, even after that hour has actually begun.
-    if (ms <= now && (!row || ms > Date.parse(row.time)))
-      row = item;
+    if (ms <= now && (!row || ms > Date.parse(row.time))) row = item;
     const date = localTime(ms).slice(0, 10);
     if (date < day) continue;
     const d = ranges.get(date) ?? { date, high: t, low: t };
@@ -63,18 +76,24 @@ export function modelWeather(payload, now = Date.now()) {
     d.low = Math.min(d.low, t, sameDay ? (six?.air_temperature_min ?? t) : t);
     ranges.set(date, d);
   }
-  if (!row || now - Date.parse(row.time) > 2 * 3600000)
+  if (!row || now - Date.parse(row.time) >= 2 * 3600000)
     throw Error("天气预报暂无当前时段");
   const { instant, next_1_hours: hour, next_6_hours: six } = row.data;
-  const raw = hour?.summary?.symbol_code ?? six?.summary?.symbol_code ?? "";
-  const result = condition(raw);
-  if (!result) throw Error("天气数据暂不可用");
-  const [mode, weather_code] = result;
+  const raw = hour?.summary?.symbol_code || six?.summary?.symbol_code;
+  if (typeof raw !== "string" || !raw) throw Error("天气数据暂不可用");
+  const weather_code = symbolCode(raw);
+  const mode = weatherMode(weather_code);
   const x = instant.details;
   const precipitation = hour?.details?.precipitation_amount;
   const elevation = payload.geometry?.coordinates?.[2];
   return {
     source: "met-norway",
+    rawCode: raw,
+    validAtMs: Date.parse(row.time),
+    ...(now - Date.parse(row.time) >= 3600000 && { stale: true }),
+    summarySeconds: hour?.summary?.symbol_code ? 3600 : 21600,
+    // Only a 1 h accumulation can drive rates. Never combine it with a 6 h total.
+    ...(Number.isFinite(precipitation) && { accumulation: "following" }),
     modelUpdatedAt: new Date(updated).toISOString(),
     time: localTime(Date.parse(row.time)),
     timezone: timeZone,

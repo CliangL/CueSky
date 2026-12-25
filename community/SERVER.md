@@ -194,6 +194,7 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 - 直接放入壁纸和订阅二选一。只想用文件时，不用配置订阅。没有其他作品时只显示内置雪山湖泊。订阅使用 [壁纸管理命令](gallery/README.md)，直接运行时将 `CUESKY_DATA` 指向独立可写目录。Compose 已设置为 `/data`。运行 `docker compose -f community/compose.yaml exec cuesky node community/gallery/channel.mjs status` 可查看订阅状态。命令行更新或回退后重启服务。当前网页在下载或删除后自动更新，其他已打开的页面需刷新。
 - `community/publisher.pub` 是验证文件来源的公钥。请从可信来源获得程序和公钥。单文件携带播放所需信息，方便离线使用。接收方可以读取播放内容，浏览器也能拿到渲染所需的图像与数据。解密响应设置为 `private, no-store`，仍然无法阻止截屏或另存。不要在壁纸内放入秘密或无权分发的内容。
 - 官方预构建包默认开启天气。自建源码版请用 `CUESKY_USER_AGENT` 提供应用名、版本和维护者的有效联系方式，并先阅读 [MET Norway 条款](https://api.met.no/doc/TermsOfService)。服务端按城市坐标向 MET Norway 请求预报、向 NASA POWER 请求历史气温。设置 `CUESKY_WEATHER=off` 可关闭，仍可使用手动预览。修改环境变量后按原来的完整配置重建容器或重启 Node 服务。
+- 天气源默认 `CUESKY_WEATHER_SOURCE=met-norway`。符合[免费接口条款](https://open-meteo.com/en/terms)的非商业自托管实例可显式改为 `CUESKY_WEATHER_SOURCE=open-meteo` 并重启，仍须按上条配置联系方式。仅向 Open-Meteo 发送已选城市的网格坐标，申请分层风、辐射、能见度、雪深和当地历史等字段；同城合并请求、缓存约 15 分钟。请自行核对使用范围及总配额，不能将此配置用于商业或批量服务。无效选项不发起查询，限流或故障不切换提供方。两者均为模型预报，字段可能缺失。将鼠标停在时钟天气或天气卡片上可核对来源、时刻和云量。
 - 官方版使用项目 Issues 作为天气联系地址，所有安装共享上游配额。请勿批量轮询。大规模部署前请联系项目和天气提供方。本地缓存和上游退避无法保证跨安装的总请求量。
 - 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.1)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
 

@@ -1,3 +1,4 @@
+import { normalizeWeather, weatherExpiry } from "./weatherInput.js";
 // One request and one refresh timer per coordinate pair. A committed widget
 // reuses its preview even if React unmounts the picker before mounting it.
 const minute = 60_000;
@@ -13,6 +14,8 @@ export const weatherKey = (lat, lon) =>
   new URLSearchParams({ lat: lat ?? 30.67, lon: lon ?? 104.06 }).toString();
 
 function permanentIssue(error) {
+  if (error?.reason === "invalid-source")
+    return { label: "未配置", detail: "请管理员核对天气源设置" };
   if (error?.reason === "disabled")
     return { label: "已关闭", detail: "服务器已关闭天气服务" };
   if (["missing-contact", "invalid-contact"].includes(error?.reason))
@@ -30,7 +33,7 @@ function permanentIssue(error) {
 
 export function weatherStore(load, page, now = Date.now) {
   const locations = new Map();
-  const expired = (source) => source.live && now() - source.last >= 60 * minute;
+  const expired = (source) => source.live && now() >= source.expires;
   function publish(source) {
     if (source.live) received.set(source.live, source.last);
     source.state = { live: source.live, notice: source.notice };
@@ -41,7 +44,7 @@ export function weatherStore(load, page, now = Date.now) {
     if (!source.listeners.size || page.hidden || source.running) return;
     const next = Math.min(
       source.next,
-      source.live ? source.last + 60 * minute : Infinity,
+      source.live ? source.expires : Infinity,
       source.blocked || Infinity,
     );
     if (Number.isFinite(next))
@@ -75,13 +78,24 @@ export function weatherStore(load, page, now = Date.now) {
     }
     source.running = true;
     try {
-      const data = await load(source.key);
+      const data = normalizeWeather(await load(source.key));
       if (!Number.isFinite(data?.temperature_2m) || !data.mode) throw Error();
+      const receipt = now();
+      const replay =
+        data.stale &&
+        source.frame &&
+        data.source === source.frame.provider &&
+        data.time === source.frame.time;
+      const last = replay ? source.last : receipt;
+      const expires = weatherExpiry(data, last);
+      if (receipt >= expires) throw Error("天气预报已过期");
       source.live = { ...data };
-      source.last = now();
+      source.last = last;
+      source.expires = expires;
+      source.frame = { provider: data.source, time: data.time };
       source.failures = 0;
       source.notice = undefined;
-      source.next = source.last + 15 * minute + Math.random() * minute;
+      source.next = receipt + 15 * minute + Math.random() * minute;
     } catch (error) {
       const problem = permanentIssue(error);
       if (problem) {

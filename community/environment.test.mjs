@@ -1,3 +1,7 @@
+import { openForecast } from "../web/openForecast.js";
+import { weatherMode, weatherTitle } from "../web/weatherInput.js";
+import { weatherReceivedAt, weatherStore } from "../web/weatherStore.js";
+
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createEnvironment,createEnvironmentTrack} from "../web/environment.js";
@@ -182,4 +186,178 @@ test('high cloud weather is continuous across dates, camera changes and suspende
   assert(resume.iceCycle.slice(0,3).every((x,i)=>Math.abs(x-b.iceCycle[i])<.001));
   const reversed=clock(frame(next,0,-20),.1).layers;
   assert.deepEqual(reversed.iceFrame,start.iceFrame);
+});
+
+const localNow = Date.parse("2026-12-25T20:30:00+08:00");
+const atCity = { city: "成都", lat: 30.67, lon: 104.06, landscape: true };
+const input = {
+  time: "2026-12-25T20:30",
+  temperature_2m: 4.9,
+  weather_code: 1,
+  is_day: 0,
+  interval: 900,
+  cloud_cover: 43,
+  cloud_cover_low: 0,
+  cloud_cover_mid: 43,
+  cloud_cover_high: 1,
+  direct_radiation_instant: 0,
+  diffuse_radiation_instant: 0,
+  wind_speed_10m: 2.3,
+  wind_direction_10m: 29,
+  wind_speed_850hPa: 15.7,
+  wind_direction_850hPa: 36,
+  wind_speed_600hPa: 43.7,
+  wind_direction_600hPa: 283,
+  wind_speed_300hPa: 190,
+  wind_direction_300hPa: 280,
+};
+const localModel = (patch = {}) =>
+  openForecast({ current: { ...input, ...patch }, timezone: "Asia/Shanghai" });
+function sampleInput(live, map = {}) {
+  const { profile, options } = createEnvironment().update({
+    config: atCity,
+    now: localNow,
+    live,
+    map,
+  });
+  return createEnvironmentTrack()(options, profile, map, localNow, 0, false);
+}
+
+test("same input across templates: code 1 keeps measured cover, three pressure winds and zero irradiance", () => {
+  for (const is_day of [0, 1])
+    for (const map of [
+      { revision: "A" },
+      { resources: { version: 2 } },
+      { revision: "new" },
+    ]) {
+      const data = localModel({ is_day });
+      assert.match(weatherTitle(data), /Open-Meteo.*模型预报.*20:30.*43%/);
+      const {
+        profile,
+        value,
+        observation: o,
+      } = sampleInput({ ...data, mode: "晴天" }, map);
+      assert.equal(profile.mode, "晴间多云");
+      assert.equal(profile.night, !is_day);
+      assert.deepEqual(
+        [profile.cover, value.cover, value.low, value.mid, value.high],
+        [0.43, 0.43, 0, 0.43, 0.01],
+      );
+      assert.ok(value.fairSky < 1);
+      assert.equal(o.rawCode, 1);
+      assert.equal(o.kind, "model");
+      assert.equal(o.validAtMs, localNow);
+      assert.equal(o.accumulation, "preceding");
+      assert.deepEqual(o.windBasis, ["level", "level", "level"]);
+      assert.ok(o.missing.includes("visibility"));
+      assert.equal(o.readings.direct_radiation_instant, 0);
+      assert.ok(!o.missing.includes("diffuse_radiation_instant"));
+      assert.deepEqual(
+        ["wind", "lowWind", "midWind", "highWind"].map(
+          (k) => +Math.hypot(value[k + "East"], value[k + "North"]).toFixed(2),
+        ),
+        [2.3, 15.7, 43.7, 190],
+      );
+    }
+  const partial = sampleInput(
+    localModel({
+      surface_pressure: 800,
+      wind_speed_600hPa: 0,
+      wind_direction_600hPa: null,
+      wind_direction_300hPa: null,
+    }),
+  );
+  assert.deepEqual(partial.observation.windBasis, [
+    "surface",
+    "level",
+    "surface",
+  ]);
+  assert.equal(partial.value.midWindNorth, 0);
+  assert.throws(
+    () =>
+      openForecast({
+        current: input,
+        current_units: { wind_speed_10m: "m/s" },
+      }),
+    /单位/,
+  );
+});
+
+test("unknown, missing and clear are distinct; no double counting across precipitation phases", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 94, 100].map(weatherMode), [
+    "晴天",
+    "晴间多云",
+    "多云",
+    "阴天",
+    "未知",
+    "未知",
+    "未知",
+  ]);
+  const missing = sampleInput(null);
+  assert.equal(missing.observation.kind, "ambient");
+  assert.equal(missing.profile.mode, "未知");
+  assert.equal(missing.observation.readings.cloud_cover, null);
+  assert.ok(
+    missing.profile.cover > 0 && missing.profile.cover === missing.value.cover,
+  );
+  assert.deepEqual(missing.observation.windBasis, [
+    "missing",
+    "missing",
+    "missing",
+  ]);
+  const unknown = sampleInput(localModel({ weather_code: 101 }));
+  assert.equal(unknown.value.greySky + unknown.value.fairSky, 0);
+  assert.equal(unknown.profile.effectRate, 0);
+  const clear = sampleInput(localModel({ weather_code: 0, cloud_cover: 12 }));
+  assert.equal(clear.profile.cover, 0.12);
+  assert.equal(clear.profile.night, true);
+  assert.equal(
+    sampleInput(localModel({ weather_code: 2, cloud_cover: 0 })).profile.cover,
+    0,
+  );
+  const rain = sampleInput(
+    localModel({
+      weather_code: 63,
+      rain: 0.5,
+      showers: 0.25,
+      precipitation: 0.75,
+    }),
+  );
+  assert.equal(rain.profile.effectRate, 3);
+  const snow = sampleInput(
+    localModel({ weather_code: 73, snowfall: 0.25, precipitation: 2 }),
+  );
+  assert.equal(snow.profile.effectRate, 1);
+  assert.equal(snow.profile.surfaceRain, 0);
+  assert.equal(snow.profile.rateEstimated, false);
+});
+
+test("cached code is corrected once, offline/old and future frames cannot indefinitely refresh it", async (t) => {
+  let tick = localNow,
+    next = { ...localModel(), mode: "晴天" };
+  const store = weatherStore(
+    async () => {
+      if (!next) throw Error("offline");
+      return next;
+    },
+    new EventTarget(),
+    () => tick,
+  );
+  t.after(store.subscribe("x", () => {}));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.snapshot("x").mode, "晴间多云");
+  tick += 900000;
+  next = { ...next, stale: true };
+  await store.retry("x");
+  assert.equal(weatherReceivedAt(store.snapshot("x")), localNow);
+  next = null;
+  await store.retry("x");
+  assert.equal(store.snapshot("x").stale, true);
+  tick += 2700000;
+  next = localModel();
+  await store.retry("x");
+  assert.equal(store.snapshot("x"), null);
+  next = localModel({ time: "2026-12-25T22:00" });
+  await store.retry("x");
+  assert.equal(store.snapshot("x"), null);
 });

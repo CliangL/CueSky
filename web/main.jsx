@@ -1,3 +1,4 @@
+import { weatherTitle } from "./weatherInput.js";
 import { fastCatalogue, installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
@@ -82,12 +83,7 @@ function Clock({ live, notice, c }) {
         </div>
         <span
           className="clockWeather" data-weather-source={live?.source}
-          title={
-            notice?.detail ||
-            (live?.stale
-              ? "天气更新暂时中断，显示上次预报"
-              : live?.time && "MET Norway · " + live.time.replace("T", " "))
-          }
+          title={[notice?.detail, weatherTitle(live)].filter(Boolean).join(" · ") || undefined}
         >
           <Icon
             size={21}

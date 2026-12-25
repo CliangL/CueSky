@@ -44,7 +44,13 @@ https://api.met.no/weatherapi/locationforecast/2.0/documentation
 https://creativecommons.org/licenses/by/4.0/
 https://api.met.no/doc/TermsOfService
 
-Recent thermal history is derived from NASA POWER hourly 2 m air temperature.
+Optional self-hosted forecast data from Open-Meteo (CC BY 4.0). CueSky
+translates weather codes and selects current fields and local calendar days.
+https://open-meteo.com/
+https://open-meteo.com/en/terms
+https://creativecommons.org/licenses/by/4.0/
+
+For MET Norway, recent thermal history is derived from NASA POWER hourly 2 m air temperature.
 CueSky averages complete China Standard Time days for its freeze and thaw
 model. Acknowledgement to the NASA Langley Research Center POWER project
 and Atmospheric Science Data Center.

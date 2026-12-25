@@ -1,3 +1,5 @@
+import { openQuery, openForecast } from "../../web/openForecast.js";
+import { weatherExpiry } from "../../web/weatherInput.js";
 import { cityGrid, modelWeather } from "./weather.js";
 import { powerRequest, thermalDays } from "./thermal-history.js";
 
@@ -84,9 +86,72 @@ function shared(load) {
   };
 }
 
-export function weatherEdge(allowed, defaultAgent = "") {
+// Explicit self-host opt-in only. A request never switches providers, not
+// even on a timeout or rate limit. Cache a complete sample, not field patches.
+function openProvider(agent) {
+  const request = upstream(),
+    cache = new Map();
+  return shared(async (grid) => {
+    const previous = cache.get(grid);
+    if (previous?.until > Date.now()) {
+      if (previous.error && !previous.data) throw previous.error;
+      return previous.data;
+    }
+    const [lat, lon] = grid.split(",");
+    const signal = AbortSignal.timeout(8000);
+    try {
+      for (const fields of ["solar", "layers", "basic"]) {
+        const url = new URL("https://api.open-meteo.com/v1/forecast");
+        url.search = openQuery(lat, lon, fields);
+        let response;
+        try {
+          response = await request(url, {
+            signal,
+            headers: { "User-Agent": agent, Accept: "application/json" },
+          });
+        } catch (error) {
+          if (
+            fields !== "basic" &&
+            ["upstream-400", "upstream-422"].includes(error.reason)
+          )
+            continue;
+          throw error;
+        }
+        if (!response.ok) throw Error("天气服务返回异常");
+        const data = openForecast(await response.json());
+        const now = Date.now();
+        if (!Number.isFinite(data.validAtMs) || weatherExpiry(data, now) <= now)
+          throw Error("天气预报暂未更新");
+        remember(
+          cache,
+          grid,
+          { data, until: Math.min(weatherExpiry(data, now), now + 900000) },
+          128,
+        );
+        return data;
+      }
+    } catch (error) {
+      const now = Date.now();
+      const data =
+        previous?.data && weatherExpiry(previous.data, now) > now
+          ? { ...previous.data, stale: true }
+          : null;
+      const until = Math.max(now + 60000, error.until || 0);
+      remember(cache, grid, { error, data, until }, 128);
+      if (data) return data;
+      throw error;
+    }
+  });
+}
+
+export function weatherEdge(
+  allowed,
+  defaultAgent = "",
+  source = process.env.CUESKY_WEATHER_SOURCE || "met-norway",
+) {
   const agent = process.env.CUESKY_USER_AGENT?.trim() || defaultAgent;
   const enabled = /^[\x20-\x7e]+$/.test(agent);
+  const open = source === "open-meteo" ? openProvider(agent) : null;
   const met = upstream(),
     power = upstream();
   const models = new Map(),
@@ -198,6 +263,15 @@ export function weatherEdge(allowed, defaultAgent = "") {
       if (!grid || !allowed.has(grid))
         return Response.json({ error: "请重新选择城市" }, { status: 400 });
       try {
+        if (open) {
+          const data = await open(grid);
+          if (weatherExpiry(data, Date.now()) <= Date.now())
+            return unavailable("data-unavailable");
+          return Response.json(data, {
+            headers: { "Cache-Control": "no-store" },
+          });
+        }
+        if (source !== "met-norway") return unavailable("invalid-source");
         const { body, stale } = await forecast(grid);
         // Re-select the current hour and enforce forecast age on every hit.
         const current = modelWeather(body);
@@ -211,7 +285,8 @@ export function weatherEdge(allowed, defaultAgent = "") {
           },
           {
             headers: {
-              "Cache-Control": stale ? "no-store" : "public, max-age=180",
+              "Cache-Control":
+                stale || current.stale ? "no-store" : "public, max-age=180",
             },
           },
         );

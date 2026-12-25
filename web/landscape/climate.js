@@ -1,3 +1,4 @@
+import { cloudInput } from "../weatherInput.js";
 // Compact ephemeris for rendering. Angles returned in degrees, azimuth
 // clockwise from true north. Altitudes are geometric, before refraction.
 const RAD = Math.PI / 180;
@@ -183,7 +184,7 @@ export function smokeClimate(c, temperature, localTime) {
   };
 }
 
-function cloudWind(live, level, altitude, surface) {
+export function usesLevelWind(live, level, altitude) {
   // Pressure surfaces follow weather, and even a below-ground pressure
   // surface can have a modelled wind. Heights are approximate metres ASL
   // from https://open-meteo.com/en/docs.
@@ -194,10 +195,20 @@ function cloudWind(live, level, altitude, surface) {
       : Number.isFinite(live.elevation) && live.elevation >= altitude;
   const speed = live[`wind_speed_${level}hPa`];
   const heading = live[`wind_direction_${level}hPa`];
-  if (belowGround || !Number.isFinite(speed) || speed < 0) return surface;
+  return (
+    !belowGround &&
+    Number.isFinite(speed) &&
+    speed >= 0 &&
+    (speed === 0 ||
+      (Number.isFinite(heading) && heading >= 0 && heading <= 360))
+  );
+}
+
+function cloudWind(live, level, altitude, surface) {
+  if (!usesLevelWind(live, level, altitude)) return surface;
+  const speed = live[`wind_speed_${level}hPa`];
   if (speed === 0) return [0, 0];
-  if (!Number.isFinite(heading) || heading < 0 || heading > 360) return surface;
-  return velocity(Math.min(400, speed), heading);
+  return velocity(Math.min(400, speed), live[`wind_direction_${level}hPa`]);
 }
 
 // A sheet of ice can cover almost all the sky and still transmit sunlight.
@@ -253,30 +264,14 @@ export function solarFlux(live, altitude, direct, cover) {
 function atmosphere(live, altitude) {
   // Cloud layers can overlap. Use the provider's total independently when
   // available, and estimate it from overlap only for partial observations.
-  const code = live.weather_code;
-  const fog = live.mode === "大雾" || code === 45 || code === 48;
-  const wet = ["下雨", "下雪", "闪电"].includes(live.mode) || code >= 51;
-  const overcast = live.mode === "阴天" || code === 3;
-  const cloudy = live.mode === "多云" || code === 2;
-  const fallback =
-    fog || overcast ? 1 : wet ? 0.9 : cloudy ? 0.55 : code === 1 ? 0.17 : 0;
-  const fraction = (x) => (Number.isFinite(x) ? clamp(x / 100) : null);
-  const l = fraction(live.cloud_cover_low);
-  const m = fraction(live.cloud_cover_mid);
-  const h = fraction(live.cloud_cover_high);
-  const missing = [l, m, h].filter((x) => x === null).length;
-  const combined = 1 - (1 - (l ?? 0)) * (1 - (m ?? 0)) * (1 - (h ?? 0));
-  // One clear level says nothing about missing levels. Conversely, a
-  // reported high deck can explain the whole sky, even for code 3.
-  const estimate = missing && !combined ? fallback : combined;
-  const cover = fraction(live.cloud_cover) ?? estimate;
+  const { mode, fog, wet, overcast, cloudy, layers, missing, combined, cover } =
+    cloudInput(live);
   // Only fill gaps. Keep an explicit zero even if the total disagrees.
   // With one unknown level it alone accounts for the uncovered portion.
   const gap = cover - combined > 1e-8 ? cover - combined : 0;
   // A total without a vertical profile is not evidence for three decks.
   // Prefer elevated patches in fair weather, a low bank in wet weather.
   // Only split the remainder when there is substantial cover to explain.
-  const layers = [l, m, h];
   if (gap > 0 && missing) {
     const order =
       fog || wet || overcast
@@ -293,9 +288,12 @@ function atmosphere(live, altitude) {
     if (second !== undefined) layers[second] = gap * split;
   }
   const [low, mid, high] = layers.map((x) => x ?? 0);
-  const snow = live.mode === "下雪" || [71, 73, 75, 77, 85, 86].includes(code);
-  const greySky = +(overcast || (!snow && wet));
-  const fairSky = +(!fog && !wet && !overcast && !cloudy);
+  const greySky = +(overcast || (mode !== "下雪" && wet));
+  // A partly cloudy night is not a clear sky; the cloud model already
+  // handles sparse cover continuously. Unknown codes are never rain.
+  const fairSky = ["晴天", "夜晚", "晴间多云"].includes(mode)
+    ? 1 - smooth(0.26, 0.55, cover)
+    : 0;
   // Relative transmission, independent of day/night and solar elevation.
   // Low cloud masks more light than thin high cloud. Do not interpret
   // nighttime solar irradiance (zero) as a permanent cloud bank.

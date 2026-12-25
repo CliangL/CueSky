@@ -327,3 +327,95 @@ test("the standalone weather route preserves disabled, rate limit and retry meta
     }
   }
 });
+
+test("MET keeps raw symbols and separates an hourly amount from a six-hour summary", async () => {
+  const { modelWeather } = await import("../preview/full/weather.js");
+  for (const [symbol, mode] of [
+    ["fair_night", "晴间多云"],
+    ["partlycloudy_day", "多云"],
+    ["unrecognised", "未知"],
+    ["cloudy", "阴天"],
+    ["heavyrain", "下雨"],
+    ["snow", "下雪"],
+  ]) {
+    const body = model(),
+      data = body.properties.timeseries[0].data;
+    data.next_6_hours = {
+      summary: { symbol_code: symbol },
+      details: { precipitation_amount: 99 },
+    };
+    delete data.next_1_hours;
+    const r = modelWeather(body, base);
+    assert.equal(r.rawCode, symbol);
+    assert.equal(r.mode, mode);
+    assert.equal(r.validAtMs, base);
+    assert.equal(r.summarySeconds, 21600);
+    assert.equal(r.precipitation, undefined);
+    assert.equal(r.accumulation, undefined);
+    data.next_1_hours = {
+      summary: { symbol_code: symbol },
+      details: { precipitation_amount: 0 },
+    };
+    const hourly = modelWeather(body, base);
+    assert.equal(hourly.summarySeconds, 3600);
+    assert.equal(hourly.accumulation, "following");
+    assert.equal(hourly.precipitation, 0);
+  }
+});
+
+test("opt-in full model is allowlisted, cached and rate-limited without switching provider", async (t) => {
+  const { calls, advance } = setup(t, (url, opts) => {
+    assert.equal(url.origin, "https://api.open-meteo.com");
+    assert.equal(opts.redirect, "manual");
+    const fields = url.searchParams.get("current").split(",");
+    for (const field of [
+      "wind_direction_300hPa",
+      "wind_speed_600hPa",
+      "direct_radiation_instant",
+      "visibility",
+      "snow_depth",
+    ])
+      assert.ok(fields.includes(field));
+    if (calls.length > 1)
+      return new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "3600" },
+      });
+    return Response.json({
+      timezone: "Asia/Shanghai",
+      current: {
+        weather_code: 1,
+        temperature_2m: 0,
+        cloud_cover: 43,
+        time: "2026-01-01T08:00",
+        interval: 900,
+        wind_speed_300hPa: 190,
+      },
+    });
+  });
+  const allowed = new Set([city, other]);
+  const worker = weatherEdge(allowed, agent, "open-meteo");
+  assert.equal((await worker.fetch(request("0,0"))).status, 400);
+  assert.equal(
+    (await weatherEdge(allowed, agent, "other").fetch(request())).status,
+    503,
+  );
+  assert.equal(calls.length, 0);
+  const [a, b] = await Promise.all([
+    worker.fetch(request()),
+    worker.fetch(request()),
+  ]);
+  const first = await a.json();
+  assert.deepEqual(await b.json(), first);
+  assert.equal(first.mode, "晴间多云");
+  assert.equal(first.wind_speed_300hPa, 190);
+  advance(14 * 60000);
+  assert.deepEqual(await (await worker.fetch(request())).json(), first);
+  assert.equal(calls.length, 1);
+  advance(60000);
+  assert.equal((await (await worker.fetch(request())).json()).stale, true);
+  assert.equal((await worker.fetch(request(other))).status, 429);
+  advance(45 * 60000);
+  assert.notEqual((await worker.fetch(request())).status, 200);
+  assert.equal(calls.length, 2);
+});

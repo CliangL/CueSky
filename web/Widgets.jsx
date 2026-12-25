@@ -1,3 +1,4 @@
+import { weatherTitle } from "./weatherInput.js";
 import { previewOnly } from "../preview/full/runtime.js";
 import { appPath } from "./appPath.js";
 import React, { useState, useEffect, useRef } from "react";
@@ -1068,7 +1069,7 @@ function Forecast({ w, size }) {
   const range = Math.max(1, high - low);
   const Weather = weatherIcon(forecast);
   return (
-    <div className="glass widget forecast" data-weather={forecast?.mode}>
+    <div className="glass widget forecast" data-weather={forecast?.mode} title={weatherTitle(forecast)}>
       <div className="weatherCity">
         <MapPin size={15} />
         <span>{w.title || w.city || "天气"}</span>

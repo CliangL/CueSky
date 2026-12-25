@@ -333,7 +333,7 @@ async function weather(params, signal) {
       retryAfter: Number(response.headers.get("Retry-After")) * 1000,
     });
   const data = await response.json();
-  if (data.source !== "met-norway") throw Error("城市天气数据无效");
+  if (!["met-norway", "open-meteo"].includes(data.source)) throw Error("城市天气数据无效");
   return data;
 }
 

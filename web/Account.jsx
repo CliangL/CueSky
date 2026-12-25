@@ -531,7 +531,7 @@ export function Management({ page, push, busy }) {
       {[["当前连接", location.protocol === "https:" ? "HTTPS" : "HTTP"],
         ["服务版本", system.version],
         ["访问方式", system.scope === "fnos" ? "飞牛统一网关" : system.scope === "lan" ? "局域网 HTTPS" : "本机 HTTP"],
-        ["实时天气", system.weather ? "已启用" : "已停用"]].map(([label, value]) =>
+        ["城市天气", system.weather ? "已启用" : "已停用"]].map(([label, value]) =>
         <div className="prefRow" key={label}>{label}<small>{value}</small></div>)}
     </div> : <p role="status">{system === false ? "无法读取服务信息" : "正在加载…"}</p>}
   </>;
