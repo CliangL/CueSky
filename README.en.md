@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download v0.1.0](https://github.com/CliangL/CueSky/releases/tag/v0.1.0) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
+[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download v0.1.1](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -116,14 +116,14 @@ flowchart TD
 The release image supports Linux `amd64` and `arm64`. With Docker Compose installed, run the following commands.
 
 ```sh
-git clone --depth 1 --branch v0.1.0 https://github.com/CliangL/CueSky.git
+git clone --depth 1 --branch v0.1.1 https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a desktop browser with WebGL 2. Set it as your browser's home page to see your desktop at startup.
 
-[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.0) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## Using CueSky on a NAS
 

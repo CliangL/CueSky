@@ -27,7 +27,7 @@ ENV CUESKY_RELATIVE_ASSETS=1
 RUN npm run build && node --check dist/_worker.js && node --test community/server.test.mjs
 
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
-LABEL org.opencontainers.image.source="https://github.com/CliangL/CueSky" org.opencontainers.image.version="0.1.0" org.opencontainers.image.title="cuesky-fnos" org.opencontainers.image.description="CueSky for fnOS unified gateway, based on CueSky 0.1.0"
+LABEL org.opencontainers.image.source="https://github.com/CliangL/CueSky" org.opencontainers.image.version="0.1.1" org.opencontainers.image.title="cuesky-fnos" org.opencontainers.image.description="CueSky for fnOS unified gateway, based on CueSky 0.1.1"
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 CUESKY_CONTAINER=1 CUESKY_DATA=/data
 WORKDIR /app
 RUN mkdir /data && chown node:node /data
