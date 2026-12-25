@@ -49,7 +49,9 @@ export function modelWeather(payload, now = Date.now()) {
     const ms = Date.parse(item.time),
       t = item.data?.instant?.details?.air_temperature;
     if (!Number.isFinite(ms) || !Number.isFinite(t)) continue;
-    if (ms <= now + 15 * 60000 && (!row || ms > Date.parse(row.time)))
+    // Never issue a future observation: the photo selector rejects it for
+    // the entire receipt lifetime, even after that hour has actually begun.
+    if (ms <= now && (!row || ms > Date.parse(row.time)))
       row = item;
     const date = localTime(ms).slice(0, 10);
     if (date < day) continue;

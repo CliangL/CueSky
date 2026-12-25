@@ -65,3 +65,42 @@ test('the first live report replaces only an unseen ambient placeholder; later f
   assert(sample(track,next,360,start(weather.options,next.options)).transitioning);
   assert(!sample(track,next,2050).transitioning);
 });
+
+test('public model snow reaches the same photo selector as measured and preview readings', async () => {
+  const { modelWeather } = await import('../preview/full/weather.js');
+  const { selectionForFrame } = await import('../web/season-selection.js');
+  const when = '2026-01-15T02:00:00Z', now = Date.parse(when);
+  const data = modelWeather({ properties: { meta: { updated_at: when }, timeseries: [{
+    time: when, data: { instant: { details: { air_temperature: -6, relative_humidity: 98 } },
+      next_1_hours: { summary: {symbol_code: 'heavysnow'}, details: {precipitation_amount: 3} } },
+  }] } }, now);
+  const choose = selectionForFrame(({evidence}) => ({evidence}));
+  function evidence(extra = {}, receipt = now, delta = 0) {
+    const {options, profile} = createEnvironment().update({config, live: {...data, ...extra}, now});
+    const f = createEnvironmentTrack()(options, profile, null, now, 0, false);
+    return choose({...f, observation: {...f.observation, receivedAtMs: receipt}, timeMs: now + delta}).evidence;
+  }
+  const actual = evidence({history:[{date:'2026-01-14',mean:-6}]});
+  assert.equal(actual.atMs, now);
+  assert.equal(actual.depthCm, null);
+  assert(actual.intensity > 0);
+  assert.deepEqual(actual, evidence({source:'open-meteo'}));
+  assert.equal(evidence({snow_depth:0}).depthCm, 0);
+  assert.equal(evidence({snow_depth:0.11}).depthCm, 11);
+  assert.equal(evidence({snow_depth:-1}).depthCm, null);
+  assert.equal(evidence({time:'2026-01-15T10:01'}).atMs, null);
+  assert.equal(evidence({source:'unrecognised'}).atMs, null);
+  assert.equal(evidence({}, now, 3600000).atMs, null);
+  assert.equal(evidence({}, now + 1).atMs, null);
+});
+
+test('last quarter of an hour still uses an observation available at receipt', async () => {
+  const { modelWeather } = await import('../preview/full/weather.js');
+  const row = (time) => ({time, data: {instant:{details:{air_temperature:1}},
+    next_1_hours:{summary:{symbol_code:'fair_day'}}}});
+  const updated_at = '2026-01-15T02:00:00Z';
+  const timeseries = [row('2026-01-15T03:00:00Z'), row(updated_at)];
+  const read = (at) => modelWeather({properties:{meta:{updated_at}, timeseries}}, Date.parse(at)).time;
+  assert.equal(read('2026-01-15T02:59:59Z'), '2026-01-15T10:00');
+  assert.equal(read('2026-01-15T03:00:00Z'), '2026-01-15T11:00');
+});

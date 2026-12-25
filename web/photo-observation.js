@@ -65,7 +65,8 @@ function hasHistory(o) {
   const { history } = o;
   if (!history?.length || history.length > 14) return false;
   const simulated =
-    o.source !== "open-meteo" && history.every((day) => day.date == null);
+    (o.source === "studio" || o.source === "preview") &&
+    history.every((day) => day.date == null);
   const observed = Date.parse(o.observedLocal?.slice(0, 10) + "T00:00:00Z");
   return history.every((day, index) => {
     if (
@@ -123,7 +124,9 @@ function evidence(o, profile, atMs) {
 // frame.value may still show the previous city during the visual transition.
 export function photoEvidence({ observation: o, profile, timeMs }) {
   if (!o || !Number.isFinite(timeMs)) return absent;
-  const live = o.source === "open-meteo";
+  // Both providers give local observation time. Thermal-only histories
+  // cannot prove zero snow: leave depth missing for the pack's fallback.
+  const live = o.source === "open-meteo" || o.source === "met-norway";
   const studio = o.source === "studio";
   const preview = o.source === "preview";
   if (!live && !studio && !preview) return absent;

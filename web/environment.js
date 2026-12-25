@@ -81,7 +81,10 @@ function reading(field, value) {
 
 function observation(live, config, preview) {
   const ambient = !live || live.ambient;
-  let source = live?.source === "open-meteo" ? "open-meteo" : "met-norway";
+  // Legacy owner forecasts have no tag. Never promote an unknown tag to
+  // a trusted provider, or a live reading to simulated photo evidence.
+  let source = live?.source ?? "open-meteo";
+  if (source !== "open-meteo" && source !== "met-norway") source = "unknown";
   if (preview) source = "preview";
   else if (ambient) source = "ambient";
   else if (live.source === "studio") source = "studio";
