@@ -23,6 +23,45 @@ import { readAccount, sessionChanges } from "./lib";
 import { accessUrls } from "./lanTarget.js";
 import { postApi, appPath, appPrefix, appRoute } from "./appPath.js";
 
+// The same disclosure is available before sign-in and in every desktop,
+// including browser-only previews. It does not embed third-party resources.
+export function AboutPrivacy() {
+  return <article className="cuePrivacy">
+    <h3>用户协议</h3>
+    <p>CueSky 由 CliangL 维护。本版免费，无应用内购买或广告。程序按 MPL 2.0 提供，壁纸和第三方素材另有许可。请只添加有权使用的内容，不共享密码，也不要在网址、待办或订阅中保存密钥。</p>
+    <p>自托管服务由你的站点管理员运行，请确认信任该站点并优先使用 HTTPS。联网内容可能延迟或中断，天气画面是模拟效果，不作预警依据。飞牛版由应用中心更新程序，壁纸更新只提供内容。</p>
+    <h3>隐私政策</h3>
+    <p><strong>本机。</strong>浏览器保存桌面和偏好、图标、导入的壁纸、照片、音乐及播放记录。访客和在线预览的个人桌面只保存在本机。退出不会清除本机副本。共用设备请使用独立浏览器用户。</p>
+    <p><strong>登录。</strong>站点用账号名、密码校验值、角色和登录凭据识别身份。飞牛网关还提供用户编号和管理员标识。普通登录最长 12 小时，记住登录默认 30 天，可退出。管理员授权曲库后，服务按权限读取目录和音频供浏览器播放。</p>
+    <p><strong>可选同步。</strong>在本浏览器为当前账号开启后，桌面会与当前服务双向同步，包括分组和网址、订阅、搜索配置、布局、待办、城市、壁纸选择和最长边 96 像素的图标缩略图。不会同步内网地址栏、本机相册、音乐和壁纸原件。站点管理员可控制服务器存储及备份。</p>
+    <p><strong>联网服务。</strong>天气可自动由服务端将所选城市坐标发送至 MET Norway。资讯组件可从微博、中国新闻网、GitHub 或你指定的公开 RSS 地址取回内容。检查和下载壁纸可连接 CueSky 更新中心或 GitHub。提供方能看到请求内容及出口 IP，部分服务位于境外。外部搜索会将关键词交给所选搜索引擎；打开链接或嵌入网页会直接访问对应网站。</p>
+    <p>服务端按需处理连接地址；设备监控使用处理器、内存、磁盘和流量等统计。飞牛网关不提供客户端 IP 查询。外部服务按各自政策处理请求和日志。不要订阅私人链接或在公开反馈中提交个人数据。</p>
+    <h3>保留、撤回与删除</h3>
+    <p>在「账号与同步」可随时关闭本浏览器同步，不删除已有副本。在「备份与恢复」可导出或恢复，最近 10 个本机版本可单独删除。下载的 JSON 未加密，可选包含非公开地址和本机媒体，由你保管和删除。</p>
+    <p>本机资料保留至手动删除或清除站点数据。账号资料、授权及服务器桌面保留至修改或由管理员清理。请在开启同步时修改或移除桌面内容，确认已同步后再关闭；彻底清理前先备份，联系站点管理员处理服务端、日志和另存的备份。停用账号不等于删除。</p>
+    <p>查阅、更正、删除或提出异议，请先联系你的站点管理员。应用问题可通过商店反馈，或在 <a href="https://github.com/CliangL/CueSky/issues" target="_blank" rel="noopener noreferrer">项目问题区</a> 提交不含隐私的说明。</p>
+  </article>;
+}
+function PrivacySummary() {
+  return <details className="cuePrivacyEntry"><summary>用户协议与隐私政策</summary><AboutPrivacy /></details>;
+}
+
+export function DesktopSyncChoice({ d, choose, busy, open }) {
+  if (!d.syncMode) return null;
+  const active = d.syncMode === "enabled";
+  return <div className="cueSyncChoice">
+    <strong>{active ? "此浏览器已开启账号同步" : "是否同步这台设备的桌面？"}</strong>
+    <p>{active ? "关闭后仅在本机编辑，账号已有的内容不会被删除。" : "开启后，公开网址、订阅、待办、布局、城市、壁纸选择和图标缩略图会与当前服务上的账号双向同步。内网地址栏和个人媒体原件留在本机。"}</p>
+    {!active && <p>升级请使用原浏览器、原网址和原账号。旧桌面迁移前会留本机快照，遇到差异由你选择。可以先导出备份，稍后在「账号与同步」开启。</p>}
+    <div className="cueSyncLinks"><button onClick={()=>open("privacy")}>用户协议与隐私政策</button>
+      <button onClick={()=>open("backup")}>备份与恢复</button></div>
+    <div className="cueSyncActions">
+      {d.syncMode !== "local" && <button className="pill" disabled={busy} onClick={()=>choose("local")}>{active ? "关闭本机同步" : "仅保存在本机"}</button>}
+      {!active && <button className="pill" disabled={busy} onClick={()=>choose("enabled")}>开启账号同步</button>}
+    </div>
+  </div>;
+}
+
 async function request(path, data) {
   let response, result;
   try {
@@ -237,6 +276,7 @@ export function FirstVisit({ account }) {
           onSuccess={() => location.reload()}
           onCancel={skip}
         />
+        <PrivacySummary />
       </div>
     </dialog>
   );
@@ -607,6 +647,7 @@ function Entry({ account }) {
         }
       />}
       {!admin && <button className="ca-guest" onClick={() => choose(!member)}>{member ? "使用管理密码登录" : "使用子账号登录"}</button>}
+      <PrivacySummary />
       {account.publicHome && (
         <a className="ca-guest" href={appPath("/")}>
           直接访问主页
@@ -694,7 +735,7 @@ export function MemberSettings({ d }) {
     if (pending) return;
     if (
       (action === "logout" || action === "login") &&
-      d._sync?.dirty &&
+      d.syncMode === "enabled" && d._sync?.dirty &&
       !confirm(
         "还有更改尚未同步。退出后需在本浏览器重新登录才能继续同步。确认退出？",
       )
@@ -745,7 +786,7 @@ export function MemberSettings({ d }) {
       {info && (
         <>
           <h3>我的桌面</h3>
-          <p>{desktopStatus(d)}。主管理员和各子账号分别保存桌面、图标和壁纸选择。内网地址、照片和音乐仅在本机，请另行导出。</p>
+          <p>{desktopStatus(d)}。主管理员和各子账号分别保存桌面。内网地址、照片和音乐请另行导出。</p>
           {info.user && <div className="settingsGroup"><div className="prefRow memberRow">
             <span><strong>{info.user.name} · {info.user.role === "admin" ? "管理员" : "普通账户"}</strong>
               </span>

@@ -43,13 +43,15 @@ export async function writeHeaders(action, signal) {
 
 // Only accept unprefixed API routes. Neither a proof nor a gallery credential
 // may follow a redirect, or be sent to a URL supplied by a caller.
-export async function postApi(path, payload, { signal, token } = {}) {
+export async function postApi(path, payload, { signal, token, beforeSend } = {}) {
   const route = typeof path === "string" &&
     /^\/api\/(account|profile|gallery|music|containers|system-update)(?:\/[a-z0-9-]+)*$/.exec(path);
   if (!route || (token && route[1] !== "gallery")) throw Error("无效的写入接口");
   const action = route[1] === "profile" ? "account" : route[1];
   const file = path === "/api/gallery/import";
   const headers = await writeHeaders(action, signal);
+  // A preference may have changed in another tab while obtaining the proof.
+  if (beforeSend && !beforeSend()) throw Error("桌面同步状态已改变，请刷新");
   headers["Content-Type"] = file ? "application/octet-stream" : "application/json";
   if (token) headers.Authorization = "Bearer " + token;
   return fetch(appPath(path), {

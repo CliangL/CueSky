@@ -379,3 +379,18 @@
     font-size: 24px;
   }
 }
+
+.cuePrivacy { font-size:14px; line-height:1.7; text-align:left; overflow-wrap:anywhere }
+.cuePrivacy h3 { margin:1em 0 .45em; font-size:16px }
+.cuePrivacy p, .cueSyncChoice p { margin:.6em 0; line-height:1.65; color:inherit }
+.cuePrivacy a, .cueSyncLinks button { color:inherit; text-decoration:underline; text-underline-offset:3px }
+.cuePrivacyEntry { margin-top:12px; font-size:13px; max-width:100% }
+.cuePrivacyEntry summary { cursor:pointer; text-align:center }
+.cuePrivacyEntry .cuePrivacy { overflow:auto; max-height:35vh; padding:0 8px }
+.cueSyncPrompt { position:fixed; z-index:1100; bottom:20px; right:20px; width:min(400px,calc(100vw - 40px)); max-height:calc(100dvh - 40px); overflow:auto; color:#142d42; background:#f8fbfffa; border:1px solid #ffffffa0; border-radius:20px; padding:18px 20px; box-shadow:0 12px 55px #0d254a38; box-sizing:border-box }
+.cueSyncChoice { font-size:14px; line-height:1.5; text-align:left }
+.cueSyncChoice strong { font-size:16px }
+.cueSyncActions, .cueSyncLinks { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px }
+.cueSyncLinks button { background:none; padding:0; font-size:13px }
+.cueSyncActions button.pill { padding:8px 14px; background:#e3edf7; color:#173756; border-radius:12px; font-size:14px }
+.cueSyncActions button.pill:hover { background:#d2e4f5 }

@@ -1,5 +1,5 @@
 import { postApi, appPath } from "./appPath.js";
-import { Server, Users } from "lucide-react";
+import { Server, Users, ShieldCheck } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings } from "./Account";
 import { LanSettings } from "./LanSwitch";
@@ -83,6 +83,7 @@ const sections = [
     ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面 子账号 管理员 重置密码"],
     ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载"],
     ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
+    ["privacy", "关于与隐私", ShieldCheck, "#377d89", "用户协议 隐私政策 数据 删除 联系"],
   ],
 ];
 export const isSetting = (key) =>

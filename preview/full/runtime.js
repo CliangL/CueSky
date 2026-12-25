@@ -18,7 +18,7 @@ async function loadCatalog(){
 }
 import { localCities } from "../../cities.js";
 import { initialWidgets } from "../../web/layout.js";
-import { appPath, postApi } from "../../web/appPath.js";
+import { appPath, appPrefix, postApi } from "../../web/appPath.js";
 
 let stateKey = "cuesky.desktop.v1";
 const oldKey = "cuesky.preview.bookmarks.v1";
@@ -374,6 +374,11 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
         throw Error("布局已在另一个标签页保存，请刷新");
       if (accountId) {
         if(!matchesState(body)) throw Error("账号已切换，请刷新");
+        if (!canSync(body)) {
+          // A paused edit is local. Never treat the server's copy as its merge base.
+          const pending = body._sync ?? { revision: 0 };
+          return storeProfile(body,{...pending,dirty:true,compare:true,checkpoint:true});
+        }
         portable(body);
         return storeProfile(body,{...body._sync,dirty:true});
       }
@@ -431,7 +436,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 const fingerprint = str => Array.from(sha256(new TextEncoder().encode(str)),
   byte => byte.toString(16).padStart(2, "0")).join("");
 const actor = remote => remote?.user?.id ||
-  (remote?.owner && Number.isSafeInteger(remote.revision) ? "owner" : "");
+  (remote?.owner && (remote.identityOnly || Number.isSafeInteger(remote.revision)) ? "owner" : "");
 const matchesState = d => accountId === "owner" ? d.ownerDesktop && !d.profileId : d.profileId === accountId;
 function mediaStore() {
   const scope = accountId || (stateKey === "cuesky.owner.v1" ? "owner" : "");
@@ -441,12 +446,31 @@ function mediaStore() {
 
 let accountId = "";
 const desktopPath = "/api/profile/desktop";
-async function remoteDesktop(sync, body) {
+// Opt-in is not an account property, backup field or synced setting. Changing
+// browser, gateway mount, account or scope of processing requires a new choice.
+const modeKey = () => `cuesky.sync.v2:${appPrefix}:${accountId}`;
+export function desktopMode() {
+  if (!accountId) return;
+  try {
+    const mode = localStorage.getItem(modeKey());
+    if (mode === "enabled" || mode === "local") return mode;
+  } catch { /* unavailable storage cannot grant permission */ }
+  return "ask";
+}
+export function chooseDesktopMode(state, mode) {
+  if (!accountId || !matchesState(state) || !["enabled", "local"].includes(mode) ||
+      state.syncMode !== desktopMode() || savedState().version !== state.version)
+    throw Error("桌面或账号已改变，请刷新后再选择");
+  try { localStorage.setItem(modeKey(), mode); }
+  catch { throw Error("无法保存同步选择，请检查浏览器存储"); }
+}
+const canSync = state => state.syncMode === "enabled" && desktopMode() === "enabled" && matchesState(state);
+async function remoteDesktop(sync, body, beforeSend) {
   const signal = AbortSignal.timeout(15000);
-  const response = body ? await postApi(desktopPath, body, { signal })
+  const response = body ? await postApi(desktopPath, body, { signal, beforeSend })
     : await fetch(appPath(desktopPath), {
       cache: "no-store", redirect: "error", signal,
-      headers: sync ? {"X-CueSky-Version": accountId + "." + sync.revision} : {},
+      headers: sync ? {"X-CueSky-Version": sync.identity ? "identity" : accountId + "." + sync.revision} : {},
     });
   if (!response.ok) throw Object.assign(Error("同步未完成"),{status:response.status});
   return response.json();
@@ -556,7 +580,7 @@ function storeProfile(data,sync) {
   delete config.openings;
   delete config.previews;
   if (config.wall?.startsWith("/api/files/")) delete config.wallSky;
-  const saved={...data,config,features:undefined,version:data.version+1,_sync:sync};
+  const saved={...data,config,syncMode:undefined,features:undefined,version:data.version+1,_sync:sync};
   writeCache(saved);
   return {...data,version:saved.version,_sync:sync};
 }
@@ -566,7 +590,8 @@ async function loadDesktop() {
     fetch(appPath("/api/runtime"),{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
   previewOnly = host?.previewOnly === true;
   // A failed identity request is not a guest login. Do not load another desktop.
-  const remote = previewOnly ? null : host?.accounts ? await remoteDesktop() : await remoteDesktop().catch(()=>null);
+  const identify = () => remoteDesktop({ identity: true });
+  let remote = previewOnly ? null : host?.accounts ? await identify() : await identify().catch(()=>null);
   const key = previewOnly ? "cuesky.demo.v1" : remote?.user?.id ? "cuesky.profile.v1." + remote.user.id :
     remote?.owner ? "cuesky.owner.v1" : "cuesky.desktop.v1";
   if (key !== stateKey) {
@@ -575,6 +600,11 @@ async function loadDesktop() {
     previousRefs.clear(); slots.clear(); reverse.clear(); thumbnails.clear();
   }
   accountId = actor(remote);
+  const mode = desktopMode();
+  if (mode === "enabled") {
+    remote = await remoteDesktop();
+    if (actor(remote) !== accountId || desktopMode() !== mode) throw Error("账号或同步选择已改变，请刷新");
+  }
   const stored=savedState();
   if (stored.profileId && stored.profileId === accountId) rememberFiles(stored);
   // An explicit empty list may be intentional, even on a synced desktop.
@@ -586,9 +616,14 @@ async function loadDesktop() {
   if (previewOnly && previews.home && !Object.hasOwn(state.config,"wall"))
     state.config=publicConfig({...state.config,wall:previews.home},catalog);
   if (remote?.owner) state.ownerDesktop=true;
+  state.syncMode = mode;
   if (!accountId) { delete state._sync; return state; }
   if (remote.user) state.profileId = accountId;
-  if (state._sync?.dirty) return state;
+  if (mode !== "enabled") return state;
+  if (state._sync?.dirty) {
+    if (!state._sync.base) state._sync.base = portable(state);
+    return state;
+  }
   const legacyOwner = accountId === "owner" && !stored._sync && (stored.ownerDesktop || stored.version > 1);
   const oldIcons = !stored._sync?.hashes && state.items.some(i => i.icon?.startsWith("blob:"));
   if (legacyOwner || oldIcons || (!remote.doc && stored._sync?.revision)) {
@@ -606,7 +641,7 @@ async function loadDesktop() {
     // Also compare the full base and icon digests: a restored DB may reuse a revision.
     if (unchangedDesktop(state, synced(remote.doc, remote.revision, state))) return state;
     const updated = await applyDoc(remote.doc, state);
-    if (savedState().version !== state.version) throw Error("另一个标签页已保存修改，请刷新");
+    if (!canSync(state) || savedState().version !== state.version) throw Error("另一个标签页已保存修改，请刷新");
     return storeProfile(updated, synced(remote.doc, remote.revision, updated));
   }
   state._sync = { base: portable(state), revision: 0 };
@@ -615,9 +650,9 @@ async function loadDesktop() {
 
 let checking = false;
 export async function syncDesktop(state, choice, ready = () => true) {
-  if (!accountId || !matchesState(state) || checking) return;
+  if (!accountId || !canSync(state) || !state._sync || checking) return;
   checking = true;
-  const stale = () => savedState().version !== state.version;
+  const stale = () => !canSync(state) || savedState().version !== state.version;
   try {
     if (stale()) return { notice: "此浏览器的其他标签页已保存修改，请刷新" };
     const sync = state._sync;
@@ -662,7 +697,8 @@ export async function syncDesktop(state, choice, ready = () => true) {
     if (write) {
       base = merged ?? await accountDocument(updated);
       if (stale() || !ready()) return;
-      const ack = await remoteDesktop(null, { id: accountId, revision, doc: base });
+      const ack = await remoteDesktop(null, { id: accountId, revision, doc: base }, () => !stale() && ready());
+      if (stale()) return;
       const read = await remoteDesktop();
       if (actor(read) !== accountId || ack.revision !== revision + 1 || read.revision !== ack.revision ||
           JSON.stringify(read.doc) !== JSON.stringify(base))

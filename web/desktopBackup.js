@@ -533,6 +533,7 @@ export function mergeProfile(base, local, remote) {
 }
 
 export function desktopStatus(d) {
+  if (d.syncMode === "ask" || d.syncMode === "local") return "仅本机 · 未开启账号同步";
   if (!d._sync) return "仅本机 · 清除网站数据前请导出";
   if (d._sync.dirty) return "已存本机 · 等待同步";
   return d._sync.revision ? "已同步 · 第 " + d._sync.revision + " 版" : "账号已连接 · 尚无已保存版本";

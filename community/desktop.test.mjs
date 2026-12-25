@@ -302,6 +302,10 @@ test('a second read cannot invalidate an editor or replace a temporarily missing
   });
   const tab = await import('../preview/full/runtime.js?missing');
   const other = await import('../preview/full/runtime.js?second');
+  const initial = await tab.demoApi('state');
+  assert.equal(initial.syncMode,'ask');
+  assert.equal(initial._sync,undefined);
+  tab.chooseDesktopMode(initial,'enabled');
   const first = await tab.demoApi('state');
   const second = await other.demoApi('state');
   assert.equal(second.version,first.version);
@@ -313,4 +317,48 @@ test('a second read cannot invalidate an editor or replace a temporarily missing
   const replaced = await other.demoApi('state');
   assert.equal(replaced.engine,'Bing');
   await assert.rejects(tab.demoApi('state',first,'PUT'),/标签页/);
+});
+
+test('sync consent is local to the actor; paused edits survive reload; unavailable storage cannot opt in', async t => {
+  const old = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const cache = new Map();
+  let offline = false, id = 'a';
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+    getItem(k) { if (offline) throw Error(); return cache.get(k) ?? null; },
+    setItem(k,v) { if (offline) throw Error(); cache.set(k,v); },
+  }});
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis,'localStorage',old);
+    else delete globalThis.localStorage;
+  });
+  const requests=[];
+  t.mock.method(globalThis,'fetch',async(path,options)=>{
+    if (path === '/catalog.json') return Response.json({wallpapers:[]});
+    if (path !== '/api/profile/desktop') return new Response(null,{status:204});
+    requests.push([options.method ?? 'GET', options.headers['X-CueSky-Version']]);
+    return Response.json({user:{id},identityOnly:true});
+  });
+  const rt=await import('../preview/full/runtime.js?local-consent');
+  const d=await rt.demoApi('state');
+  rt.chooseDesktopMode(d,'local');
+  const local=await rt.demoApi('state');
+  const edited=await rt.demoApi('state',{...local,groups:['local'],items:[]},'PUT');
+  assert.equal(await rt.syncDesktop(edited),undefined);
+  const resumed=await rt.demoApi('state');
+  assert.deepEqual(resumed.groups,['local']);
+  assert.equal(resumed.syncMode,'local');
+  assert.equal(resumed._sync.checkpoint,true);
+  assert.match(desktopStatus(resumed), /仅本机/);
+  assert.doesNotMatch(await rt.exportUserBackup(resumed), /syncMode|checkpoint/);
+  rt.chooseDesktopMode(resumed,'enabled');
+  id='b';
+  const other=await rt.demoApi('state');
+  assert.equal(other.syncMode,'ask');
+  assert.throws(()=>rt.chooseDesktopMode(resumed,'enabled'));
+  id='a'; offline=true;
+  const blocked=await rt.demoApi('state');
+  assert.equal(blocked.syncMode,'ask');
+  assert.throws(()=>rt.chooseDesktopMode(blocked,'enabled'), /存储/);
+  assert.equal(await rt.syncDesktop(blocked),undefined);
+  assert.deepEqual(requests,Array(5).fill(['GET','identity']));
 });

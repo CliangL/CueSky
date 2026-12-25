@@ -212,6 +212,9 @@ export function memberApi({ db, settings }, accounts, inboxEnabled = false) {
       const actor = desktopActor(req);
       if (!actor) return { user: null };
       const { user, id, table } = actor;
+      // Before this browser opts in, identify the account without reading its desktop.
+      if (req.headers["x-cuesky-version"] === "identity")
+        return { user, ...(!user && { owner: true }), identityOnly: true };
       const row = get(`SELECT revision,content FROM ${table} WHERE member=?`, id);
       const revision = row?.revision || 0;
       const same = req.headers["x-cuesky-version"] === id + "." + revision;

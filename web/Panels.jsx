@@ -1,7 +1,7 @@
 import MusicDeck, { importMusic } from "./MusicDeck";
 import { filterSongs, musicRequest } from "./musicLibrary.js";
 import { previewOnly, feedAddress, subscriptionRows, unsubscribe } from "../preview/full/runtime.js";
-import { AccessSettings, Management, MemberSettings } from "./Account";
+import { AccessSettings, Management, MemberSettings, AboutPrivacy, DesktopSyncChoice } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
@@ -160,6 +160,7 @@ export default function Panels(props) {
     permissions: "访问权限",
     profile: "账号与同步",
     backup: "备份与恢复",
+    privacy: "关于与隐私",
     systemUpdate: "系统更新",
     music: "我的音乐",
     library: "导航管理",
@@ -240,6 +241,7 @@ export default function Panels(props) {
 }
 
 function PanelPage({
+  chooseSync,
   desktopSettings,
   d,
   wallpapers,
@@ -536,6 +538,7 @@ function PanelPage({
           <LanSettings />
 
           {!previewOnly && menu("systemUpdate", "系统更新", Settings2)}
+          {menu("privacy", "关于与隐私", KeyRound)}
           <small>CueSky　{homeVersion}</small>
         </>
       )}
@@ -804,7 +807,11 @@ function PanelPage({
         <Management page={type} {...{busy, push}} />
       )}
       {type === "devices" && <DeviceSettings profileId={d.profileId || (d.ownerDesktop ? "owner" : "")}/>}
-      {type === "profile" && <MemberSettings d={d} />}
+      {type === "privacy" && <AboutPrivacy />}
+      {type === "profile" && <>
+        <DesktopSyncChoice d={d} choose={chooseSync} busy={busy || edit} open={open} />
+        <MemberSettings d={d} />
+      </>}
       {type === "systemUpdate" && !previewOnly && <SystemUpdate />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
       {type === "feeds" && (

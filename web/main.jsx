@@ -58,7 +58,7 @@ import "./linkCard.css";
 import "./homeDesk.css";
 import "./phoneDesk.css";
 import "./liquidGlass.css";
-import Account, { FirstVisit } from "./Account.jsx";
+import Account, { FirstVisit, DesktopSyncChoice } from "./Account.jsx";
 const brand = (
   <span className="brand">
     <img src={cueSkyLogo} alt="CueSky" width="751" height="212" />
@@ -257,7 +257,7 @@ function deskScroller() {
 const phoneViewport = matchMedia(
   "(max-width: 767px), (pointer: coarse) and (hover: none), (horizontal-viewport-segments: 2), (vertical-viewport-segments: 2)",
 );
-import { syncDesktop } from "../preview/full/runtime.js";
+import { syncDesktop, desktopMode, chooseDesktopMode } from "../preview/full/runtime.js";
 // Keep the preview separate from saved desktop settings and live weather.
 // The regular controls already start at the cloudy summer sunset.
 function usePublicModal() {
@@ -417,6 +417,23 @@ function Desktop({ initial, locked }) {
     document.addEventListener("visibilitychange",verify);
     return () => {clearInterval(timer);document.removeEventListener("visibilitychange",verify);};
   }, [d.profileId, d.ownerDesktop]);
+  const [modeChanged, markChanged] = useState(false);
+  useEffect(() => {
+    if (!d.syncMode) return;
+    const changed = () => {
+      if (desktopMode() !== d.syncMode) { markChanged(true); setSync({}); }
+    };
+    changed();
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [d.syncMode]);
+  function chooseSync(mode) {
+    if (busy || edit || modeChanged) return;
+    try {
+      chooseDesktopMode(d, mode);
+      location.reload();
+    } catch (error) { notify(error.message); }
+  }
   const liveState=useRef(null);
   liveState.current={d,edit,busy,modal};
   async function refreshDesktop(choice) {
@@ -434,14 +451,14 @@ function Desktop({ initial, locked }) {
     }
   }
   useEffect(()=>{
-    if(!d._sync || edit || busy) return;
+    if(d.syncMode !== "enabled" || modeChanged || !d._sync || edit || busy) return;
     const check=()=>{if(!document.hidden) refreshDesktop()};
     const id=setInterval(check,4500);
     const timer=setTimeout(check,d._sync?.dirty?120:1500);
     window.addEventListener("online",check);
     document.addEventListener("visibilitychange",check);
     return ()=>{clearInterval(id);clearTimeout(timer);window.removeEventListener("online",check);document.removeEventListener("visibilitychange",check)};
-  },[d,busy,edit,modal]);
+  },[d,busy,edit,modal,modeChanged]);
   async function save(data, done) {
     if (busy) return false;
     wait(true);
@@ -897,6 +914,7 @@ function Desktop({ initial, locked }) {
     );
   const panelProps = {
     d,
+    chooseSync,
     wallpapers,
     async libraryChanged() {
       const { catalog, version } = await refreshCatalogue();
@@ -1233,7 +1251,13 @@ function Desktop({ initial, locked }) {
         </div>
       )}
       {modal && modal !== "background" && <Panels {...panelProps} />}
-      {sync.notice && <div className="glass syncStatus" role="status">{sync.notice}
+      {!modal && !edit && d.syncMode === "ask" && !modeChanged && (
+        <aside className="cueSyncPrompt" aria-label="首次同步选择">
+          <DesktopSyncChoice d={d} choose={chooseSync} busy={busy} open={open} />
+        </aside>
+      )}
+      {modeChanged && <div className="glass syncStatus" role="status">同步选择已在其他标签页更改，请保存本机编辑后刷新。<button onClick={()=>location.reload()}>刷新</button></div>}
+      {!modeChanged && sync.notice && <div className="glass syncStatus" role="status">{sync.notice}
         {sync.conflict === 0 && <button onClick={()=>refreshDesktop({local:true,revision:0})}>重新上传本机桌面</button>}
         {sync.conflict > 0 && <><button onClick={()=>refreshDesktop({local:true,revision:sync.conflict})}>保留本机</button>
         <button onClick={()=>refreshDesktop({local:false,revision:sync.conflict})}>采用账号</button></>}

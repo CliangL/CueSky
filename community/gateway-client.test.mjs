@@ -88,4 +88,14 @@ test("fnOS: a rejected proof request never falls back to a direct POST", async t
   });
   await assert.rejects(postApi("/api/profile/desktop", {}), /飞牛登录状态/);
   assert.deepEqual(calls, [["/app/com-cliang-cuesky/api/gateway/write-token", "GET"]]);
+  // Consent was revoked while the requester was waiting for a valid proof.
+  let enabled = true;
+  t.mock.method(globalThis, "fetch", (path, options) => {
+    calls.push([path, options.method ?? "GET"]);
+    enabled = false;
+    return Response.json({token:"a".repeat(64)});
+  });
+  await assert.rejects(postApi("/api/profile/desktop", {}, {beforeSend:()=>enabled}), /同步状态/);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], calls[0]);
 });

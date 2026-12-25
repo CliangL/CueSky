@@ -53,7 +53,7 @@ export async function smoke(socketPath, restart) {
     assert.equal(galleryThumbnail({ wall }), prefix + thumbnail);
     assert.equal(galleryThumbnail({ wall: "" }), prefix + "/lake.png");
     assert.equal(galleryThumbnail({ wall: "blob:local" }), "blob:local");
-    const { demoApi, syncDesktop } = await import("../preview/full/runtime.js");
+    const { demoApi, syncDesktop, chooseDesktopMode } = await import("../preview/full/runtime.js");
     const { musicRequest } = await import("../web/musicLibrary.js");
     const api = async (path, body) => {
       const res = body ? await postApi("/api/" + path, body) : await fetch(appPath("/api/" + path));
@@ -117,7 +117,14 @@ export async function smoke(socketPath, restart) {
     const folders = () => musicRequest("?folders=1");
     const grant = { id: (await folders()).folders[0].id, target: id, enabled: true };
     await musicRequest("/link", grant);
-    const primary = await demoApi("state");
+    const enable = async () => {
+      const initial = await demoApi("state");
+      assert.equal(initial.syncMode, "ask");
+      assert.equal(calls.at(-1).version, "identity");
+      chooseDesktopMode(initial, "enabled");
+      return demoApi("state");
+    };
+    const primary = await enable();
     assert(primary.ownerDesktop && !primary.profileId);
     const modified = await demoApi("state", { ...primary, engine: "Bing" }, "PUT");
     const synced = await syncDesktop(modified);
@@ -130,7 +137,7 @@ export async function smoke(socketPath, restart) {
     assert.equal((await api("profile/login", member)).user.id, id);
     assert.equal((await folders()).folders.length, 1);
     assert.equal((await postApi("/api/music/link", grant)).status, 403);
-    const state = await demoApi("state");
+    const state = await enable();
     assert.equal(state.profileId, id);
     const item = { id: "test1", name: "收藏验收", url: "https://example.com/", group: "QA" };
     let current = state;
@@ -162,7 +169,7 @@ export async function smoke(socketPath, restart) {
       assert.equal((await api("profile/desktop")).user, null);
       await api("profile/login", member);
       storage.clear();
-      current = await demoApi("state");
+      current = await enable();
       assert.equal(current._sync.revision, revision + 1);
       assert.equal(current.items[0].name, item.name + revision);
       assert.equal(current.items[0].group, group);
@@ -177,6 +184,18 @@ export async function smoke(socketPath, restart) {
     const ownerSession = await api("account");
     assert(ownerSession.authenticated && ownerSession.remember);
     storage.clear();
+    const before = await demoApi("state");
+    assert.equal(before.syncMode, "ask");
+    const identity = await fetch(appPath("/api/profile/desktop"), {headers:{"X-CueSky-Version":"identity"}});
+    assert.deepEqual(await identity.json(), {user:null,owner:true,identityOnly:true});
+    chooseDesktopMode(before, "local");
+    const paused = await demoApi("state");
+    assert.equal(paused.syncMode, "local");
+    calls.length = 0;
+    assert.equal(await syncDesktop(paused), undefined);
+    assert.equal(calls.length, 0);
+    assert.throws(() => chooseDesktopMode(before, "enabled"));
+    chooseDesktopMode(paused, "enabled");
     const ownerRestored = await demoApi("state");
     assert(ownerRestored.ownerDesktop && !ownerRestored.profileId);
     assert.equal(ownerRestored.engine, "Bing");
