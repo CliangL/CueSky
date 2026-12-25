@@ -69,7 +69,7 @@ Double-click an empty area to hide the desktop and double-click again to bring i
 
 ### One desktop across devices
 
-In **Settings → Accounts & sync (账号与同步)**, sign in to the same member account on each computer. Move a bookmark or resize a widget on one screen and the layout follows you. The owner and each member have separate desktops, including uploaded icon thumbnails. Guests and the demo use browser storage only. Use Backup & restore to download a user-only file. Private links and local media are opt-in.
+In **Settings → Accounts & sync (账号与同步)**, sign in to the same member account and opt in to sync on each browser. Move a bookmark or resize a widget on one screen and the layout follows you. The owner and each member have separate desktops, including uploaded icon thumbnails. Guests and the demo use browser storage only. Use Backup & restore to download a user-only file. Private links and local media are opt-in.
 
 - **Organize** bookmarks by folder, preview an import, add a custom search engine and adjust spacing for each group. Undo layout changes or restore a named snapshot.
 - **Choose a scene** by time and weather, save a preview or pick an installed wallpaper manually.
@@ -136,7 +136,7 @@ On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a
 
 **Will my bookmarks and layout follow me to another computer?**
 
-Set a site password, create a member in Accounts & sync and sign in on both devices using the same server. Your bookmarks, groups, widgets, layout, city and wallpaper will sync. For a guest desktop or Beta 2, use Backup & restore (备份与恢复) to transfer a JSON file. Back up the data volume separately when moving servers.
+Set a site password, create a member in Accounts & sync and sign in on both devices using the same server and enable sync on each browser. Your bookmarks, groups, widgets, layout, city and wallpaper will sync. For a guest desktop or Beta 2, use Backup & restore (备份与恢复) to transfer a JSON file. Back up the data volume separately when moving servers.
 
 **What if port 8080 is busy?**
 

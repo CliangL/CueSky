@@ -154,7 +154,7 @@ const permitted = [
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
   /^fnos\/(?:Dockerfile|build-native\.py|test_acceptance\.py|acceptance\.py|test-native\.sh|smoke\.mjs|README\.md|manifest)$/,
-  /^fnos\/(?:config\/(?:privilege|resource)|app\/ui\/config|wizard\/(?:install|uninstall))$/,
+  /^fnos\/(?:config\/(?:privilege|resource)|app\/ui\/config|wizard\/(?:install|upgrade|uninstall))$/,
   /^fnos\/cmd\/(?:main|install_init|install_callback|upgrade_init|upgrade_callback|uninstall_init|uninstall_callback|config_init|config_callback)$/,
   /^dist\/assets\/(?:alpine-source|assets|cityDirectory|cloud-state|rainfall|data|index|landscape|material|numeric-worker|regions|river-wave|season-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,
 ];
