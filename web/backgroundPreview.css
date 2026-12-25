@@ -12,12 +12,12 @@ dialog.scenePreview[open] {
   touch-action: auto;
 }
 .sceneDock {
-  width: min(650px, 100%);
+  width: min(540px, 100%);
   max-height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 17px 20px 19px;
-  border-radius: 26px;
+  padding: 11px 14px 10px;
+  border-radius: 20px;
   border: 1px solid #e2f3ff47;
   background: linear-gradient(118deg, #273f58cf, #101f32df);
   backdrop-filter: blur(28px) saturate(130%);
@@ -26,16 +26,16 @@ dialog.scenePreview[open] {
     inset 0 1px #ffffff10,
     0 16px 42px #00101f40;
   color: #f2f9ff;
-  font-size: 14px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .sceneDock[data-folded] {
-  width: min(450px, 100%);
-  padding: 10px 14px;
+  width: min(410px, 100%);
+  padding: 6px 12px;
   border-radius: 34px;
 }
 .sceneDock button {
-  min-height: 34px;
+  min-height: 30px;
   gap: 5px;
   color: #e3effb;
   border-radius: 12px;
@@ -57,10 +57,10 @@ dialog.scenePreview[open] {
   align-items: center;
 }
 .sceneBar {
-  gap: 12px;
+  gap: 8px;
 }
 .sceneBar strong {
-  font-size: 28px;
+  font-size: 23px;
   letter-spacing: -0.6px;
   font-weight: 550;
 }
@@ -98,8 +98,8 @@ dialog.scenePreview[open] {
   font-weight: 600;
 }
 .sceneBar .scenePlay {
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
 }
 .sceneDock .scenePlay:enabled:hover,
 .sceneDock button[aria-pressed="true"]:enabled:hover {
@@ -110,7 +110,7 @@ dialog.scenePreview[open] {
   display: block;
   padding: 0;
   border: 0;
-  height: 26px;
+  height: 22px;
   margin: 0;
   appearance: none;
   background: var(--track, linear-gradient(#accce1a1, #accce1a1)) center / 100%
@@ -121,7 +121,7 @@ dialog.scenePreview[open] {
   outline: 2px solid #c5edff;
 }
 .sceneDock input.sceneTime {
-  margin: 9px 0 0;
+  margin: 3px 0 0;
   --track: linear-gradient(
     to right,
     #697fb7,
@@ -158,10 +158,10 @@ dialog.scenePreview[open] {
 .sceneTimes {
   grid-template-columns: repeat(6, 1fr);
   font-size: 13px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .sceneTimes button {
-  min-height: 29px;
+  min-height: 26px;
 }
 .sceneTimes button[aria-pressed="true"] {
   color: #fff1cc;
@@ -169,18 +169,18 @@ dialog.scenePreview[open] {
 }
 .sceneWeather {
   grid-template-columns: repeat(var(--weather-count), 1fr);
-  gap: 7px;
+  gap: 4px;
 }
 .sceneWeather button {
   flex-direction: column;
-  gap: 6px;
-  height: 60px;
+  gap: 3px;
+  height: 48px;
   background: #ffffff12;
   font-size: 13px;
 }
 .sceneFooter {
-  margin-top: 14px;
-  gap: 22px;
+  margin-top: 7px;
+  gap: 12px;
 }
 .sceneSeasons {
   flex: 1.15;
@@ -191,11 +191,13 @@ dialog.scenePreview[open] {
 }
 .sceneWind {
   flex: 1;
-  gap: 8px;
+  min-width: 0;
+  gap: 5px;
   white-space: nowrap;
 }
 .sceneWind input {
-  margin-inline: 4px;
+  min-width: 0;
+  flex: 1;
 }
 .sceneWind span {
   width: 57px;
@@ -203,7 +205,7 @@ dialog.scenePreview[open] {
   font-size: 13px;
 }
 .sceneResetWind {
-  margin-left: -14px;
+  margin-left: -6px;
   width: 34px;
   background: #ffffff12;
 }
@@ -213,8 +215,8 @@ dialog.scenePreview[open] {
 .sceneChoice {
   justify-content: space-between;
   border-top: 1px solid #fff2;
-  margin-top: 10px;
-  padding-top: 8px;
+  margin-top: 6px;
+  padding-top: 4px;
   font-size: 12px;
 }
 .sceneChoice button {
@@ -232,7 +234,7 @@ dialog.scenePreview[open] {
   background: #06182c4a;
 }
 .sceneClouds button {
-  padding: 0 14px;
+  padding: 0 10px;
   color: inherit;
 }
 @media (max-width: 590px) {
@@ -241,7 +243,7 @@ dialog.scenePreview[open] {
   }
   .sceneDock,
   .sceneDock[data-folded] {
-    padding: 13px;
+    padding: 9px 11px;
     font-size: 13px;
   }
   .sceneBar {
@@ -332,12 +334,15 @@ dialog.scenePreview[open] {
   }
   .scenePreview[data-phone] .sceneWeather button {
     flex-direction: column;
-    height: 52px;
-    gap: 3px;
+    height: 46px;
+    gap: 2px;
     font-size: 12px;
     padding: 0;
   }
   .scenePreview[data-phone] .sceneBar { gap: 4px; }
+  .scenePreview[data-phone] .sceneChoice button { min-height: 42px; }
+  .scenePreview[data-phone] .sceneClouds button { padding-inline: 7px; }
+  .scenePreview[data-phone] .sceneClouds { flex-wrap: wrap; gap: 4px; }
   .scenePreview[data-phone] .sceneContext span { overflow-wrap: anywhere; }
 }
 @media (max-height: 540px) {
@@ -372,7 +377,7 @@ dialog.scenePreview[open] {
   gap: 9px;
   white-space: nowrap;
 }
-.sceneBearing { margin-top: 10px; }
+.sceneBearing { margin-top: 4px; }
 .sceneBearing label { flex: 1; min-width: 0; }
 .sceneBearing input { min-width: 0; flex: 1; }
 .sceneBearing span { width: 86px; text-align: right; font-size: 13px; }
