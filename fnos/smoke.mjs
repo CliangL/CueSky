@@ -44,6 +44,15 @@ export async function smoke(socketPath, restart) {
   }));
   try {
     const { appPath, postApi } = await import("../web/appPath.js");
+    const { galleryThumbnail } = await import("../web/wallpaper.js");
+    const image = "a".repeat(64) + ".jpg";
+    const wall = "/api/files/" + image;
+    const thumbnail = `/runtime/thumb/${image}/960.webp`;
+    assert.equal(galleryThumbnail({ thumbnail: "/jiangnan.webp" }), prefix + "/jiangnan.webp");
+    assert.equal(galleryThumbnail({ wall, thumbnail }), prefix + thumbnail);
+    assert.equal(galleryThumbnail({ wall }), prefix + thumbnail);
+    assert.equal(galleryThumbnail({ wall: "" }), prefix + "/lake.png");
+    assert.equal(galleryThumbnail({ wall: "blob:local" }), "blob:local");
     const { demoApi, syncDesktop } = await import("../preview/full/runtime.js");
     const { musicRequest } = await import("../web/musicLibrary.js");
     const api = async (path, body) => {

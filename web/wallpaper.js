@@ -55,6 +55,12 @@ export function wallpaper(config, mobile, width = 1600) {
   };
 }
 
+// Keep both the bundled offer and the installed catalogue app-relative.
+// wallpaper() already prefixes its fallback, including the built-in lake.
+export function galleryThumbnail({ thumbnail, wall }, alpine) {
+  return thumbnail ? appPath(thumbnail) : wallpaper({ wall, alpine }, false, 960).src;
+}
+
 // Persist just the phone's choice. A seasonal scene must always get its
 // metadata from the currently installed catalogue, never from a backup.
 export function phoneScene(config, installed) {

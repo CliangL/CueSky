@@ -8,7 +8,7 @@ import {
   SlidersHorizontal,
   Image as Photo,
 } from "lucide-react";
-import { wallpaper } from "./wallpaper";
+import { galleryThumbnail } from "./wallpaper";
 import { landscapePosition } from "./skyProjection";
 import "./wallpaperGallery.css";
 
@@ -174,7 +174,7 @@ export default function WallpaperGallery({
                   />
                 ) : (
                   <img
-                    src={item.thumbnail || wallpaper({ wall, alpine: value.alpine }, false, 960).src}
+                    src={galleryThumbnail(item, value.alpine)}
                     alt=""
                     loading="lazy"
                     style={{ objectPosition: landscapePosition(wallSky) }}

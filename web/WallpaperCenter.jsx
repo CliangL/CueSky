@@ -269,7 +269,7 @@ export default function WallpaperCenter({
       id: optionalId,
       title: "江南田园 · 徽村河湾",
       available: true,
-      thumbnail: appPath("/jiangnan.webp"),
+      thumbnail: "/jiangnan.webp",
       discover: async () => {
         if (mode === "readonly") {
           const account = await readAccount();
@@ -281,7 +281,7 @@ export default function WallpaperCenter({
       },
     });
   if (library?.official && choices.get(optionalId)?.available)
-    choices.get(optionalId).thumbnail = appPath("/jiangnan.webp");
+    choices.get(optionalId).thumbnail = "/jiangnan.webp";
   const actions = (
     <>
       <Tool name="上传图片" disabled={busy} onClick={upload}>
