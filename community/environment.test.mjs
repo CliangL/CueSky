@@ -154,3 +154,32 @@ test('lightning, shower, fog, star and meteor state survive camera switches', as
   for(let i=0;i<10;i++) one=sample(first,20,.1);
   assert.equal(one.strike,null);
 });
+
+test('high cloud weather is continuous across dates, camera changes and suspended frames', async () => {
+  const {skyTimeline} = await import('../web/landscape/cloud-state.js');
+  const utc = Date.UTC(2026, 11, 24, 0);
+  const frame = (timeMs, bearing = 0, speed = 20) => ({
+    timeMs, observation: {lat:30.27,lon:120.16,source:'met-norway'},
+    value: {bearing,windEast:3,windNorth:4,highWindEast:speed,highWindNorth:0},
+  });
+  const cold = (at) => skyTimeline()(frame(at), 0).layers.iceCycle;
+  for (const boundary of [utc, utc + 12*3600000, utc + 16*3600000]) {
+    const before = cold(boundary - 1), after = cold(boundary + 1);
+    assert(before.every((x,i)=>Math.abs(x-after[i]) < 1e-6));
+    assert.deepEqual(after, cold(boundary + 1));
+    assert.notDeepEqual(after, cold(boundary + 86400001));
+  }
+  const clock=skyTimeline(), next=utc+86400000;
+  const start=clock(frame(utc),0).layers;
+  const a=clock(frame(utc+100),.1).layers;
+  const b=clock(frame(utc+100,110),0).layers;
+  assert.deepEqual(a.iceFrame.slice(2), b.iceFrame.slice(2));
+  assert.notDeepEqual(a.iceFrame.slice(0,2), b.iceFrame.slice(0,2));
+  assert.deepEqual(b.iceCycle, cold(utc+100));
+  assert.deepEqual(clock(frame(next,110),30).layers,b);
+  const resume=clock(frame(next,110,0),.1).layers;
+  assert.deepEqual(resume.iceFrame,b.iceFrame);
+  assert(resume.iceCycle.slice(0,3).every((x,i)=>Math.abs(x-b.iceCycle[i])<.001));
+  const reversed=clock(frame(next,0,-20),.1).layers;
+  assert.deepEqual(reversed.iceFrame,start.iceFrame);
+});

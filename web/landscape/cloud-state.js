@@ -103,6 +103,36 @@ export function motionRandom(seed) {
   };
 }
 
+// Half-day weather knots in UTC. Two neighbouring supplies of ice blend
+// continuously, including across midnight. This is a shape envelope, never
+// elapsed time for advection. Its random stream cannot reseed other effects.
+function iceCycle(seed) {
+  let index, from, to, current;
+  function knot(n) {
+    const random = motionRandom(seed ^ Math.imul(n, 0x9e3779b1));
+    return [random() - 0.5, random() - 0.5, random() - 0.5];
+  }
+  return (ms, dt) => {
+    const clock = Number.isFinite(ms) ? ms / 43200000 : 0;
+    const i = Math.floor(clock);
+    if (index !== i) {
+      from = knot(i);
+      to = knot(i + 1);
+      index = i;
+    }
+    const weight = smooth(0, 1, clock - i);
+    // A seek or suspended tab must not instantly repaint a new sky. Normal
+    // wall-clock motion stays below this bound even at the steepest blend.
+    const limit = dt / 180;
+    current = from.map((a, k) => {
+      const next = a + (to[k] - a) * weight;
+      if (!current) return next;
+      return Math.max(current[k] - limit, Math.min(current[k] + limit, next));
+    });
+    return current;
+  };
+}
+
 function world(key) {
   let seed = 17;
   for (const char of key)
@@ -114,6 +144,7 @@ function world(key) {
     stars = random() * 512,
     shower = random();
   const integrate = cloudMotion();
+  const cycle = iceCycle(seed ^ 0xc137);
   const meteor = meteorTrack(motionRandom(seed ^ 0xa513));
   const thunder = motionRandom(seed ^ 0x5c31);
   let time = 0,
@@ -123,7 +154,7 @@ function world(key) {
     strike = null;
   return {
     key,
-    sample(c, dt, enabled, storm) {
+    sample(c, dt, enabled, storm, timeMs) {
       time += dt;
       // Integrate east/north exactly once. Only the lens rotates the result;
       // the texture registration phase must remain horizontal on a panorama.
@@ -139,7 +170,16 @@ function world(key) {
         x * sa + y * ca,
       ];
       const [across, along] = project(east, north, 0);
+      // The shared high deck stays in east/north coordinates. Do not rotate
+      // its starting phase with the camera, or wind with a second bearing.
+      const surfaceEast = c.windEast ?? 0, surfaceNorth = c.windNorth ?? 0;
+      const shear = Math.hypot(
+        (c.highWindEast ?? surfaceEast) - (c.midWindEast ?? surfaceEast),
+        (c.highWindNorth ?? surfaceNorth) - (c.midWindNorth ?? surfaceNorth),
+      );
       const layers = {
+        iceFrame: [ca, sa, ice[0] + phase[2], ice[1]],
+        iceCycle: [...cycle(timeMs, dt), smooth(8, 65, shear)],
         cloudDrift: [
           ...project(deck[0], deck[1], phase[0]),
           ...project(deck[2], deck[3], phase[1]),
@@ -177,13 +217,13 @@ function world(key) {
 export function skyTimeline(host = {}) {
   if (timelines.has(host)) return timelines.get(host);
   const tracks = {};
-  const sample = ({ observation: o, value, profile }, dt, enabled = true) => {
+  const sample = ({ observation: o, value, profile, timeMs }, dt, enabled = true) => {
     const lane = o.source === "preview" ? "preview" : "live";
     const key = Number(o.lat).toFixed(2) + "," + Number(o.lon).toFixed(2);
     if (tracks[lane]?.key !== key) tracks[lane] = world(key);
     // Never fast-forward through a suspended page or a wall-clock seek.
     const step = dt > 0 && dt <= 0.25 ? dt : 0;
-    return tracks[lane].sample(value, step, enabled, profile?.flash);
+    return tracks[lane].sample(value, step, enabled, profile?.flash, timeMs);
   };
   timelines.set(host, sample);
   return sample;
