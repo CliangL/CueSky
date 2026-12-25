@@ -1,6 +1,8 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download v0.1.1](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
+[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
+
+> `main` contains CueSky 0.1.1 development sources. For downloads and images, use the stable release.
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -113,17 +115,18 @@ flowchart TD
 
 [Release Compose](community/compose.release.yaml) · [Build from source](community/compose.yaml) · [Optional configuration mount](community/compose.config.yaml) · [Persistent storage](community/SERVER.md#桌面配置目录与账号数据库)
 
-The release image supports Linux `amd64` and `arm64`. With Docker Compose installed, run the following commands.
+These commands install the stable release on Linux `amd64` or `arm64`, not a development image of CueSky 0.1.1.
 
 ```sh
-git clone --depth 1 --branch v0.1.1 https://github.com/CliangL/CueSky.git
+release=v0.1.0
+git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a desktop browser with WebGL 2. Set it as your browser's home page to see your desktop at startup.
 
-[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker image](https://github.com/users/CliangL/packages/container/package/cuesky) · [Offline bundles and checksums](https://github.com/CliangL/CueSky/releases/latest) · [Installation and ports](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## Using CueSky on a NAS
 
@@ -147,6 +150,18 @@ For a new installation, put `CUESKY_PORT=9080` in `community/.env`, run the Comp
 Check your [release image version](community/UPGRADE.md) and look for updates in Wallpaper & Weather. The host downloads the wallpaper. If your NAS cannot reach the source, you can import an official wallpaper file through [Wallpaper Center](community/gallery/README.md).
 
 ## Changelog
+
+### CueSky 0.1.1 · Source update · 2026-12-25
+
+This snapshot corresponds to fnOS package candidate **1.0.15**. It does not announce a store release or a new container image.
+
+- **Wallpaper downloads:** Follow byte progress on the desktop after closing settings. Reopening settings reconnects to the same task. Installed covers are visible again.
+- **Accounts:** Bookmarks, layouts and icons sync automatically across devices using the same account on the same server. Guest data stays in the browser.
+- **Backups:** Export the desktop, settings and icons separately. The primary administrator also gets the subaccount roster, without passwords, other users’ desktops, wallpaper files or music.
+- **Controls:** Double-click to rename groups, manage bookmarks and built-in RSS feeds, and drag settings. The app description and settings show the full GitHub link and QQ group number.
+- **Sky:** Alpine Lake, Jiangnan and compatible new scenes share procedural high clouds and retain weather progression across scene changes.
+
+**Before upgrading**, back up application data and keep the original browser’s site data. Upgrade fnOS in place, then check the desktop at the original address with the same account. See [upgrade notes](community/UPGRADE.md).
 
 ### v0.1.0 · First stable release · 2026-12-24
 

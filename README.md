@@ -1,6 +1,8 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载 v0.1.1](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
+**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载正式版](https://github.com/CliangL/CueSky/releases/latest) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
+
+> `main` 为 CueSky 0.1.1 开发源码。安装包和镜像请以正式发行页为准。
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -113,17 +115,18 @@ flowchart TD
 
 [发行版 Compose](community/compose.release.yaml) · [源码构建](community/compose.yaml) · [配置目录挂载](community/compose.config.yaml) · [数据持久化](community/SERVER.md#桌面配置目录与账号数据库)
 
-支持 Linux `amd64` 和 `arm64`。安装 Docker Compose 后运行以下命令。
+以下命令安装已有的正式版（Linux `amd64` / `arm64`），不使用 CueSky 0.1.1 开发分支的镜像。
 
 ```sh
-git clone --depth 1 --branch v0.1.1 https://github.com/CliangL/CueSky.git
+release=v0.1.0
+git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
 ```
 
 在安装主机上用支持 WebGL 2 的桌面浏览器打开 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。把它设为浏览器主页，启动时就能看到自己的桌面。
 
-[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
+[Docker 镜像](https://github.com/users/CliangL/packages/container/package/cuesky) · [离线包与校验文件](https://github.com/CliangL/CueSky/releases/latest) · [安装与端口](community/SERVER.md) · [Node.js 24](community/SERVER.md#直接使用-nodejs-24)
 
 ## 在 NAS 上使用
 
@@ -147,6 +150,18 @@ docker compose -f community/compose.release.yaml up -d
 请核对[发行镜像版本](community/UPGRADE.md)，在「壁纸与天气」检查更新。下载由安装主机发起。若 NAS 连接不上下载源，可通过[壁纸中心](community/gallery/README.md)导入已取得的官方壁纸文件。
 
 ## 更新日志
+
+### CueSky 0.1.1 · 源码更新 · 2026 年 12 月 25 日
+
+本次同步对应飞牛安装候选 **1.0.15**。这是源码记录，不表示飞牛已上架或新镜像已发布。
+
+- **下载壁纸**：按已传输字节显示进度。关闭设置后仍可查看，重新打开会接回原任务，不重复下载。修复已安装壁纸封面显示。
+- **多设备桌面**：同一服务、同一账号自动同步收藏、布局和图标。访客数据留在当前浏览器，不与其他成员混用。
+- **备份与恢复**：单独导出桌面、设置和图标。主管理员另带子账号名单，不导出密码、其他成员桌面、壁纸文件或音乐。
+- **日常使用**：支持双击改分组名、管理收藏及内置 RSS，设置窗口可以拖动。应用介绍和设置显示完整 GitHub 链接及 QQ 交流群。
+- **动态壁纸**：雪山、江南和兼容的新场景共用程序化高空云。切换壁纸时保留天气演化进度。
+
+**升级前**请先备份应用数据并保留原浏览器的网站数据。飞牛请原地升级，不要先卸载；用原地址和账号核对桌面。详见[升级说明](community/UPGRADE.md)。
 
 ### v0.1.0 正式版 · 2026 年 12 月 24 日
 
