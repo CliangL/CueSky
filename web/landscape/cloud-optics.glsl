@@ -171,7 +171,8 @@ float iceCloud(vec2 p,out vec3 structure){
   // Independent, advected fields. Their relative offset only changes
   // phase, never the wavelength. Calm air still allows slow sublimation.
   vec2 travel=iceTravel();
-  vec2 q=iceParcel(columnSlope(p),travel);
+  vec2 parcel=iceParcel(columnSlope(p),travel);
+  vec2 q=parcel;
   float t=air.x*cloudForm.y;
   float bend=field((q+.31*travel)*vec2(.42,.56))-.5;
   float roll=field((q-.16*travel)*vec2(.74,1.26)+.17*bend)-.5;
@@ -210,6 +211,22 @@ float iceCloud(vec2 p,out vec3 structure){
   float holes=smoothstep(.035,.29,iceA);
   lace=.76*crystal+(.08+.23*holes)*lace;
   cluster=sat(.10*cluster+.93*crystal+.25*holes);
+#elif defined(PORTABLE_CLOUDS)
+  // A narrow lens magnifies the coarse ice volume. Break up its parallel
+  // banks with tapering, curved fall streaks. Sample in the moving parcel,
+  // never in screen pixels; intersections, shadows and reflections agree.
+  float lift=field(parcel*vec2(.21,.32)+vec2(.21,.31))-.5;
+  vec2 strand=mat2(.17,.985,-.985,.17)*parcel;
+  strand.y+=.18*lift+.039*bend+.009*roll;
+  strand.y+=.065*sin(4.7*strand.x+1.3*strand.y+shapeSeed.w);
+  float plume=field(strand*vec2(.95,2.84)+vec2(.7,.23));
+  float comb=field(strand*vec2(1.32,10.8)+vec2(.49,.03));
+  float thread=field(strand*vec2(2.56,21.4)+vec2(.31,.05*comb));
+  float down=field(strand*vec2(1.86,4.3)+vec2(.43,.14*lift));
+  float loose=smoothstep(.38,.84,.31*comb+.21*thread+.34*plume+.14*down+.22*roll);
+  float edge=smoothstep(.18,.84,.17+.33*cluster+.44*lift+.38*tuft);
+  lace=.15*lace+.83*loose+.06*down;
+  cluster=sat(.09*cluster+edge*(.09+1.07*loose+.10*down));
 #endif
   float thickness=cluster*(.12+1.09*lace)+veil.y*(.08+.33*lace);
   float sheet=1.-exp(-1.42*thickness);
