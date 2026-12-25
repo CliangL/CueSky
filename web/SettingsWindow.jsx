@@ -1,7 +1,7 @@
 import { postApi, appPath } from "./appPath.js";
 import { Server, Users, ShieldCheck } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
-import { AccessSettings } from "./Account";
+import { AccessSettings, ProjectContacts } from "./Account";
 import { LanSettings } from "./LanSwitch";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -81,9 +81,9 @@ const sections = [
       "设置密码 更改登录密码 后台",
     ],
     ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面 子账号 管理员 重置密码"],
-    ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载"],
+    ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载 GitHub 项目 仓库 QQ 交流群 群号 反馈"],
     ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
-    ["privacy", "关于与隐私", ShieldCheck, "#377d89", "用户协议 隐私政策 数据 删除 联系"],
+    ["privacy", "关于与隐私", ShieldCheck, "#377d89", "用户协议 隐私政策 数据 删除 联系 GitHub QQ 交流群"],
   ],
 ];
 export const isSetting = (key) =>
@@ -666,9 +666,7 @@ export function SystemUpdate() {
           onClick={()=>run({action:"check"})}>检查更新</button>}
       </div>
       <a className="prefRow" href={appPath("/credits.txt")} target="_blank" rel="noopener noreferrer">数据与许可 <ArrowUpRight size={16}/></a>
-      <a className="prefRow" href="https://github.com/CliangL/CueSky" target="_blank" rel="noopener noreferrer">
-        GitHub 项目仓库 <span className="row">CliangL/CueSky <ArrowUpRight size={16}/></span>
-      </a>
+      <ProjectContacts />
       {manage && data.enabled && <label className="prefRow">自动检查程序更新
         <input role="switch" type="checkbox" checked={data.auto} disabled={busy||!data.configurable}
           onChange={e=>run({action:e.target.checked?"resume":"pause"})}/></label>}

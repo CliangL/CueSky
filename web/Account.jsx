@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   ChevronRight,
   Eye,
   EyeOff,
@@ -23,10 +24,59 @@ import { readAccount, sessionChanges } from "./lib";
 import { accessUrls } from "./lanTarget.js";
 import { postApi, appPath, appPrefix, appRoute } from "./appPath.js";
 
+const repository = "https://github.com/CliangL/CueSky";
+const qqGroup = "1141538275";
+
+export function ProjectContacts() {
+  const number = useRef(null);
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(""), 3000);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  async function copyGroup() {
+    try {
+      await navigator.clipboard.writeText(qqGroup);
+      setStatus("已复制");
+    } catch {
+      // LAN HTTP may not expose the Clipboard API. Keep the number selectable.
+      if (!number.current) return;
+      const selection = window.getSelection();
+      selection?.selectAllChildren(number.current);
+      try {
+        if (selection?.toString() === qqGroup && document.execCommand("copy")) {
+          selection.removeAllRanges();
+          setStatus("已复制");
+          return;
+        }
+      } catch { /* Browser denied copying; leave the number selected. */ }
+      setStatus("请手动复制");
+    }
+  }
+
+  return <>
+    <a className="prefRow cueContact" href={repository} target="_blank" rel="noopener noreferrer">
+      GitHub 项目仓库 <span>CliangL/CueSky <ArrowUpRight size={16} aria-hidden="true" /></span>
+    </a>
+    <div className="prefRow cueContact">
+      QQ 交流群 <span><span className="cueGroupNumber" ref={number}>{qqGroup}</span>
+        <button type="button" className="pill" onClick={copyGroup} aria-live="polite">{status || "复制群号"}</button>
+      </span>
+    </div>
+  </>;
+}
+
 // The same disclosure is available before sign-in and in every desktop,
 // including browser-only previews. It does not embed third-party resources.
-export function AboutPrivacy() {
+export function AboutPrivacy({ agreementOnly = false }) {
   return <article className="cuePrivacy">
+    {!agreementOnly && <>
+      <h3>关于 CueSky</h3>
+      <p>CueSky 把常用网站、NAS 服务和随天气变化的动态壁纸放在一个主页。可在 GitHub 查看源码、反馈问题，也可以加入 QQ 群交流使用经验。</p>
+      <div className="settingsGroup"><ProjectContacts /></div>
+    </>}
     <h3>用户协议</h3>
     <p>CueSky 由 CliangL 维护。本版免费，无应用内购买或广告。程序按 MPL 2.0 提供，壁纸和第三方素材另有许可。请只添加有权使用的内容，不共享密码，也不要在网址、待办或订阅中保存密钥。</p>
     <p>自托管服务由你的站点管理员运行，请确认信任该站点并优先使用 HTTPS。联网内容可能延迟或中断，天气画面是模拟效果，不作预警依据。飞牛版由应用中心更新程序，壁纸更新只提供内容。</p>
@@ -39,11 +89,11 @@ export function AboutPrivacy() {
     <h3>保留、撤回与删除</h3>
     <p>在「账号与同步」可随时关闭本浏览器同步，不删除已有副本。在「备份与恢复」可导出或恢复，最近 10 个本机版本可单独删除。下载的 JSON 未加密，可选包含非公开地址和本机媒体，由你保管和删除。</p>
     <p>本机资料保留至手动删除或清除站点数据。账号资料、授权及服务器桌面保留至修改或由管理员清理。请在开启同步时修改或移除桌面内容，确认已同步后再关闭；彻底清理前先备份，联系站点管理员处理服务端、日志和另存的备份。停用账号不等于删除。</p>
-    <p>查阅、更正、删除或提出异议，请先联系你的站点管理员。应用问题可通过商店反馈，或在 <a href="https://github.com/CliangL/CueSky/issues" target="_blank" rel="noopener noreferrer">项目问题区</a> 提交不含隐私的说明。</p>
+    <p>查阅、更正、删除或提出异议，请先联系你的站点管理员。应用问题可通过商店反馈，或在 <a href={repository + "/issues"} target="_blank" rel="noopener noreferrer">项目问题区</a> 提交不含隐私的说明。</p>
   </article>;
 }
 function PrivacySummary() {
-  return <details className="cuePrivacyEntry"><summary>用户协议与隐私政策</summary><AboutPrivacy /></details>;
+  return <details className="cuePrivacyEntry"><summary>用户协议与隐私政策</summary><AboutPrivacy agreementOnly /></details>;
 }
 
 export function DesktopSyncChoice({ d, choose, busy, open }) {

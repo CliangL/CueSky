@@ -188,6 +188,8 @@ Back up data and configuration before upgrading. Data does not migrate automatic
 
 **What would you like to see outside your window next?**
 
+[CueSky on GitHub](https://github.com/CliangL/CueSky) · QQ group: **1141538275**. Copy the group number in Settings under System Update or About & Privacy.
+
 [Join us on Telegram](https://t.me/+oIwRaWavrcQ3ZTM9) to show us your desktop, swap setup tips, or suggest a new landscape. If something feels awkward to use or you’re missing a feature, I’d love to hear about it.
 
 [<img src="docs/telegram.jpg" width="160" alt="Scan to join the CueSky Telegram group">](https://t.me/+oIwRaWavrcQ3ZTM9)

@@ -1,5 +1,7 @@
 # 在自己电脑或 NAS 上运行 CueSky
 
+[GitHub 项目主页](https://github.com/CliangL/CueSky) · QQ 交流群：**1141538275**。飞牛原生版由应用中心更新，请参阅[飞牛版说明](../fnos/README.md)。
+
 以下命令都从**解压后的安装包或源码包根目录**执行。发行镜像用户只需保留随包提供的 `community/` 目录结构。源码构建还需要 `package.json`、`.dockerignore`、`web/sample/` 等文件。不要把制作工程、私人原图、签名私钥或个人配置放进构建目录。
 
 选用 [Docker Compose](#用-docker-compose-打开) 或 [Node.js 24](#直接使用-nodejs-24)。NAS 用户可先按默认配置启动，在自己的电脑上[通过 SSH 打开桌面并设密](#在电脑上通过-ssh-打开-nas)。家人要直接访问时再开启[局域网 HTTPS](#局域网-https)。独立版从 `bundled/alpine.cuesky` 只读加载「雪山湖泊」，始终使用随包公钥。纯源码中的几何样例只用于开发。

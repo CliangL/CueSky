@@ -190,6 +190,8 @@ docker compose -f community/compose.release.yaml up -d
 
 **下一张壁纸，你想在窗外看到什么风景？**
 
+[GitHub 项目主页](https://github.com/CliangL/CueSky) · QQ 交流群：**1141538275**（可在「设置 → 系统更新」或「关于与隐私」复制群号）。
+
 欢迎大家[加入 CueSky 的 Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)，晒晒自己的桌面，聊聊部署经验。哪里用着不顺手、希望增加什么功能，都可以来群里告诉我。
 
 [<img src="docs/telegram.jpg" width="160" alt="扫码加入 CueSky Telegram 交流群">](https://t.me/+oIwRaWavrcQ3ZTM9)

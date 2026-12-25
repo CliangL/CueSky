@@ -380,6 +380,10 @@
   }
 }
 
+.prefRow.cueContact { flex-wrap:wrap; gap:6px 12px }
+.cueContact > span { display:inline-flex; align-items:center; flex-wrap:wrap; gap:8px; margin-left:auto }
+.cueGroupNumber { -webkit-user-select:all; user-select:all; font-variant-numeric:tabular-nums }
+.cueContact button.pill { font-size:13px; padding:6px 12px }
 .cuePrivacy { font-size:14px; line-height:1.7; text-align:left; overflow-wrap:anywhere }
 .cuePrivacy h3 { margin:1em 0 .45em; font-size:16px }
 .cuePrivacy p, .cueSyncChoice p { margin:.6em 0; line-height:1.65; color:inherit }
