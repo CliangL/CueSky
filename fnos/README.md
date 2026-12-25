@@ -1,6 +1,6 @@
 # CueSky 飞牛原生版
 
-商店显示名称 `CueSky 动态壁纸/导航`，包名 `com.cliang.cuesky`，应用版本 v0.1.1，飞牛升级序号 1.0.14。使用应用专属账号，通过飞牛统一网关
+商店显示名称 `CueSky 动态壁纸/导航`，包名 `com.cliang.cuesky`，应用版本 v0.1.1，飞牛升级序号 1.0.15。使用应用专属账号，通过飞牛统一网关
 `/app/com-cliang-cuesky` 和 `target/app.sock` 访问，不监听 TCP 端口。程序、Node.js
 运行环境、许可证和高山壁纸都在安装包里。首次安装无需 Docker、镜像仓库、预下载或
 单独安装 Node.js。天气、热榜和可选壁纸下载仍需要联网。
@@ -11,7 +11,7 @@
 
 ## 项目与交流
 
-[GitHub 项目主页](https://github.com/CliangL/CueSky) · QQ 交流群：**1141538275**。在「设置 → 系统更新」或「关于与隐私」可打开仓库或复制群号。反馈时请勿附带账号、私有地址或备份文件。飞牛版程序仍由应用中心更新。
+GitHub 项目主页：<https://github.com/CliangL/CueSky> · QQ 交流群：**1141538275**。在「设置 → 系统更新」或「关于与隐私」可打开仓库或复制群号。反馈时请勿附带账号、私有地址或备份文件。飞牛版程序仍由应用中心更新。
 
 ## 保留数据升级与迁移
 
@@ -56,7 +56,7 @@ python3 fnos/build-native.py "$stage/release" "$stage/cache" "$stage/out"
 
 打包工具从当前源码重新编译相对路径前端，并取原生网关入口 `community/server.mjs`，校验内置壁纸及官方
 Node.js 24.24.0 的 SHA-256，每个架构只包含对应的 Linux 运行时，随附许可证。
-输出 `CueSky-1.0.14-x86.fpk` 和 `CueSky-1.0.14-arm.fpk`。更新基线中其它后端模块后，
+输出 `CueSky-1.0.15-x86.fpk` 和 `CueSky-1.0.15-arm.fpk`。更新基线中其它后端模块后，
 须先重新构建并核对发行产物，再更新基线；无需向用户分发容器。请勿将私钥放入工程。
 
 ## 验收

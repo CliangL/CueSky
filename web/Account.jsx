@@ -58,7 +58,7 @@ export function ProjectContacts() {
 
   return <>
     <a className="prefRow cueContact" href={repository} target="_blank" rel="noopener noreferrer">
-      GitHub 项目仓库 <span>CliangL/CueSky <ArrowUpRight size={16} aria-hidden="true" /></span>
+      GitHub 项目仓库 <span><span className="cueRepoURL">{repository}</span> <ArrowUpRight size={16} aria-hidden="true" /></span>
     </a>
     <div className="prefRow cueContact">
       QQ 交流群 <span><span className="cueGroupNumber" ref={number}>{qqGroup}</span>
