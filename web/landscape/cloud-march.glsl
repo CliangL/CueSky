@@ -1,7 +1,6 @@
-// Takram's weather and media sampling in a camera-local tangent frame.
+// Takram media: camera-local lower layers, east/north ice parcels.
 // x points right, y along the lens axis, z up. Each deck has its own
 // integrated wind and independent mass, thermal and erosion phases.
-uniform vec4 cloudLight;
 float optical(vec3 p,float h,vec4 coverage,vec2 weatherUv){
   if(h<=0. || h>=1.)return 0.;
   WeatherSample w=sampleWeather(weatherUv,h,1.5,coverage);
@@ -12,32 +11,22 @@ vec4 traceDeck(vec2 p,int layer){
   bool mid=layer==1, ice=layer==2;
   float amount=ice?cover.w:(mid?cover.z:cover.y);
   if(amount<=.001)return vec4(0.);
-  vec2 drift=ice?cirrusDrift.xy:(mid?cloudDrift.zw:cloudDrift.xy);
+  vec2 drift=mid?cloudDrift.zw:cloudDrift.xy;
   float t=air.x*cloudForm.y*(ice?.00084:(mid?.0021:.0031));
   vec2 slope=columnSlope(p);
   vec2 center=slope-deckTravel(drift);
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
-  vec2 travel=vec2(0.);
-  if(ice){
-    travel=iceTravel();
-    center=iceParcel(slope,travel);
-  }
-#endif
+  if(ice)center=iceParcel(slope);
   float depth=ice?.078:(mid?.31:cloudForm.x);
-  vec2 scale=ice?vec2(.12,.74):vec2(mid?.31:.26);
+  vec2 scale=ice?vec2(.30,1.221):vec2(mid?.31:.26);
   // Per-layer changes to fibre scale, weather field and the section
   // through the 3D texture. Independent of wind speed and accumulated time.
   vec2 seed=ice?shapeSeed.zx:mid?shapeSeed.yw:shapeSeed.xz;
   scale*=1.+vec2(.22,.15)*seed;
-  vec2 weatherScale=ice?vec2(.024,.095):vec2(.061,.052);
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
-  if(ice){
-    scale*=vec2(2.5,1.65);
-    weatherScale=vec2(.086,.154);
-  }
-#endif
+  vec2 weatherScale=ice?vec2(.086,.154):vec2(.061,.052);
   vec2 uv0=center*weatherScale+.29*seed+
       (mid?vec2(.51,.31):ice?vec2(.69,.2):vec2(.17,.57));
+  // The same slow supply that shapes the optical banks feeds their volume.
+  if(ice)uv0+=.052*iceCycle.xy;
   float lift=field(uv0*3.7+vec2(.23*t,-.68*t))-.5;
   float eddy=field(uv0*5.9+vec2(-.72*t,.37*t))-.5;
   vec3 start=vec3(center*scale+vec2(.062*eddy,.038*lift),.4*float(layer)-t+.41*seed.y);
@@ -48,7 +37,6 @@ vec4 traceDeck(vec2 p,int layer){
   shapeDetailOffset=vec3(.3*t,-.63*t,-2.41*t);
   vec2 weatherUv=uv0+vec2(.021*lift,.015*eddy)+vec2(.085*t,-.08*t);
   float feed=amount+.026+.075*lift;
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
   // Broken lower decks need more than one column of the weather map.
   // Sample continuous 3D lobes in the same parcel as Takram's media.
   vec2 traverse=vec2(0.);
@@ -57,7 +45,7 @@ vec4 traceDeck(vec2 p,int layer){
     // partial coverage. Final opacity still fades to zero with the report.
     // The upper current curls the lower fibres. Apply a bounded shear
     // about mid-height, so a long session cannot stretch the ice column.
-    vec3 cap=vec3((center-.36*travel)*vec2(.48,.88),start.z+4.5*t);
+    vec3 cap=vec3(center*vec2(.48,.88),start.z+4.5*t);
     float fold=textureLod(shapeTexture,cap,0.).r-.8;
     float erosion=textureLod(shapeDetailTexture,cap.yzx*2.1-2.4*t,0.).r-.71;
     vec2 shear=vec2(.18*erosion,.29*fold)+.036*vec2(eddy,lift);
@@ -66,7 +54,6 @@ vec4 traceDeck(vec2 p,int layer){
     start.xy-=.5*shear;
     traverse=.016*vec2(lift,eddy)+weatherScale*shear/scale;
   }
-#endif
 #ifdef PORTABLE_CLOUDS
   if(!ice){
     float broken=1.-smoothstep(.61,.94,amount);
@@ -112,17 +99,15 @@ vec4 traceDeck(vec2 p,int layer){
   float trans=1.,energy=0.,sunlit=0.,massHeight=0.;
   int count=ice?6:16;
   float path=(ice?4.:10.)*min(1.56,length(vec3(slope,1.)))/float(count);
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
   vec2 rayOrigin=weatherUv;
   // Shorter probes through the thin ice sheet. Rotate the light ray
   // into the same parcel axes as the density and weather samples.
   if(ice){
-    vec2 offset=iceAxes(L.xy)*.046;
+    vec2 offset=iceAxes(iceWorld(L.xy))*.046;
     dz=L.z*.046/depth;
     lightStep=vec3(offset*scale,.57*L.z*.046);
     weatherStep=weatherScale*offset;
   }
-#endif
 #ifdef PORTABLE_CLOUDS
   if(!ice)path*=mix(.68,1.,smoothstep(.61,.94,amount));
 #endif
@@ -130,23 +115,16 @@ vec4 traceDeck(vec2 p,int layer){
     if(i>=count)break;
     float h=(float(i)+.5)/float(count);
     vec3 pos=start+stepV*h;
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
     // View and shadow probes must enter the same volume. Centre on the
     // former footprint to preserve wind tracking and the camera anchors.
-#ifdef ALPINE_CIRRUS_R9
-    if(ice)
-#endif
     weatherUv=rayOrigin+traverse*(h-.37);
-#endif
     float d=optical(pos,h,coverage,weatherUv);
     if(d<.001)continue;
     float shade=0.;
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
     if(ice){
       shade=optical(pos+lightStep,h+dz,coverage,weatherUv+weatherStep)
         +.64*optical(pos+2.3*lightStep,h+2.3*dz,coverage,weatherUv+2.3*weatherStep);
     }
-#endif
     if(!ice){
       shade=optical(pos+lightStep,h+dz,coverage,weatherUv+weatherStep)
         +.7*optical(pos+lightStep*2.7,h+dz*2.7,coverage,weatherUv+2.7*weatherStep)
@@ -169,14 +147,12 @@ vec4 traceDeck(vec2 p,int layer){
   vec3 moment=(vec3(energy,sunlit,massHeight)+vec3(.64,.5,.4)*.012)/(alpha+.012);
   float diffuse=.58+.44*lift+.19*eddy;
   float light=mix(moment.x,diffuse,seal*(.36+.64*trans));
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
   if(ice){
     // The red channel carries illumination only. Moon phase gates
     // directional light at night without changing the star transmission.
     float glow=.36*(moment.y-.5)+.79*(moment.x-.67);
     light=sat(.42+.20*moment.z+glow*mix(1.,deckMoon.z,night()));
   }
-#endif
 #ifdef PORTABLE_CLOUDS
   if(!ice){
     // Keep energy in the atlas range. Exposed droplets scatter the beam,

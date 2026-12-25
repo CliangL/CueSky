@@ -118,9 +118,6 @@ export async function loadMaps(...args) {
       (clouds ? "#define VOLUME_CLOUDS\n" : "") +
       (photoBasin ? "#define PHOTO_BASIN\n" : "") +
       (portable ? "#define PORTABLE_CLOUDS\n" : "") +
-      (!photo && clouds && args[0].panorama && packet.maps.optics
-        ? "#define ALPINE_CIRRUS_R9\n"
-        : "") +
       (photo ? canopy + "\n" + photoLight + "\n" : "") +
       graph.sky,
   };

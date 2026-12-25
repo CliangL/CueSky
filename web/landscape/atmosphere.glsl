@@ -493,18 +493,13 @@ vec3 skydome(vec2 p){
   float moonVis=lunarContrast(sky)*safetyMask;
   sky=moonLight(sky,lunar,moonVis);
   if(cover.w>.001){
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
     vec3 structure;
-#else
-    vec2 structure;
-#endif
     float opacity=iceCloud(p,structure);
     // Broad folds block more light than the bright, wind-combed fibres.
     // Keep the colour response tied to the high deck at dawn and sunset.
     float bank=smoothstep(0.,1.2,veilDepth);
     vec3 body=vec3(.84,.871,.91)+.18*structure.y-.16*min(2.15,structure.x);
     vec3 albedo=mix(vec3(.88,.926,.986),body,bank);
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
     // Scattered fill cools the dense underside. Preserve light through
     // thin strands and let grazing ice catch dawn before the ground.
     float face=structure.z-.53;
@@ -512,10 +507,6 @@ vec3 skydome(vec2 p){
     albedo+=vec3(.51,.46,.36)*face-.058*opacity;
     vec3 ice=scatterLight(p,albedo,deckDay.z,deckWarm.z,deckMoon.z,thin);
     ice=mix(ice,haze,.33*(1.-smoothstep(.015,.29,altitude)));
-#else
-    vec3 ice=scatterLight(p,albedo,
-        deckDay.z,deckWarm.z,deckMoon.z,.95-.48*bank);
-#endif
     sky=mix(sky,ice,opacity);
   }
   if(cover.z>.001){

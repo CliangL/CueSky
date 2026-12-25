@@ -30,7 +30,16 @@ vec4 skyStrip(vec2 q,float lod) {
 // near the ridge and the exact bearing across the horizontal field.
 uniform highp sampler2D volumeAtlas;
 uniform vec4 cloudLayout, cloudForm; // form: thickness, evolution, bank, clear daylight
-uniform vec4 cloudSky, shapeSeed; // sky: lift, fair, upper cloud presence, detached low cloud
+uniform vec4 cloudSky; // lift, fair, upper cloud presence, detached low cloud
+uniform vec4 cloudLight;
+#endif
+uniform vec4 shapeSeed;
+uniform vec4 iceFrame; // cos/sin of bearing, integrated east/north displacement
+uniform vec4 iceCycle; // three slowly changing weather coordinates, vertical shear
+// Convert a camera vector to east/north before intersecting the ice field.
+vec2 iceWorld(vec2 v){
+  return vec2(dot(v,iceFrame.xy),dot(v,vec2(-iceFrame.y,iceFrame.x)));
+}
 float skyHorizon();
 float skyFov();
 float skyAltitude(float y);
@@ -44,7 +53,6 @@ vec2 columnSlope(vec2 p){
 // Follow the same horizontal distance through a cloud in either wind
 // direction. The angular displacement is set by the ray/height ratio.
 vec2 deckTravel(vec2 drift){return 3.25*drift;}
-#endif
 
 // Optical detail is authored in camera coordinates. Trace a ray backwards
 // through the moving deck, in the original lens, before sampling the strip.
@@ -87,8 +95,9 @@ vec4 parcel(vec2 q,vec2 wind,vec3 lens,float extent,float lod){
 #ifdef VOLUME_CLOUDS
 vec4 volumeAt(vec2 p,float layer){
   vec2 q=vec2(p.x,(p.y+.036)/max(.15,skyHorizon()+.067));
-  vec2 drift=layer==2.?cirrusDrift.xy:mix(cloudDrift.xy,cloudDrift.zw,layer);
-  vec2 v=columnSlope(p)-deckTravel(drift);
+  vec2 slope=columnSlope(p);
+  vec2 v=layer==2.?iceWorld(slope)-deckTravel(iceFrame.zw):
+      slope-deckTravel(mix(cloudDrift.xy,cloudDrift.zw,layer));
   vec2 flow=vec2(.0041,-.0031)*air.x*cloudForm.y;
   float roll=field(v*vec2(1.46,1.36)+flow*.43)-.5;
   float grain0=field(v*vec2(4.4,4.8)+flow+.24*roll)-.5;
@@ -146,7 +155,6 @@ float suspended(vec2 p,float path){
 }
 
 #endif
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
 // The ice volume and its native-resolution detail share one parcel frame.
 vec2 iceAxes(vec2 q){
   float angle=.28+.33*shapeSeed.x;
@@ -154,12 +162,12 @@ vec2 iceAxes(vec2 q){
   return .56*vec2(dot(q,axis),dot(q,vec2(-axis.y,axis.x)));
 }
 vec2 iceTravel(){
-  return iceAxes(deckTravel(cirrusDrift.xy));
+  return iceAxes(deckTravel(iceFrame.zw));
 }
-vec2 iceParcel(vec2 slope,vec2 travel){
-  // Transport the intersection with the ice deck, in lens space.
+vec2 iceParcel(vec2 slope){
+  // Shape, weather and light share this plane, even for opposite cameras.
   // A fixed path in the sky spans fewer pixels near the horizon.
-  return iceAxes(slope)-travel+shapeSeed.zw;
+  return iceAxes(iceWorld(slope))-iceTravel()+shapeSeed.zw;
 }
 
 // The high deck has one transmission for the sky, reflected rays, stars
@@ -169,16 +177,25 @@ float iceCloud(vec2 p,out vec3 structure){
   float amount=cover.w;
   if(amount<=.0)return 0.;
   // Advection moves the entire parcel. Local evolution never rescales travel.
-  vec2 travel=iceTravel();
-  vec2 parcel=iceParcel(columnSlope(p),travel);
+  vec2 parcel=iceParcel(columnSlope(p));
+#ifdef VOLUME_CLOUDS
   float t=air.x*cloudForm.y;
-#ifdef PORTABLE_CLOUDS
+  vec4 veil=volumeAt(p,2.);
+  vec2 ray=iceAxes(iceWorld(cloudLight.xy));
+#else
+  // Losing the volume removes its lighting detail, not the cloud field.
+  float t=air.x*.78;
+  vec4 veil=vec4(.53,.5,.5,0.);
+  float az=(mix(sun.x,moon.x,night())-.5)*skyFov();
+  vec2 ray=iceAxes(iceWorld(vec2(sin(az),cos(az))));
+#endif
   // Broad, differently oriented patches set the clearings. Warp both axes
   // in the parcel, not along a fixed brush direction in the photograph.
-  vec4 veil=volumeAt(p,2.);
   mat2 turn=mat2(.8,.6,-.6,.8);
-  float lift=field(.213*turn*parcel+vec2(.22,.323))-.5;
-  float fold=field(.39*parcel+vec2(.46,.63))-.5;
+  // Change the supply of ice without shifting the entire deck in calm air.
+  // The two envelopes evolve independently; fine structure rides the wind.
+  float lift=field(.213*turn*parcel+vec2(.22,.323)+.32*iceCycle.xy)-.5;
+  float fold=field(.39*parcel+vec2(.46,.63)+.28*iceCycle.yz)-.5;
   vec2 flow=vec2(lift,fold);
   vec2 q=parcel+.148*flow;
   vec2 swell=vec2(field(.52*q+.18),field(.67*turn*q+.41))-.5;
@@ -192,119 +209,31 @@ float iceCloud(vec2 p,out vec3 structure){
   float edge=field(1.51*fine+vec2(.4,.85))-.5;
   float rim=field(3.64*turn*fine+.021*edge+.36)-.5;
   float ice=field(9.14*fine+.031*rim+.61)-.5;
-  float bank=.81*lift+.38*fold+.42*clump+.072*(veil.y-.5);
-  float density=bank+.225*edge+.127*rim+.081*ice+.41*(amount-.46);
+  // Thin plumes, broken cells and a deep sheet are continuous regimes,
+  // not randomly swapped images. Shear frays edges, never speeds up wind.
+  float sheet=smoothstep(.58,.95,amount);
+  float broken=smoothstep(.12,.42,amount)*(1.-sheet);
+  float bank=.81*lift+.38*fold+(.32+.11*broken)*clump+.072*(veil.y-.5);
+  float erosion=(.17+.065*broken)*edge+.127*rim+.081*ice;
+  float density=bank+(1.-.25*sheet)*erosion+.41*(amount-.46);
   float vapor=smoothstep(-.082,.134,density);
   float core=smoothstep(.022,.274,density);
   // Only the transition between blue sky and the core can fray.
   float vane=field((q+.051*bend)*vec2(2.3,5.7)+.035*edge+.47);
   float fray=smoothstep(.40,.76,vane+.29*rim)*vapor*(1.-core);
+  fray*=clamp(1.05+.28*iceCycle.w-.19*broken-.48*sheet,.5,1.25);
   float patches=smoothstep(.0,.22,amount)*(.54+.40*amount)*
       (.33*vapor+.67*core+.40*fray);
   float depth=veilDepth*clamp(1.+.95*bank+.35*edge+.53*(veil.z-.5),.48,1.6);
   // Compare with the neighbouring sunward (or moonward) column. This
   // changes shading only, even when the light crosses the horizon.
-  float az=(mix(sun.x,moon.x,night())-.5)*skyFov();
-  vec2 ray=iceAxes(vec2(sin(az),cos(az)));
   float relief=clump+.5-field(plume+.042*turn*ray);
   float light=.62+.25*(veil.x-.53)-.10*core+1.09*relief+.43*edge+.21*rim+.19*fray;
   structure=vec3(depth,patches,sat(light));
   return 1.-(1.-patches)*exp(-depth);
-#else
-  // Retain the native structure of the panoramic ice atlas.
-  vec2 q=parcel;
-  float bend=field((q+.31*travel)*vec2(.42,.56))-.5;
-  float roll=field((q-.16*travel)*vec2(.74,1.26)+.17*bend)-.5;
-  // Animate local width instead of adding a constant motion in calm air.
-  float spread=.018*sin(.057*t+13.*bend+4.*roll);
-  q.y+=.085*bend+.022*roll;
-  // Keep the finer tail attached while a faster current combs it out.
-  vec2 tail=q-.36*travel;
-  float tuft=field(q*vec2(1.25,3.15)+(.065+spread)*roll);
-  float silk=field(tail*vec2(2.31,12.6)+.052*tuft+vec2(.0,spread));
-  vec4 veil=volumeAt(p,2.);
-  float grain=.51*tuft+.49*silk;
-  float lace=smoothstep(.31,.79,grain+.29*roll);
-  float cluster=smoothstep(.23,.84,.27+1.27*bend+.65*roll+.48*veil.y);
-  // A panorama has two lateral vanishing points. Pull the filaments
-  // through a pair of overlapping camera-space slices. Project wind along
-  // the lens axis into both axes, fading out the slice before it resets.
-  vec2 high=cirrusDrift.xy;
-  float az=(p.x-.5)*skyFov();
-  float v=.017+1.83*min(.52,abs(p.y));
-  float edge=4.*v*(1.-v);
-  float scale=.71+.57*v;
-  vec2 plate=vec2(.5+.909*scale*(p.x-.5)-high.x,v);
-  vec2 shift=vec2(-.79*sin(az)*(1.-.68*v),.81*cos(az)*edge);
-  plate+=vec2(.008*roll,.013*bend+.003*(silk-.5))*edge;
-  float slice=fract(.5+4.*high.y)-.5;
-  vec2 at=plate-.25*slice*shift;
-  float iceA=skyStrip(at*vec2(1.,opticalAtlas.x),0.).a;
-  float fade=smoothstep(.055,.445,abs(slice));
-  if(fade>0.){
-    vec2 other=at+vec2(.413,0.)+sign(slice)*.125*shift;
-    iceA=mix(iceA,skyStrip(other*vec2(1.,opticalAtlas.x),0.).a,fade);
-  }
-  float crystal=sqrt(iceA)*(.67+.56*cluster+.32*veil.y);
-  float holes=smoothstep(.035,.29,iceA);
-  lace=.76*crystal+(.08+.23*holes)*lace;
-  cluster=sat(.10*cluster+.93*crystal+.25*holes);
-  float thickness=cluster*(.12+1.09*lace)+veil.y*(.08+.33*lace);
-  float sheet=1.-exp(-1.42*thickness);
-  float fibres=smoothstep(.0,.28,amount)*(.35+.62*amount)*sheet;
-  float mass=1.+.62*roll+.72*(veil.z-.5)+.58*(lace-.5);
-  float depth=veilDepth*clamp(mass,.48,1.6);
-  structure=vec3(depth,fibres,sat(veil.x+.16*(lace-.5)));
-  return 1.-(1.-fibres)*exp(-depth);
-#endif
 }
-#else
-// Retain the photographed filaments above a broader moving ice sheet.
-// Return the same transmission for view, reflections, stars and shadows.
-float iceCloud(vec2 p,out vec2 structure){
-  structure=vec2(0.);
-  if(cover.w<=.0)return 0.;
-  vec2 drift=cirrusDrift.xy;
-  vec2 v=weatherUV(p)-drift;
-  float eddy=field(v*vec2(.83,2.7)+air.x*.00038)-.5;
-  float sheet;
-  if(hasSkyAtlas()){
-    vec2 q=vec2(.044+.909*p.x,.017+1.83*min(.52,abs(p.y)));
-    q.y+=.008*eddy;
-    sheet=parcel(q,drift,parcelLens(p,.909),opticalAtlas.x,0.).a;
-  }else{
-    float stripe=field(v*vec2(.65,6.5)+vec2(.15*eddy,.07*eddy));
-    sheet=sat(1.46*(stripe+.64*eddy-.36));
-  }
-#ifdef VOLUME_CLOUDS
-  vec4 veil=volumeAt(p,2.);
-  sheet=sat(sheet*(.68+.65*veil.y));
-  // Sparse cirrus forms separate streamers on a blue day.
-  float iceGap=field(v*vec2(.94,3.2)+shapeSeed.zw+air.x*.00054);
-  sheet*=mix(1.,smoothstep(.21,.6,iceGap+.14*veil.y),cloudForm.w*(1.-cover.w));
-#endif
-  float amount=smoothstep(.0,.32,cover.w);
-  float trail=smoothstep(.0,.83,sheet);
-  float haze=smoothstep(.45,1.,cover.w);
-  float opacity=(.24+.48*cover.w)*sqrt(sheet)+.17*trail+.14*haze;
-  float fibres=sat(amount*opacity)*(.82+.18*smoothstep(.0,.15,cover.w));
-  if(veilDepth<=0.)return fibres;
-  float roll=field(v*vec2(.36,1.26)+.17*eddy+vec2(.0,air.x*.00029))-.5;
-  float mass=1.+1.05*roll+.62*eddy;
-#ifdef VOLUME_CLOUDS
-  mass+=1.45*(veil.z-.50);
-#endif
-  float depth=veilDepth*clamp(mass,.42,1.68);
-  structure=vec2(depth,fibres);
-  return 1.-(1.-fibres)*exp(-depth);
-}
-#endif
 float iceCloud(vec2 p){
-#if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
   vec3 unused;
-#else
-  vec2 unused;
-#endif
   return iceCloud(p,unused);
 }
 
