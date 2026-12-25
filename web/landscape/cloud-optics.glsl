@@ -147,7 +147,7 @@ float suspended(vec2 p,float path){
 
 #endif
 #if defined(PORTABLE_CLOUDS) || defined(ALPINE_CIRRUS_R9)
-// The ice volume and its native-resolution wisps share one parcel frame.
+// The ice volume and its native-resolution detail share one parcel frame.
 vec2 iceAxes(vec2 q){
   float angle=.28+.33*shapeSeed.x;
   vec2 axis=vec2(cos(angle),sin(angle));
@@ -162,18 +162,57 @@ vec2 iceParcel(vec2 slope,vec2 travel){
   return iceAxes(slope)-travel+shapeSeed.zw;
 }
 
-// Bend a family of fine ice filaments around broad folds. The blue
-// weather channel and the eroded 3D body govern which clusters survive.
+// The high deck has one transmission for the sky, reflected rays, stars
+// and terrain shadows. Only the final radiance depends on the light.
 float iceCloud(vec2 p,out vec3 structure){
   structure=vec3(0.);
   float amount=cover.w;
   if(amount<=.0)return 0.;
-  // Independent, advected fields. Their relative offset only changes
-  // phase, never the wavelength. Calm air still allows slow sublimation.
+  // Advection moves the entire parcel. Local evolution never rescales travel.
   vec2 travel=iceTravel();
   vec2 parcel=iceParcel(columnSlope(p),travel);
-  vec2 q=parcel;
   float t=air.x*cloudForm.y;
+#ifdef PORTABLE_CLOUDS
+  // Broad, differently oriented patches set the clearings. Warp both axes
+  // in the parcel, not along a fixed brush direction in the photograph.
+  vec4 veil=volumeAt(p,2.);
+  mat2 turn=mat2(.8,.6,-.6,.8);
+  float lift=field(.213*turn*parcel+vec2(.22,.323))-.5;
+  float fold=field(.39*parcel+vec2(.46,.63))-.5;
+  vec2 flow=vec2(lift,fold);
+  vec2 q=parcel+.148*flow;
+  vec2 swell=vec2(field(.52*q+.18),field(.67*turn*q+.41))-.5;
+  vec2 bend=vec2(swell.y,-swell.x);
+  q+=.042*bend+.022*flow*sin(.035*t+9.*swell.x);
+  vec2 plume=.66*turn*q+vec2(.58,.36);
+  float clump=field(plume)-.5;
+  // Erode on a less distorted grid so the whole edge cannot curl as a
+  // single ribbon. Weather controls both the gaps and the optical depth.
+  vec2 fine=parcel+.066*flow+.032*bend;
+  float edge=field(1.51*fine+vec2(.4,.85))-.5;
+  float rim=field(3.64*turn*fine+.021*edge+.36)-.5;
+  float ice=field(9.14*fine+.031*rim+.61)-.5;
+  float bank=.81*lift+.38*fold+.42*clump+.072*(veil.y-.5);
+  float density=bank+.225*edge+.127*rim+.081*ice+.41*(amount-.46);
+  float vapor=smoothstep(-.082,.134,density);
+  float core=smoothstep(.022,.274,density);
+  // Only the transition between blue sky and the core can fray.
+  float vane=field((q+.051*bend)*vec2(2.3,5.7)+.035*edge+.47);
+  float fray=smoothstep(.40,.76,vane+.29*rim)*vapor*(1.-core);
+  float patches=smoothstep(.0,.22,amount)*(.54+.40*amount)*
+      (.33*vapor+.67*core+.40*fray);
+  float depth=veilDepth*clamp(1.+.95*bank+.35*edge+.53*(veil.z-.5),.48,1.6);
+  // Compare with the neighbouring sunward (or moonward) column. This
+  // changes shading only, even when the light crosses the horizon.
+  float az=(mix(sun.x,moon.x,night())-.5)*skyFov();
+  vec2 ray=iceAxes(vec2(sin(az),cos(az)));
+  float relief=clump+.5-field(plume+.042*turn*ray);
+  float light=.62+.25*(veil.x-.53)-.10*core+1.09*relief+.43*edge+.21*rim+.19*fray;
+  structure=vec3(depth,patches,sat(light));
+  return 1.-(1.-patches)*exp(-depth);
+#else
+  // Retain the native structure of the panoramic ice atlas.
+  vec2 q=parcel;
   float bend=field((q+.31*travel)*vec2(.42,.56))-.5;
   float roll=field((q-.16*travel)*vec2(.74,1.26)+.17*bend)-.5;
   // Animate local width instead of adding a constant motion in calm air.
@@ -187,7 +226,6 @@ float iceCloud(vec2 p,out vec3 structure){
   float grain=.51*tuft+.49*silk;
   float lace=smoothstep(.31,.79,grain+.29*roll);
   float cluster=smoothstep(.23,.84,.27+1.27*bend+.65*roll+.48*veil.y);
-#ifdef ALPINE_CIRRUS_R9
   // A panorama has two lateral vanishing points. Pull the filaments
   // through a pair of overlapping camera-space slices. Project wind along
   // the lens axis into both axes, fading out the slice before it resets.
@@ -211,23 +249,6 @@ float iceCloud(vec2 p,out vec3 structure){
   float holes=smoothstep(.035,.29,iceA);
   lace=.76*crystal+(.08+.23*holes)*lace;
   cluster=sat(.10*cluster+.93*crystal+.25*holes);
-#elif defined(PORTABLE_CLOUDS)
-  // A narrow lens magnifies the coarse ice volume. Break up its parallel
-  // banks with tapering, curved fall streaks. Sample in the moving parcel,
-  // never in screen pixels; intersections, shadows and reflections agree.
-  float lift=field(parcel*vec2(.21,.32)+vec2(.21,.31))-.5;
-  vec2 strand=mat2(.17,.985,-.985,.17)*parcel;
-  strand.y+=.18*lift+.039*bend+.009*roll;
-  strand.y+=.065*sin(4.7*strand.x+1.3*strand.y+shapeSeed.w);
-  float plume=field(strand*vec2(.95,2.84)+vec2(.7,.23));
-  float comb=field(strand*vec2(1.32,10.8)+vec2(.49,.03));
-  float thread=field(strand*vec2(2.56,21.4)+vec2(.31,.05*comb));
-  float down=field(strand*vec2(1.86,4.3)+vec2(.43,.14*lift));
-  float loose=smoothstep(.38,.84,.31*comb+.21*thread+.34*plume+.14*down+.22*roll);
-  float edge=smoothstep(.18,.84,.17+.33*cluster+.44*lift+.38*tuft);
-  lace=.15*lace+.83*loose+.06*down;
-  cluster=sat(.09*cluster+edge*(.09+1.07*loose+.10*down));
-#endif
   float thickness=cluster*(.12+1.09*lace)+veil.y*(.08+.33*lace);
   float sheet=1.-exp(-1.42*thickness);
   float fibres=smoothstep(.0,.28,amount)*(.35+.62*amount)*sheet;
@@ -235,6 +256,7 @@ float iceCloud(vec2 p,out vec3 structure){
   float depth=veilDepth*clamp(mass,.48,1.6);
   structure=vec3(depth,fibres,sat(veil.x+.16*(lace-.5)));
   return 1.-(1.-fibres)*exp(-depth);
+#endif
 }
 #else
 // Retain the photographed filaments above a broader moving ice sheet.
