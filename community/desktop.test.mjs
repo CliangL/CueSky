@@ -193,3 +193,28 @@ test("settings do not advertise localhost or unsafe deployment links", () => {
   const publicUrl = "https://example.com/sky/";
   assert.deepEqual(accessUrls("http://localhost:8899", "", {publicUrl}), {lan:null,public:publicUrl});
 });
+
+import { removeBookmark } from "../web/categories.js";
+
+test("bookmark removal preserves siblings, respects locks and cleans all layouts", () => {
+  const link = { id: "a", folder: "pair", url: "https://example.com/" };
+  const data = {
+    items: [link, { ...link, id: "b" }], locks: { a: false, w: true },
+    grids: {
+      "phone-全部": { cells: { a: {}, pair: {}, w: {} } },
+      "desk-工具": { cells: { b: {}, pair: {} } },
+    },
+  };
+  for (const id of ["a", "pair"])
+    assert.equal(removeBookmark({ ...data, locks: { [id]: true } }, "a"), null);
+  assert.equal(removeBookmark(data, "missing"), null);
+  const first = removeBookmark(data, "a");
+  assert.deepEqual(first.items, [data.items[1]]);
+  assert.deepEqual(first.locks, { w: true });
+  assert.deepEqual(first.grids["phone-全部"].cells, { pair: {}, w: {} });
+  const last = removeBookmark(first, "b");
+  assert.deepEqual(last.grids["phone-全部"].cells, { w: {} });
+  assert.deepEqual(last.grids["desk-工具"].cells, {});
+  assert.equal(data.items.length, 2);
+  assert.deepEqual(data.grids["phone-全部"].cells.a, {});
+});

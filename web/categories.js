@@ -12,6 +12,30 @@ export function matchesItem(item, needle) {
   );
 }
 
+// Remove a single bookmark by identity, not URL or its position in a search.
+// A folder is a layout key in its own right until its last member goes away.
+export function removeBookmark(d, id) {
+  const item = d.items.find((row) => row.id === id);
+  if (!item || d.locks?.[id] || (item.folder && d.locks?.[item.folder])) return null;
+  const items = d.items.filter((row) => row.id !== id);
+  const removed = [id];
+  if (item.folder && !items.some((row) => row.folder === item.folder))
+    removed.push(item.folder);
+  const clean = (entries) => {
+    const copy = { ...entries };
+    for (const key of removed) delete copy[key];
+    return copy;
+  };
+  const changes = { items };
+  if (d.locks) changes.locks = clean(d.locks);
+  if (d.grids) changes.grids = Object.fromEntries(
+    Object.entries(d.grids).map(([name, grid]) => [
+      name, grid?.cells ? { ...grid, cells: clean(grid.cells) } : grid,
+    ]),
+  );
+  return changes;
+}
+
 function gridsAfter(grids, previous, name) {
   if (!grids) return {};
   const next = { ...grids };

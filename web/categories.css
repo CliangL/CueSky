@@ -149,6 +149,30 @@
   padding: 2px 8px;
   white-space: nowrap;
 }
+.libraryCategory :is(summary, span[title]) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bookmarkRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+.bookmarkRow .linkLabel {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.bookmarkRow .removeBookmark {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+@media (pointer: coarse) {
+  .bookmarkRow .removeBookmark { width: 44px; height: 44px; }
+}
 .categoryOrder {
   padding-top: 4px;
 }

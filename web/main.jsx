@@ -1070,6 +1070,7 @@ function Desktop({ initial, locked }) {
             {...glassProps}
           >
             <Categories
+              editing={edit}
               drop={moving?.group}
               mobile={mobile}
               data={d}

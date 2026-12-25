@@ -120,7 +120,7 @@ function CategoryDock({ children, label, mobile }) {
   );
 }
 
-export function Categories({ data, drop, tab, choose, add, change, mobile = false }) {
+export function Categories({ data, drop, tab, choose, add, change, editing, mobile = false }) {
   const active = useRef(null);
   useEffect(() => {
     const row = active.current;
@@ -162,6 +162,7 @@ export function Categories({ data, drop, tab, choose, add, change, mobile = fals
               aria-label={label}
               title={label}
               onClick={() => choose(g)}
+              onDoubleClick={editing ? () => change(g) : undefined}
               onContextMenu={(e) => {
                 e.preventDefault();
                 change(g);

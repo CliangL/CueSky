@@ -52,7 +52,7 @@ import {
   Search,
 } from "lucide-react";
 import { api, image, upload, uid, valid, full, groups } from "./lib";
-import { importPlan, categoryLabel, matchesItem, removeEmptyCategory } from "./categories";
+import { importPlan, categoryLabel, matchesItem, removeBookmark, removeEmptyCategory } from "./categories";
 import CategoryEditor from "./CategoryEditor";
 import LinkCard from "./LinkCard";
 import { kinds, defaultSize, canAddWidget } from "./layout";
@@ -356,12 +356,17 @@ function PanelPage({
         notify("未能获取图标，可上传图片或使用默认图标");
     }
   };
-  const saveLinks = async (items) => {
+  const saveLinks = async (changes) => {
     const returnToList = modal.back === "library";
-    const ok = await patch({ items }, !returnToList);
+    const ok = await patch(changes, type !== "library" && !returnToList);
     if (ok && returnToList)
       open((current) => (current === modal ? "library" : current));
     return ok;
+  };
+  const deleteLink = (row) => {
+    const changes = removeBookmark(d, row.id);
+    if (!changes) return notify("网址已变更，或需先在编辑布局中解锁");
+    return saveLinks(changes);
   };
   const updateItem = async () => {
     let { url, lan, name, group, icon } = v;
@@ -386,11 +391,11 @@ function PanelPage({
       icon,
     };
     if (!item && modal.addAtEnd) return modal.addAtEnd(row);
-    const ok = await saveLinks(
-      item
+    const ok = await saveLinks({
+      items: item
         ? d.items.map((i) => (i.id === item.id ? row : i))
         : [...d.items, row],
-    );
+    });
     if (ok && !item && !modal.back)
       pick(modal.group === group ? group : row.pin ? "常用" : group);
   };
@@ -435,10 +440,7 @@ function PanelPage({
         close={close}
         busy={loading || busy}
         save={() => job(updateItem)}
-        remove={
-          item &&
-          (() => job(() => saveLinks(d.items.filter((i) => i.id !== item.id))))
-        }
+        remove={item && (() => job(() => deleteLink(item)))}
       />
     );
   return (
@@ -579,7 +581,9 @@ function PanelPage({
                     ) : (
                       <LayoutGrid size={17} />
                     ))}
-                  <span>{categoryLabel(d, g)}</span>
+                  <span title="双击重命名" onDoubleClick={() => changeCategory(g)}>
+                    {categoryLabel(d, g)}
+                  </span>
                   <small>
                     {desktopSettings
                       ? g === "常用"
@@ -605,7 +609,7 @@ function PanelPage({
                   <div className="libraryCategory" key={g}>
                     {renameButton(g)}
                     <details open={!!query || undefined}>
-                      <summary>
+                      <summary title="单击展开或收起，双击重命名" onDoubleClick={() => changeCategory(g)}>
                         {desktopSettings ? (
                           <span className="categoryLabel">
                             <Folder size={17} />
@@ -617,12 +621,13 @@ function PanelPage({
                         )}
                       </summary>
                       <div className="row categoryOrder">
-                        {desktopSettings && (
-                          <button onClick={() => manageLink({ group: g })}>
-                            <Plus size={14} />
-                            添加到此分类
-                          </button>
-                        )}
+                        <button
+                          aria-label={"添加网址到「" + g + "」"}
+                          disabled={busy}
+                          onClick={() => manageLink({ group: g })}
+                        >
+                          <Plus size={14} /> 添加网址
+                        </button>
                         <button
                           disabled={busy || d.groups[0] === g}
                           onClick={() =>
@@ -649,22 +654,39 @@ function PanelPage({
                           </button>
                         )}
                       </div>
-                      {items.map((i) => (
-                        <button
-                          className="menu row"
-                          key={i.id}
-                          onClick={() => manageLink({ item: i })}
-                        >
-                          <ItemIcon item={i} className="listIcon" />
-                          <span className="linkLabel">
-                            {i.name} {i.pin ? " ★" : ""}
-                            {desktopSettings && valid(i.url) && (
-                              <small>{new URL(i.url).hostname}</small>
-                            )}
-                          </span>
-                          <ChevronRight size={15} />
-                        </button>
-                      ))}
+                      {items.map((i) => {
+                        const locked = d.locks?.[i.id] || (i.folder && d.locks?.[i.folder]);
+                        return (
+                          <div className="bookmarkRow" key={i.id}>
+                            <button
+                              className="menu row"
+                              onClick={() => manageLink({ item: i })}
+                            >
+                              <ItemIcon item={i} className="listIcon" />
+                              <span className="linkLabel">
+                                {i.name} {i.pin ? " ★" : ""}
+                                {desktopSettings && valid(i.url) && (
+                                  <small>{new URL(i.url).hostname}</small>
+                                )}
+                              </span>
+                              <ChevronRight size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="removeBookmark danger"
+                              aria-label={"删除网址「" + i.name + "」"}
+                              title={locked ? "请先在编辑布局中解锁" : "删除网址"}
+                              disabled={busy || loading || !!locked}
+                              onClick={() => {
+                                if (confirm(`删除「${i.name}」？该网址也会从桌面和常用中移除。`))
+                                  deleteLink(i);
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        );
+                      })}
                     </details>
                   </div>
                 );
