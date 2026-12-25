@@ -53,6 +53,15 @@ html:has(.settingsScrim) {
   line-height: 1.42;
   accent-color: var(--blue);
 }
+.settingsWindow[data-zoom="false"] :is(.settingsBar, .windowLights) {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.settingsWindow[data-zoom="false"] :is(.settingsBar, .windowLights):active {
+  cursor: grabbing;
+}
 .settingsWindow[data-zoom="true"] {
   width: calc(100vw - 42px);
   height: calc(100dvh - 42px);

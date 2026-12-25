@@ -127,6 +127,69 @@ function useUpdates() {
   return { wallpapers, program, refresh, dismiss, unread: wallpapers?.marker !== seen ? count : 0 };
 }
 
+// The panel starts centered in its scrim. Keep the offset local to one
+// settings session, without re-rendering the desktop on every pointer move.
+function useWindowDrag(paused) {
+  const panel = useRef(null);
+  const offset = useRef({ x: 0, y: 0 });
+  const drag = useRef(null);
+
+  function position({ x, y }) {
+    const el = panel.current;
+    const frame = el.parentElement;
+    const limit = (v, space) => {
+      const edge = Math.max(0, space / 2 - 6);
+      return Math.max(-edge, Math.min(edge, v));
+    };
+    x = limit(x, frame.clientWidth - el.offsetWidth);
+    y = limit(y, frame.clientHeight - el.offsetHeight);
+    offset.current = { x, y };
+    el.style.translate = x || y ? `${x}px ${y}px` : "";
+  }
+
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (paused) {
+      el.style.translate = "";
+      return;
+    }
+    const fit = () => position(offset.current);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el.parentElement);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      drag.current = null;
+    };
+  }, [paused]);
+
+  function stop(e) {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  }
+  const handle = {
+    onPointerDown(e) {
+      if (paused || drag.current || !e.isPrimary || e.button !== 0 ||
+          e.target.closest("button, a, input, select, textarea, [role=button]")) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = {
+        id: e.pointerId,
+        x: e.clientX - offset.current.x,
+        y: e.clientY - offset.current.y,
+      };
+    },
+    onPointerMove(e) {
+      const start = drag.current;
+      if (start?.id === e.pointerId)
+        position({ x: e.clientX - start.x, y: e.clientY - start.y });
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onLostPointerCapture: stop,
+  };
+  return { panel, handle };
+}
+
 export default function SettingsWindow({
   type,
   title,
@@ -142,6 +205,7 @@ export default function SettingsWindow({
   const [query, filter] = useState("");
   const [expanded, expand] = useState(false);
   const [peek, showDesktop] = useState(false);
+  const { panel, handle } = useWindowDrag(expanded || peek);
   const heading = useRef(null),
     search = useRef(null),
     restore = useRef(null);
@@ -229,6 +293,7 @@ export default function SettingsWindow({
         </button>
       )}
       <section
+        ref={panel}
         className="panel settingsWindow"
         role="dialog"
         aria-label={title}
@@ -238,7 +303,7 @@ export default function SettingsWindow({
         data-page={type}
       >
         <aside className="settingsSide" aria-label="设置分类">
-          <div className="windowLights">
+          <div className="windowLights" {...handle}>
             <button
               title="关闭"
               aria-label="关闭"
@@ -333,7 +398,7 @@ export default function SettingsWindow({
           </div>
         </aside>
         <div className="settingsDetail">
-          <div className="settingsBar">
+          <div className="settingsBar" {...handle}>
             {type !== "settings" && (
               <button
                 title={nested ? "返回上一级" : "返回通用"}
@@ -589,7 +654,7 @@ export function SystemUpdate() {
     : data.latest ? "可更新至 v"+data.latest
     : data.checkedAt ? "已是最新版本" : "尚未检查";
   const date = at => new Date(at).toLocaleString("zh-CN",{hour12:false});
-  const manage = data && !data.login && !data.legacy;
+  const manage = data && !data.login && !data.legacy && !data.managed;
   return <div className="systemUpdate">
     <div className="settingsGroup">
       <div className="prefRow">
@@ -600,18 +665,21 @@ export function SystemUpdate() {
           onClick={()=>run({action:"check"})}>检查更新</button>}
       </div>
       <a className="prefRow" href={appPath("/credits.txt")} target="_blank" rel="noopener noreferrer">数据与许可 <ArrowUpRight size={16}/></a>
+      <a className="prefRow" href="https://github.com/CliangL/CueSky" target="_blank" rel="noopener noreferrer">
+        GitHub 项目仓库 <span className="row">CliangL/CueSky <ArrowUpRight size={16}/></span>
+      </a>
       {manage && data.enabled && <label className="prefRow">自动检查程序更新
         <input role="switch" type="checkbox" checked={data.auto} disabled={busy||!data.configurable}
           onChange={e=>run({action:e.target.checked?"resume":"pause"})}/></label>}
     </div>
     {error && <small role="alert">{error}</small>}
+    {data?.managed && <small>程序更新由飞牛应用中心负责，请在飞牛的应用管理中检查更新。壁纸中心的官方壁纸更新不受影响。</small>}
     {manage && <>
-      {data.managed && <small>程序更新由飞牛应用中心负责，请在飞牛的应用管理中检查更新。壁纸中心的官方壁纸更新不受影响。</small>}
       {data.checkedAt && <small>上次检查　{date(data.checkedAt)}</small>}
       {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}
         target="_blank" rel="noopener noreferrer">查看更新内容 ↗</a>}
       {data.enabled && !data.configurable && <small>自动检查已由安装配置关闭。</small>}
-      {!data.managed && !data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
+      {!data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
       {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
         {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
       {confirm ? <div className="settingsGroup updateConfirm">
