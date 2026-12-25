@@ -153,8 +153,9 @@ Check your [release image version](community/UPGRADE.md) and look for updates in
 
 ### CueSky 0.1.1 · Source update · 2026-12-25
 
-This snapshot corresponds to fnOS package candidate **1.0.15**. It does not announce a store release or a new container image.
+This snapshot corresponds to fnOS package candidate **1.0.16**. It does not announce a store release or a new container image.
 
+- **Weather:** Partly cloudy periods no longer default to clear skies. The desktop and scene use the same cloud cover and forecast time. Hover for the source. MET Norway remains the default; eligible self-hosted installations can [opt into Open-Meteo](community/SERVER.md).
 - **Wallpaper downloads:** Follow byte progress on the desktop after closing settings. Reopening settings reconnects to the same task. Installed covers are visible again.
 - **Accounts:** Bookmarks, layouts and icons sync automatically across devices using the same account on the same server. Guest data stays in the browser.
 - **Backups:** Export the desktop, settings and icons separately. The primary administrator also gets the subaccount roster, without passwords, other users’ desktops, wallpaper files or music.

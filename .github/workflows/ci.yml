@@ -16,3 +16,52 @@ jobs:
       - run: mkdir -p wallpapers && npm run build && npm run check
       - run: npm run verify:fnos
       - run: docker build --file community/Dockerfile --tag cuesky:check .
+
+  # Exercise both actual architectures without credentials or registry writes.
+  candidate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: runtime
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check bundled release assets
+        run: |
+          set -eu
+          original=ghcr.io/cliangl/cuesky@sha256:befcd1806837c032e9f86b4589d11ab178dde675ebcdd09cfc75ffe664817778
+          cid=$(docker create "$original")
+          trap 'docker rm -v "$cid"' EXIT
+          docker cp "$cid:/app/bundled" ./bundled
+          echo 'a0dc1d2cc037fbc0efdc491277e00b09e361ac637df4a833f725b4b2fe097f96  bundled/alpine.cuesky' | sha256sum -c -
+          echo '53b1040106e5b9b78df3a800b43d390c9617e1df3187ffa985787a3b1dd2be59  bundled/feed.json' | sha256sum -c -
+      - name: Verify image metadata, health and runtime
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          version=$(node -p 'require("./package.json").version')
+          for target in community fnos; do
+            image="cuesky-$target:check"
+            docker build -f "$target/Dockerfile" --build-arg CUESKY_PUBLIC_RELEASE=1 \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" .
+            test "$(docker image inspect -f '{{.Architecture}}' "$image")" = "$ARCH"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$version"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+            cid=$(docker run -d --network none --read-only --tmpfs /tmp --tmpfs /data:uid=1000,gid=1000,mode=700 \
+              -e CUESKY_MODE=preview -e CUESKY_CENTER_URL=off -e CUESKY_FEED=off -e CUESKY_WEATHER=off -e CUESKY_UPDATE_HOURS=0 "$image")
+            trap 'docker rm -fv "$cid"' EXIT
+            for attempt in $(seq 1 30); do
+              if docker exec "$cid" node -e 'fetch("http://127.0.0.1:8080/healthz").then(r=>process.exit(r.status===204?0:1))' 2>/dev/null; then break; fi
+              sleep 1
+            done
+            docker exec "$cid" node -e 'const check=require("node:assert/strict"); (async()=>{ const base="http://127.0.0.1:8080"; check.equal((await fetch(base+"/healthz")).status,204); const data=await (await fetch(base+"/api/runtime")).json(); check.equal(data.version,process.argv[1]); console.log(data.version); })()' "$version"
+            docker rm -fv "$cid"
+            trap - EXIT
+          done

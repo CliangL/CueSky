@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --include=optional --no-fund --no-audit
+      - run: node community/version.mjs --release
       - run: mkdir -p wallpapers && npm run verify:fnos
   build:
     needs: verify
@@ -45,7 +46,7 @@ jobs:
           node-version: 24
       - id: release
         run: |
-          node community/version.mjs
+          node community/version.mjs --release
           echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
       - name: Extract bundled wallpaper from the matching official image
         run: |

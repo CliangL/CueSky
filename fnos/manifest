@@ -1,5 +1,5 @@
 appname=com.cliang.cuesky
-version=1.0.15
+version=1.0.16
 display_name=CueSky 动态壁纸/导航
 desc=把常用网站和 NAS 服务放在一个会随天气变化的导航主页上。动态壁纸随四季更替实时变化：春有新绿，夏有浓荫，秋叶渐染，冬有积雪；晴、雨、雪、雾、云量、风力与昼夜光影都取自你所在城市的实时天气，雨丝、飘雪、云雾和湖面反光跟着天气动起来。你可以分组收藏、一键搜索，还能在桌面添加日历、待办、音乐、照片、时钟和资讯热榜等小组件。收藏与设置保存在自己的 NAS 上，通过飞牛统一网关访问，不占用独立端口。基于 CueSky 0.1.1。<br>GitHub：<a href="https://github.com/CliangL/CueSky" target="_blank" rel="noopener noreferrer">https://github.com/CliangL/CueSky</a><br>QQ 交流群：1141538275
 source=thirdparty
@@ -12,4 +12,4 @@ ctl_stop=true
 checkport=false
 os_min_version=1.2.1200
 disable_authorization_path=false
-changelog=应用介绍及设置中直接显示完整的 GitHub 项目链接。壁纸下载显示进度，关闭设置后仍可查看。登录同一账号自动同步 NAS 桌面，简化备份恢复和隐私说明。修复壁纸封面、收藏和 RSS 管理问题。升级前请备份应用数据，保留原浏览器网站数据；升级后用原地址和原账号核对桌面。
+changelog=修复部分多云时段误显示晴天、天气卡片与壁纸云量不一致的问题。可查看天气来源和预报时刻。应用介绍及设置中直接显示完整的 GitHub 项目链接。壁纸下载显示进度，关闭设置后仍可查看。登录同一账号自动同步 NAS 桌面，简化备份恢复和隐私说明。修复壁纸封面、收藏和 RSS 管理问题。升级前请备份应用数据，保留原浏览器网站数据；升级后用原地址和原账号核对桌面。

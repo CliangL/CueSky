@@ -11,6 +11,19 @@ const format=/^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/;
 assert.match(version,format);
 assert.match(lock.version,format);
 const original=lock.version;
+// Source builds may lead the installable release. Never advance Docker
+// installation instructions merely because the development version changed.
+function installVersion(file) {
+  const pins = [...read(file).matchAll(/^release=v(\d+\.\d+\.\d+)$/gm)];
+  assert.equal(pins.length, 1, file + ": missing or duplicate stable release");
+  return pins[0][1];
+}
+const stable = installVersion("README.md");
+assert.equal(installVersion("README.en.md"), stable, "Install guides disagree");
+if (process.argv.includes("--release")) {
+  assert.equal(stable, version, "Release requires matching install guides and images");
+}
+const installFiles = new Set(["community/compose.release.yaml", "community/UPGRADE.md", "community/SERVER.md"]);
 const references={
   "README.md":3, "README.en.md":3, "NOTICE.txt":2,
   "fnos/manifest":1,"fnos/Dockerfile":2,
@@ -20,9 +33,10 @@ const references={
 const changes=new Map();
 for(const [file,count] of Object.entries(references)){
   const body=read(file);
-  const updated=apply && original!==version ? body.replace(/(?<=\/tag\/v|\/tree\/v|--branch v|CueSky |cuesky:|image\.version="|upgrade\.sh |下载 v|Download v)\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?/g, value=>value===original ? version : value) : body;
+  const install=installFiles.has(file);
+  const updated=apply && !install && original!==version ? body.replace(/(?<=\/tag\/v|\/tree\/v|--branch v|CueSky |cuesky:|image\.version="|upgrade\.sh |下载 v|Download v)\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?/g, value=>value===original ? version : value) : body;
   const found=updated.match(/(?<=\/tag\/v|\/tree\/v|--branch v|CueSky |cuesky:|image\.version="|upgrade\.sh )\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?/g);
-  assert.deepEqual(found,Array(count).fill(version),file);
+  assert.deepEqual(found,Array(count).fill(install ? stable : version),file);
   if(updated!==body) changes.set(file,updated);
 }
 if(apply){
@@ -32,4 +46,4 @@ if(apply){
 }
 assert.equal(lock.version,version);
 assert.equal(lock.packages[""].version,version);
-console.log("CueSky",version);
+console.log("CueSky",version,"| Docker install",stable);
