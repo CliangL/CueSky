@@ -79,7 +79,7 @@ async function matches(file, entry, scratch) {
   return hash.digest("hex") === entry.hash;
 }
 
-async function fetchPart(source, hash, part, relayParts) {
+async function fetchPart(source, hash, part, relayParts, report) {
   let size = 0;
   for await (const chunk of streamSource(
     source,
@@ -90,6 +90,7 @@ async function fetchPart(source, hash, part, relayParts) {
     check(size + chunk.length <= part.length, "分片过大");
     part.set(chunk, size);
     size += chunk.length;
+    report(size);
   }
   check(size === part.length && sha(part) === hash, "分片长度或摘要不符");
 }
@@ -111,6 +112,7 @@ export async function downloadParts({
   source,
   entry,
   relayParts = false,
+  progress,
 }) {
   validateParts(entry);
   check(isHash(entry.hash), "壁纸摘要无效");
@@ -127,8 +129,10 @@ export async function downloadParts({
   if (old) {
     const stored = await openExisting(target, old);
     try {
-      if (await matches(stored, entry, scratch))
+      if (await matches(stored, entry, scratch)) {
+        progress?.(entry.bytes);
         return { received: 0, reused: entry.bytes, resumed: 0 };
+      }
     } finally {
       await stored.close();
     }
@@ -144,10 +148,13 @@ export async function downloadParts({
     for (const [i, hash] of entry.parts.entries()) {
       const start = i * partBytes;
       const part = scratch.subarray(0, entry.bytes - start);
+      // Retries replace the same part, never add the failed attempt twice.
+      const report = size => progress?.(start + size);
       if (start + part.length <= size) {
         await at(stage, part, start);
         if (sha(part) === hash) {
           resumed += part.length;
+          report(part.length);
           offsets.set(hash, start);
           continue;
         }
@@ -161,7 +168,7 @@ export async function downloadParts({
       } else {
         try {
           try {
-            await fetchPart(source, hash, part, relayParts);
+            await fetchPart(source, hash, part, relayParts, report);
           } catch (err) {
             // A response can stall after HTTP 200. Discard the partial buffer
             // and read the same immutable part once with a fresh deadline.
@@ -169,18 +176,19 @@ export async function downloadParts({
                 !(err?.name === "TimeoutError" ||
                   ["UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT", "ECONNRESET"].includes(err?.cause?.code)))
               throw err;
-            await fetchPart(source, hash, part, relayParts);
+            await fetchPart(source, hash, part, relayParts, report);
           }
         } catch (error) {
           // Only signed, immutable gallery-v1 parts have a known secondary origin.
           // Never override withdrawal (404), an integrity failure or a custom feed.
           if (!relayParts || source !== officialCenter + "wallpapers/" ||
               entry.revision !== 1 || !error?.retryAtMirror) throw error;
-          await fetchPart(githubRelease, hash, part, false);
+          await fetchPart(githubRelease, hash, part, false, report);
         }
         received += part.length;
       }
       await at(stage, part, start, true);
+      report(part.length);
       offsets.set(hash, start);
     }
     await stage.sync();

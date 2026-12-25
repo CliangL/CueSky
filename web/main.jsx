@@ -1,11 +1,12 @@
 import { fastCatalogue, installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
-import { previews, refreshCatalogue } from "../preview/full/runtime.js";
+import { previews, refreshCatalogue, previewOnly } from "../preview/full/runtime.js";
 import { DevicePage, useDeviceConnections } from "./DeviceConnections";
 import { Images } from "lucide-react";
 import "../preview/full/desktop.css";
 import { phoneScene, wallpaper } from "./wallpaper";
+import { GalleryActivity } from "./WallpaperCenter";
 import { LanButton, NetworkPreference, useLan } from "./LanSwitch";
 import cueSkyLogo from "./cuesky.svg?inline";
 import GlassTime from "./GlassTime";
@@ -1039,6 +1040,7 @@ function Desktop({ initial, locked }) {
   );
   return (
     <NetworkPreference value={network}>
+      <GalleryActivity modal={modal} open={open} changed={panelProps.libraryChanged} notify={notify} enabled={!previewOnly}>
       <Background
         config={linkedScene ?? current}
         live={live}
@@ -1263,6 +1265,7 @@ function Desktop({ initial, locked }) {
         <button onClick={()=>refreshDesktop({local:false,revision:sync.conflict})}>采用账号</button></>}
       </div>}
       {msg && <div className="toast">{msg}</div>}
+      </GalleryActivity>
     </NetworkPreference>
   );
 }

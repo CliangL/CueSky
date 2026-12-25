@@ -145,7 +145,7 @@ test("本机导入和回退立即切换目录，损坏的更新不会替换在�
 });
 
 test("检查签名源不安装文件，按摘要只取选中的场景", async (t) => {
-  const { get, post, title, pack, catalog, input, feed, files, privateKey } =
+  const { get, post, title, pack, catalog, input, feed, files, privateKey, origin } =
     await fixture(t);
   const sample = await pack(1, input);
   // A second signed object is intentionally unavailable after publishing.
@@ -182,7 +182,40 @@ test("检查签名源不安装文件，按摘要只取选中的场景", async (t
   assert.equal(selected.bytes, sample.length);
   await post("install", { hash: "0".repeat(64) }, {}, "invalid");
   assert.deepEqual((await get()).installed, []);
-  const result = await post("install", { hash: selected.hash });
+  const progress = async headers => (await fetch(origin+"/api/gallery/progress", {headers})).json();
+  assert.equal((await progress()).latest.phase, "failed");
+  // Keep a real installer open while a second browser reopens Settings.
+  let writer;
+  const body = new ReadableStream({start(controller) { writer = controller; controller.enqueue(Buffer.from('{')); }});
+  const pending = fetch(origin + "/api/gallery/install", {
+    method: "POST", headers: {Origin:origin, "X-CueSky-Action":"gallery", "Content-Type":"application/json"},
+    body, duplex:"half",
+  });
+  let active;
+  try {
+    for (let i = 0; !active && i < 40; i++) {
+      active = (await progress()).operation;
+      if (!active) await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.equal(active?.action,"install");
+    assert.equal((await get()).operation.key,active.key);
+    assert.equal((await post("check",{}, {},409)).operation.key,active.key);
+    assert.equal((await progress({"X-Forwarded-Proto":"https"})).operation,null);
+  } finally {
+    writer.enqueue(Buffer.from(JSON.stringify({hash:selected.hash}).slice(1)));
+    writer.close();
+  }
+  const response = await pending;
+  assert.equal(response.status,200);
+  const result = await response.json();
+  const { operation, latest } = await progress();
+  assert.equal(operation,null);
+  assert.equal(latest.phase,"complete");
+  assert.equal(latest.key,active.key);
+  assert.equal(latest.id,selected.id);
+  assert.equal(latest.done,sample.length);
+  assert.equal(latest.total,sample.length);
+  assert.deepEqual(await progress({"X-Forwarded-Proto":"https"}),{operation:null, latest:null});
   assert.equal(result.received, sample.length);
   assert.deepEqual(
     result.installed.map((entry) => entry.id),

@@ -145,7 +145,14 @@ export function createManager({
     throw Error(
       "CUESKY_MANAGER_TOKEN 需要 24 到 256 个不含空格的可见 ASCII 字符",
     );
-  let busy = false;
+  // One NAS operation owns the writer lock, not the initiating browser tab.
+  let active = null, lastInstall = null;
+  function visible(mode, job) {
+    if (!job || !["local", "token"].includes(mode)) return null;
+    if (mode === "local") return job;
+    const { key, action, phase, done, total } = job;
+    return { key, action, phase, done, total };
+  }
   const source = { source: feed, dataDir, publicKey };
   let covers = new Map();
   const notices = createNotices({
@@ -177,6 +184,7 @@ export function createManager({
       ...((feed === githubRelease || feed === officialCenter + "wallpapers/") && { official: true }),
       configured: !!feed,
       notices: notices.status(),
+      ...(!summary && active && visible(mode,active) && { operation: visible(mode,active) }),
       installed: library()?.entries || [],
       rollback: !!(
         dataDir &&
@@ -185,8 +193,12 @@ export function createManager({
       ),
     });
     const action = path.slice("/api/gallery/".length);
-    let locked = false,
-      candidate;
+    let job, candidate;
+    if (path === "/api/gallery/progress" && req.method === "GET") {
+      res.setHeader("Cache-Control", "no-store");
+      const latest = lastInstall?.until > Date.now() ? lastInstall : null;
+      return result(res, 200, { operation: visible(mode, active), latest: visible(mode, latest) });
+    }
     try {
       if (
         path === "/api/gallery" &&
@@ -222,8 +234,11 @@ export function createManager({
           })
           .end(data);
       }
-      requireRequest(!busy, "另一次壁纸操作正在进行，请稍后重试", 409);
-      locked = busy = true;
+      if (active) {
+        req.resume();
+        return result(res, 409, { error: "壁纸任务正在进行", operation: visible(mode, active) });
+      }
+      job = active = { key: randomUUID(), action, phase: "prepare", done: 0, total: 0 };
       const body = action === "import" ? {} : await jsonBody(req);
       if (action === "check" || action === "install")
         requireRequest(feed, "服务尚未配置壁纸源", 409);
@@ -246,6 +261,7 @@ export function createManager({
           candidate = null;
           return null;
         }
+        job.phase = "install";
         candidate = await prepareLibrary(packs, {
           root,
           builtinFile,
@@ -268,9 +284,11 @@ export function createManager({
                   hash: body.hash,
                   hasBuiltin: !!builtinFile,
                   validatePacks: verify,
+                  progress: update => Object.assign(job, update),
                 });
       activate(candidate);
       candidate = null;
+      job.phase = "complete";
       return result(res, 200, {
         ...(await status(summary)),
         received: summary.received ?? 0,
@@ -301,7 +319,13 @@ export function createManager({
         error: e.publicStatus ? e.message : reason,
       });
     } finally {
-      if (locked) busy = false;
+      if (job) {
+        if (job.action === "install") {
+          if (job.phase !== "complete") job.phase = "failed";
+          lastInstall = { ...job, until: Date.now() + 60000 };
+        }
+        active = null;
+      }
       if (candidate) await candidate.close().catch(() => {});
     }
   }

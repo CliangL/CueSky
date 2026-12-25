@@ -66,7 +66,7 @@ async function fixture(t) {
     objects,
     requests,
     responses,
-    download: (entry) => downloadParts({ folder, source, entry }),
+    download: (entry, progress) => downloadParts({ folder, source, entry, progress }),
     target: (entry) => join(objects, entry.hash + ".cuesky"),
     pending: async () =>
       (await readdir(folder)).filter((n) => n.startsWith(".partial-")),
@@ -119,7 +119,10 @@ test("interrupted transfers resume valid chunks, reject short or corrupt respons
     res.write(b.subarray(0, 1));
     res.socket.destroy();
   });
-  await assert.rejects(download(item));
+  const events = [];
+  await assert.rejects(download(item, n => events.push(n)));
+  assert(events.some(n => n > 0 && n < a.length));
+  assert(events.every(n => n <= item.bytes));
   assert.deepEqual(requests, [first, last]);
   const stages = await pending();
   assert.equal(stages.length, 1);
@@ -137,11 +140,14 @@ test("interrupted transfers resume valid chunks, reject short or corrupt respons
   // Simulate a crash partway through a local write.
   await writeFile(join(folder, stages[0]), b.subarray(0, 3), { flag: "a" });
   responses.set(last, b);
-  assert.deepEqual(await download(item), {
+  events.length = 0;
+  assert.deepEqual(await download(item, n => events.push(n)), {
     received: b.length,
     reused: a.length,
     resumed: a.length,
   });
+  assert.equal(events[0],a.length);
+  assert.equal(events.at(-1),item.bytes);
   assert.deepEqual(await pending(), []);
   assert.equal(sha(await readFile(target(item))), item.hash);
   assert.deepEqual(await download(item), {

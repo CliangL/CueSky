@@ -52,6 +52,8 @@ async function request(action, payload, token, signal) {
       throw new DOMException("管理员登录已失效", "NotAllowedError");
   }
   const result = await response.json().catch(() => null);
+  if (response.status === 409 && result?.operation)
+    throw Object.assign(Error(result.error), { operation: result.operation });
   if (!response.ok)
     throw Error(
       typeof result?.error === "string"
@@ -122,6 +124,109 @@ function Confirmation({ choice, close, confirm }) {
   );
 }
 
+const Activity = React.createContext(null);
+const percent = task => task.total > 0 ? Math.min(100, Math.floor(task.done * 100 / task.total)) : null;
+function TransferStatus({ task }) {
+  const pct = percent(task);
+  const label = task.offline ? "正在重连" : ({ prepare: "准备下载", download: "正在下载",
+    verify: "正在校验", install: "正在安装" })[task.phase] || "正在处理";
+  return <span className="wcTransfer" role="status">
+    <span><b>{task.title || "壁纸"}</b><span>{label}{pct !== null && ` · ${pct}%`}</span></span>
+    <progress aria-label="壁纸下载进度" max={task.total || 1} value={pct === null ? undefined : task.done} />
+    {pct !== null && <small>{bytes(task.done)} / {bytes(task.total)}</small>}
+  </span>;
+}
+
+// The desktop, not the settings page, owns the observer. A new browser can
+// attach to the same NAS job without issuing a second check or installation.
+export function GalleryActivity({ children, modal, open, changed, notify, enabled }) {
+  const [task, set] = useState(null);
+  const [revision, reload] = React.useReducer(n => n + 1, 0);
+  const current = useRef(null), actions = useRef({}), sequence = useRef(0);
+  actions.current = { changed, notify };
+  const observe = React.useCallback(job => {
+    if (job && !job.key) return;
+    // While the NAS resolves its signed entry, keep the selected card visible.
+    const prior = current.current;
+    if (job?.action === "install" && prior?.action === "install" &&
+        (prior.local || prior.key === job.key) && !job.id) {
+      job = { ...job, title:prior.title, id:prior.id, total:job.total || prior.total };
+    }
+    current.current = job;
+    set(job);
+  }, []);
+  const finish = React.useCallback(async (job, message) => {
+    if (current.current?.key !== job.key) return;
+    observe(null);
+    if (job.action === "install") {
+      try { if (job.phase !== "failed") await actions.current.changed(); }
+      catch { message = "请刷新页面以更新壁纸列表"; }
+      actions.current.notify(message || "壁纸已安装");
+    }
+    reload();
+  }, [observe]);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer, reading = false;
+    async function read() {
+      if (reading || signal.aborted) return;
+      clearTimeout(timer);
+      reading = true;
+      const before = current.current;
+      try {
+        const res = await fetch(appPath("/api/gallery/progress"), { cache:"no-store", redirect:"error",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+        if ([401,403,404].includes(res.status)) { if (!signal.aborted) observe(null); return; }
+        if (!res.ok) throw Error();
+        const { operation, latest } = await res.json();
+        if (signal.aborted || current.current !== before) return;
+        if (operation) {
+          if (before?.local && operation.action !== "install") return;
+          if (before && !before.local && before.key !== operation.key)
+            await finish(before, latest?.key === before.key && latest.phase === "complete" ? "" : "壁纸任务已结束");
+          if (!signal.aborted) observe(operation);
+        } else if (before && !before.local) {
+          const result = latest?.key === before.key ? latest.phase : null;
+          await finish({ ...before, phase: result }, result === "complete" ? "" : result === "failed" ? "壁纸下载或校验失败，请重试" : "壁纸任务已结束，请核对安装状态");
+        }
+      } catch {
+        if (before && current.current === before && !signal.aborted) observe({ ...before, offline:true });
+      } finally {
+        reading = false;
+        if (!signal.aborted && current.current) timer = setTimeout(read, current.current.offline ? 2000 : 700);
+      }
+    }
+    read();
+    document.addEventListener("visibilitychange",read);
+    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange",read); };
+  }, [enabled, !!task, observe, finish]);
+  async function install(item, token) {
+    if (current.current) return;
+    const job = { key: "starting-" + ++sequence.current, local:true, action:"install", id:item.id, title:item.title,
+      phase:"prepare", done:0, total:item.bytes };
+    observe(job);
+    try {
+      await request("install", { hash:item.hash }, token);
+      if (current.current?.key === job.key) await finish(job);
+      // Once attached to a server job, only its matching terminal status wins.
+    } catch (e) {
+      if (current.current?.key !== job.key) return;
+      if (e.operation) return observe(e.operation);
+      if (e instanceof TypeError) return observe({ ...job, local:false, offline:true });
+      await finish({ ...job, phase:"failed" }, e.message);
+    }
+  }
+  return <Activity.Provider value={{ task, observe, revision, install }}>
+    {children}
+    {task?.action === "install" && (modal?.type || modal) !== "look" &&
+      <button type="button" className="wcFloating" disabled={!!modal} onClick={() => open("look")}>
+        <TransferStatus task={task}/>
+      </button>}
+  </Activity.Provider>;
+}
+
 export default function WallpaperCenter({
   manage,
   options,
@@ -137,7 +242,9 @@ export default function WallpaperCenter({
   const [offers, setOffers] = useState([]);
   const [token, setToken] = useState("");
   const [authenticated, unlock] = useState(false);
-  const [pending, setPending] = useState(null);
+  const { task, observe, revision, install } = React.useContext(Activity);
+  const [localPending, setPending] = useState(null);
+  const pending = task || localPending;
   const [error, setError] = useState("");
   const [expired, setExpired] = useState(false);
   const [choice, ask] = useState(null);
@@ -168,17 +275,18 @@ export default function WallpaperCenter({
       const data = await res.json();
       if (!status(data) || signal.aborted) return;
       setLibrary(data);
+      if (data.operation && !task) observe(data.operation);
       // Browsing is explicit. Never fetch wallpaper bytes when opening Settings.
       if (data.mode === "local" && data.configured) {
         const n = data.notices;
-        if (n?.checkedAt && !n.failed && Date.now() - n.checkedAt < 300000)
+        if (n?.checkedAt && !n.failed && (data.operation || Date.now() - n.checkedAt < 300000))
           setOffers([...n.additions, ...n.updates]);
-        else await run("check", null, signal);
+        else if (!data.operation && !pending) await run("check", null, signal);
       }
     }
     open().catch(() => {}); // Static exports have no package service.
     return () => controller.abort();
-  }, []);
+  }, [revision]);
   // The server's next verified catalogue can arrive while Settings is open.
   // Only administrators may read the offers. Other viewers get counts only.
   useEffect(() => {
@@ -198,6 +306,8 @@ export default function WallpaperCenter({
   }, [mode, wallpapers?.marker, pending]);
   async function run(action, item, signal) {
     setError("");
+    if (pending) return;
+    if (action === "install") return install(item, token.trim());
     setPending({ action, id: item?.id });
     const payload =
       action === "import" ? item : item ? { hash: item.hash } : {};
@@ -222,6 +332,7 @@ export default function WallpaperCenter({
       }
     } catch (e) {
       if (signal?.aborted) return;
+      if (e.operation) { observe(e.operation); return; }
       if (e.name === "NotAllowedError") {
         setLibrary((current) => ({ ...current, mode: "readonly" }));
         setOffers([]);
@@ -243,6 +354,7 @@ export default function WallpaperCenter({
       }
     }
   }
+  useEffect(() => { if (revision) refresh?.(); }, [revision]);
   const choices = new Map(options.map((item) => [item.id, { ...item }]));
   for (const item of installed) {
     const row = choices.get(item.id);
@@ -261,6 +373,8 @@ export default function WallpaperCenter({
           category: offer.id === "alpine" ? "山川湖泊" : undefined,
         });
     }
+  if (task?.action === "install" && task.id && !choices.has(task.id))
+    choices.set(task.id, { ...task, available:true });
   // The signed catalog is still required for all downloads. Its local cover
   // keeps the optional scene visible to guests and during network outages.
   const optionalId = "w-f67db774d480";
@@ -354,6 +468,7 @@ export default function WallpaperCenter({
           <button type="button" onClick={dismiss}>知道了</button>
         </div>
       )}
+      {task?.action === "install" && <TransferStatus task={task} />}
       <WallpaperGallery
         options={[...choices.values()]}
         value={value}
@@ -363,7 +478,7 @@ export default function WallpaperCenter({
         }
         writable={writable}
         ask={ask}
-        pending={pending}
+        pending={task ? {...task, percent:percent(task)} : pending}
         picker={picker}
         actions={actions}
         token={token.trim()}
@@ -398,7 +513,7 @@ export default function WallpaperCenter({
         ) : (
           <small>请通过 HTTPS 管理壁纸</small>
         ))}
-      {pending && !pending.id && pending.action !== "check" && (
+      {pending && !pending.id && !["check","install"].includes(pending.action) && (
         <small role="status">
           {pending.action === "import" ? "正在导入…" : "正在恢复…"}
         </small>

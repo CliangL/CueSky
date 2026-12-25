@@ -184,9 +184,8 @@ export default function WallpaperGallery({
                   {title}
                 </span>
                 {waiting ? (
-                  <span className="wcBadge">
-                    <LoaderCircle className="wcSpin" size={16} />
-                  </span>
+                  pending.percent != null ? <span className="wcBadge wcPercent">{pending.percent}%</span> :
+                    <span className="wcBadge"><LoaderCircle className="wcSpin" size={16} /></span>
                 ) : available ? (
                   <span className="wcBadge">
                     <CloudDownload size={17} />

@@ -273,15 +273,16 @@ async function describe(file) {
 
 // Stage each package separately. Keep immutable objects available to existing
 // readers and verify every byte before reusing or atomically replacing one.
-async function transfer(folder, set, load, segmented) {
+async function transfer(folder, set, load, segmented, tracking) {
   let resumed = 0;
   let received = 0,
     reused = 0;
   for (const entry of validSet(set).files) {
     const { hash, bytes } = entry;
+    const progress = hash === tracking?.hash ? tracking.report : undefined;
     const remote = segmented?.get(hash);
     if (remote) {
-      const result = await downloadParts({ folder, ...remote });
+      const result = await downloadParts({ folder, ...remote, progress });
       received += result.received;
       reused += result.reused;
       resumed += result.resumed ?? 0;
@@ -295,6 +296,7 @@ async function transfer(folder, set, load, segmented) {
       (await digest(file, bytes)).hash === hash
     ) {
       reused += bytes;
+      progress?.(bytes);
       continue;
     }
     check(load, "旧版文件不完整，保留当前版");
@@ -308,6 +310,7 @@ async function transfer(folder, set, load, segmented) {
           for await (const chunk of source) {
             check((count += chunk.length) <= bytes, "壁纸文件过大");
             sum.update(chunk);
+            progress?.(count);
             yield chunk;
           }
         },
@@ -584,7 +587,7 @@ async function identity(file, pub) {
   }
 }
 
-async function merge(folder, active, additions, pub, segmented) {
+async function merge(folder, active, additions, pub, segmented, tracking) {
   const slots = new Map(),
     sources = new Map(),
     added = new Set();
@@ -620,6 +623,7 @@ async function merge(folder, active, additions, pub, segmented) {
       return load();
     },
     segmented,
+    tracking,
   );
   return { set, counts };
 }
@@ -726,7 +730,7 @@ const summary = (state) => ({
   fingerprint: state?.fingerprint ?? null,
 });
 
-async function client(command, args, folder, validatePacks, pub, hasBuiltin) {
+async function client(command, args, folder, validatePacks, pub, hasBuiltin, progress) {
   const state = (await readState(folder)) ?? {};
   if (command === "status") return summary(state);
   const { active, previous, highest = 0 } = state;
@@ -774,6 +778,7 @@ async function client(command, args, folder, validatePacks, pub, hasBuiltin) {
       if (entry.parts)
         segmented = new Map([[hash, { source, entry, relayParts }]]);
       const { bytes } = selected;
+      progress?.({ phase: "download", id: selected.id, title: selected.title, total: bytes, done: 0 });
       additions.push({
         item: { hash, bytes },
         meta: selected,
@@ -800,8 +805,10 @@ async function client(command, args, folder, validatePacks, pub, hasBuiltin) {
       additions,
       verifier,
       segmented,
+      selected && progress && { hash: selected.hash, report: done => progress({ done }) },
     );
     if (selected) {
+      progress?.({ phase: "verify", done: selected.bytes });
       const meta = await identity(
         join(folder, objectName(selected.hash)),
         verifier,
@@ -881,6 +888,7 @@ export async function pickChannel({
   hash,
   hasBuiltin,
   validatePacks,
+  progress,
 }) {
   check(
     typeof hash === "string" && hashPattern.test(hash),
@@ -895,6 +903,7 @@ export async function pickChannel({
       validatePacks,
       pub,
       hasBuiltin,
+      progress,
     ),
   );
 }
