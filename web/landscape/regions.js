@@ -168,18 +168,23 @@ export function gustEnvelope(t) {
   );
 }
 
-export function illumination(c, area, t) {
-  const sun = project(c.sun, area),
-    moon = project(c.moon, area);
+export function surfaceVelocity(c, t) {
   const pulse = c.gust > 0 ? gustEnvelope(t) : 0;
   const mean = Math.hypot(c.windEast, c.windNorth);
   // The source bearing survives a calm mean. Older observations may
   // carry just a gust magnitude, in which case follow the mean wind.
   const ratio = mean ? (c.gust ?? 0) / mean : 0;
-  const vector = {
+  return {
     windEast: c.windEast + pulse * (c.gustEast ?? c.windEast * ratio),
     windNorth: c.windNorth + pulse * (c.gustNorth ?? c.windNorth * ratio),
   };
+}
+
+export function illumination(c, area, t) {
+  const sun = project(c.sun, area),
+    moon = project(c.moon, area);
+  const mean = Math.hypot(c.windEast, c.windNorth);
+  const vector = surfaceVelocity(c, t);
   const { across, alongView, speed } = projectSurfaceWind(vector, area.bearing);
   return {
     sun,

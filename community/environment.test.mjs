@@ -104,3 +104,53 @@ test('last quarter of an hour still uses an observation available at receipt', a
   assert.equal(read('2026-01-15T02:59:59Z'), '2026-01-15T10:00');
   assert.equal(read('2026-01-15T03:00:00Z'), '2026-01-15T11:00');
 });
+
+test('one active sky per desktop: project once, preserve phase on remount and isolate preview', async () => {
+  const {skyTimeline} = await import('../web/landscape/cloud-state.js');
+  const host = {}, a = skyTimeline(host), b = skyTimeline();
+  const frame = (bearing, speed = 30, source = 'met-norway', lat = 30.27) => ({
+    observation: {lat, lon: 120.16, source}, profile: {flash:true},
+    value: {bearing, windEast:speed, windNorth:0, gust:0},
+  });
+  const start = a(frame(0),0);
+  assert.deepEqual(start.layers, b(frame(0),0).layers);
+  assert.deepEqual(start.shapeSeed, b(frame(98),0).shapeSeed);
+  assert.deepEqual(start.layers, a(frame(0,0),0.1).layers);
+  let east, side;
+  for (let i=0; i<10; i++) east = a(frame(0),0.1);
+  for (let i=0; i<60; i++) side = b(frame(90),1/60);
+  const resumed = skyTimeline(host)(frame(90),0);
+  const near = (x,y) => assert(Math.abs(x-y) < 1e-10, `${x} != ${y}`);
+  for (const [key, offset] of [['cloudDrift',0],['cloudDrift',2],['cirrusDrift',0]]) {
+    const x = east.layers[key][offset] - start.layers[key][offset];
+    assert(x>0);
+    near(resumed.layers[key][offset], start.layers[key][offset]);
+    near(resumed.layers[key][offset+1], x);
+    near(side.layers[key][offset+1], x);
+  }
+  near(east.flow, resumed.forward);
+  assert.deepEqual(a(frame(0),30).layers, east.layers);
+  assert.equal(a(frame(0,30,'preview'),0.2).time,0.2);
+  assert.deepEqual(a(frame(0),0).layers, east.layers);
+  for(let i=0;i<10;i++) east = a(frame(0,-30),0.1);
+  near(east.layers.cirrusDrift[0], start.layers.cirrusDrift[0]);
+  assert.notDeepEqual(a(frame(0,30,'met-norway',35),0).shapeSeed, start.shapeSeed);
+  assert.equal(skyTimeline()(frame(0),0).time, 0);
+});
+
+test('lightning, shower, fog, star and meteor state survive camera switches', async () => {
+  const {skyTimeline} = await import('../web/landscape/cloud-state.js');
+  const layer={}, first=skyTimeline(layer), second=skyTimeline();
+  const sample=(sky,bearing,dt,enabled=true)=>sky({observation:{lat:31,lon:121},
+    profile:{flash:true},value:{windEast:1,windNorth:2,bearing}},dt,enabled);
+  let one,two;
+  for (let i=0;i<15;i++) {one=sample(first,20,.1);two=sample(second,110,.1);}
+  assert(one.strike);
+  for (const k of ['strike','fog','stars','shower','time']) assert.deepEqual(one[k],two[k]);
+  const remount = sample(skyTimeline(layer),110,0);
+  assert.equal(remount.meteor,one.meteor);
+  assert.equal(remount.strike,one.strike);
+  assert.equal(sample(first,20,0,false).strike,null);
+  for(let i=0;i<10;i++) one=sample(first,20,.1);
+  assert.equal(one.strike,null);
+});

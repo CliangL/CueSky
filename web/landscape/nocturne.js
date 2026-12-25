@@ -69,21 +69,15 @@ export function meteorTrack(random = Math.random) {
       wait -= dt * visibility;
       if (wait > 0) return null;
       wait = pause();
-      const [x, y, w, h] = crop;
-      const sign = random() < 0.5 ? -1 : 1;
-      const length = Math.min(
-        h * (0.095 + 0.125 * random()),
-        w * aspect * 0.39,
-      );
-      const angle = 0.24 + 0.58 * random();
-      const du = (sign * length * Math.cos(angle)) / aspect,
-        dv = length * Math.sin(angle);
+      // Store only normalized event parameters. A lens change in flight
+      // must not reuse coordinates from the previous wallpaper's crop.
       flight = {
         t,
-        du,
-        dv,
-        x: x + w * (0.1 + 0.8 * random()) - du * 0.45,
-        y: y + h * (0.075 + 0.116 * random()),
+        sign: random() < 0.5 ? -1 : 1,
+        length: 0.095 + 0.125 * random(),
+        angle: 0.24 + 0.58 * random(),
+        x: 0.1 + 0.8 * random(),
+        y: 0.075 + 0.116 * random(),
         duration: 0.46 + 0.36 * random(),
         brightness: 0.52 + 0.45 * random(),
       };
@@ -94,6 +88,10 @@ export function meteorTrack(random = Math.random) {
       flight = null;
       return null;
     }
+    const [x, y, w, h] = crop;
+    const length = Math.min(h * f.length, w * aspect * 0.39);
+    const du = (f.sign * length * Math.cos(f.angle)) / aspect,
+      dv = length * Math.sin(f.angle);
     const progress = 1.12 * age - 0.12 * age * age;
     const alpha =
       f.brightness * ease(0, 0.16, age) * (1 - ease(0.51, 1, age)) * visibility;
@@ -103,10 +101,10 @@ export function meteorTrack(random = Math.random) {
     return {
       alpha,
       ray: [
-        f.x + f.du * progress,
-        f.y + f.dv * progress,
-        f.du * tail * aspect,
-        f.dv * tail,
+        x + w * f.x + du * (progress - 0.45),
+        y + h * f.y + dv * progress,
+        du * tail * aspect,
+        dv * tail,
       ],
     };
   };

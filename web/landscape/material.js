@@ -357,7 +357,7 @@ export const graph = {
           winterLight: winterLight(hasWinter, budget.climate),
           lightCurve: twilightLight(budget.climate),
           ...deckLight(budget.climate),
-          ...cloudModel(budget.clouds, budget.climate),
+          ...cloudModel(budget.clouds, budget.climate, budget.motion),
           lensWarp: budget.lensWarp ?? [0, 0, 0, 0],
           opticalAtlas,
           state: budget.state,

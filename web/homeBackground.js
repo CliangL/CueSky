@@ -312,6 +312,7 @@ export function homeBackground(
         still.toggleAttribute("data-no-stills", !signed.stills?.length);
       mask = controlMask(() => engine?.refresh());
       engine = createWeather(front, image, world, {
+        skyHost: layer,
         ...(lightTrial === true && {
           lightTrial: true,
           presentationLayer: layer,

@@ -1,12 +1,12 @@
 // Follow the current city, not the browser's civil clock. The morning
 // pool is distinct from wind-driven stratus, which can persist all day.
-const phase = Math.random();
 const smooth = (a, b, x) => {
   const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return k * k * (3 - 2 * k);
 };
 
-export function valleyWeather(c) {
+export function valleyWeather(c, motion) {
+  const phase = motion?.fog ?? 0.5;
   const { alt, az } = c.sun;
   const rising = smooth(-0.35, 0.35, Math.sin((az * Math.PI) / 180));
   const dawn = rising * smooth(-19, -3, alt) * (1 - smooth(10, 25, alt));

@@ -3,9 +3,9 @@ import { lowerAir, valleyWeather } from "./valley.js";
 
 // The base height is relative to the virtual camera. Height and column
 // depth are bounded even in a thunderstorm. No isolated tower/supercell.
-export function cloudModel(profile, c) {
+export function cloudModel(profile, c, motion) {
   const air = lowerAir(c),
-    valley = valleyWeather(c);
+    valley = valleyWeather(c, motion);
   if (!profile)
     return {
       lowerAir: air,
@@ -78,7 +78,8 @@ export function cloudModel(profile, c) {
     lowerAir: air,
     valley,
     cloudLayout: [1, base / profile.rangeM, profile.ridge ? 1 : 0, waterMist],
-    cloudForm: [height, profile.evolution, bank, clearAir],
+    // Preserve legacy packet metadata, not per-wallpaper clock rates.
+    cloudForm: [height, 0.78, bank, clearAir],
     cloudSky: [raised, fair, layered, detached],
     cloudLight: [light[0], light[1], Math.max(0.12, light[2]), sunWeight],
   };

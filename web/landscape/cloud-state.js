@@ -1,3 +1,5 @@
+import { meteorTrack } from "./nocturne.js";
+import { surfaceVelocity } from "./regions.js";
 import { smooth } from "./climate.js";
 import curves, { heights } from "./sky-light.js";
 
@@ -71,8 +73,8 @@ export function cloudMotion(random = () => 0.5) {
   const start = () => (random() - 0.5) * 0.928;
   const cloudDrift = [start(), 0, start(), 0],
     cirrusDrift = [start(), 0, 0, 0];
-  return (c, dt) => {
-    const a = c.bearing * rad;
+  return (c, dt, bearing = c.bearing) => {
+    const a = bearing * rad;
     const ca = Math.cos(a),
       sa = Math.sin(a);
     for (let k = 0; k < 3; k++) {
@@ -88,4 +90,101 @@ export function cloudMotion(random = () => 0.5) {
     }
     return { cloudDrift, cirrusDrift };
   };
+}
+
+// State belongs to the desktop layer, not to a photo, GL context or canvas.
+// Dropping the layer releases the entire timeline. A simulation never consumes
+// live time. Keep only the current location in each lane (no location log).
+const timelines = new WeakMap();
+export function motionRandom(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function world(key) {
+  let seed = 17;
+  for (const char of key)
+    seed = (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0;
+  const random = motionRandom(seed);
+  const shapeSeed = cloudSeed(random);
+  const phase = [random(), random(), random()].map((r) => (r - 0.5) * 0.928);
+  const fog = random(),
+    stars = random() * 512,
+    shower = random();
+  const integrate = cloudMotion();
+  const meteor = meteorTrack(motionRandom(seed ^ 0xa513));
+  const thunder = motionRandom(seed ^ 0x5c31);
+  let time = 0,
+    east = 0,
+    north = 0,
+    wait = 1.45,
+    strike = null;
+  return {
+    key,
+    sample(c, dt, enabled, storm) {
+      time += dt;
+      // Integrate east/north exactly once. Only the lens rotates the result;
+      // the texture registration phase must remain horizontal on a panorama.
+      const { cloudDrift: deck, cirrusDrift: ice } = integrate(c, dt, 0);
+      const v = surfaceVelocity(c, time);
+      east += dt * v.windEast;
+      north += dt * v.windNorth;
+      const a = c.bearing * rad,
+        ca = Math.cos(a),
+        sa = Math.sin(a);
+      const project = (x, y, start) => [
+        start + x * ca - y * sa,
+        x * sa + y * ca,
+      ];
+      const [across, along] = project(east, north, 0);
+      const layers = {
+        cloudDrift: [
+          ...project(deck[0], deck[1], phase[0]),
+          ...project(deck[2], deck[3], phase[1]),
+        ],
+        cirrusDrift: [...project(ice[0], ice[1], phase[2]), 0, 0],
+      };
+      if (!storm) {
+        wait = 1.45;
+        strike = null;
+      } else if (enabled && dt > 0) {
+        wait -= dt;
+        if (wait <= 0) {
+          strike = { at: time + wait, seed: (thunder() * 4294967296) >>> 0 };
+          wait += 12 + thunder() * 16;
+        }
+        if (strike && time - strike.at >= 0.88) strike = null;
+      }
+      return {
+        time,
+        layers,
+        shapeSeed,
+        fog,
+        stars,
+        shower,
+        meteor,
+        flow: across * 0.00019,
+        forward: along * 0.00019,
+        travel: across * 0.52,
+        strike: enabled ? strike : null,
+      };
+    },
+  };
+}
+
+export function skyTimeline(host = {}) {
+  if (timelines.has(host)) return timelines.get(host);
+  const tracks = {};
+  const sample = ({ observation: o, value, profile }, dt, enabled = true) => {
+    const lane = o.source === "preview" ? "preview" : "live";
+    const key = Number(o.lat).toFixed(2) + "," + Number(o.lon).toFixed(2);
+    if (tracks[lane]?.key !== key) tracks[lane] = world(key);
+    // Never fast-forward through a suspended page or a wall-clock seek.
+    const step = dt > 0 && dt <= 0.25 ? dt : 0;
+    return tracks[lane].sample(value, step, enabled, profile?.flash);
+  };
+  timelines.set(host, sample);
+  return sample;
 }

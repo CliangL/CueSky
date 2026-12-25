@@ -20,7 +20,7 @@ import {
 } from "./regions.js";
 import { emptyMask } from "./navigation.js";
 import { createFoliage } from "./foliage.js";
-import { cloudMotion, cloudSeed } from "./cloud-state.js";
+import { skyTimeline } from "./cloud-state.js";
 import { createGpu } from "./gpu.js";
 import { rainFlux } from "../rainPattern.js";
 import { lighting, openRainVariant } from "./lighting.js";
@@ -32,8 +32,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
   const ui = sharedUI ?? emptyMask();
 
   const leaves = createFoliage();
-  const drift = cloudMotion(Math.random);
-  const shapeSeed = cloudSeed();
+  const standaloneSky = skyTimeline();
   const loader = resourceLoader(wake);
   const yieldProbe = firstProbe();
   let gpu = null,
@@ -55,8 +54,6 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
     interaction = focusTrack(),
     waiting = null,
     wasTransitioning = false,
-    flow = 0,
-    forward = 0,
     impact = [0, 0, 2, 0],
     span = 0,
     renderTime = -1;
@@ -425,12 +422,11 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         viewport = key;
         renderTime = -1;
       }
-      const lights = illumination(c, area, t);
+      const motion = state.motion ?? standaloneSky(climate, reduced || quiet ? 0 : dt,
+        config.weatherFx !== false && !reduced && !quiet);
+      const {layers, shapeSeed, flow, forward} = motion;
+      const lights = illumination(c, area, motion.time);
       const { wind, speed, sun, moon, light } = lights;
-      flow += dt * wind * 0.00019;
-      // Keep both integrated wind components in the photograph's frame.
-      forward += dt * lights.alongView * 0.00019;
-      const layers = drift(c, reduced ? 0 : dt);
       impact[2] = Math.min(2, impact[2] + dt * 1.4);
       const water = area.active.water;
       const trees = area.active.trees;
@@ -552,7 +548,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
             cover: [c.cover, c.low, c.mid, c.high],
             veilDepth: c.veilDepth,
             season: [c.spring, c.summer, c.autumn, c.winter],
-            air: [t, flow, wind, speed],
+            air: [motion.time, flow, wind, speed],
             ...crownMotion,
             ...layers,
             shapeSeed,
@@ -601,7 +597,8 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
                 relief: map.resources?.camera?.relief ?? 0.18,
                 lightDir: climate.lightDir,
                 climate: c,
-                animateSky: config.weatherFx !== false && !reduced,
+                motion,
+                animateSky: config.weatherFx !== false && !reduced && !quiet,
                 reduced,
                 state: c.ground,
               }

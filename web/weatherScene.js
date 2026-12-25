@@ -10,7 +10,7 @@ import {
   weatherPacing,
 } from "./weatherTiming.js";
 import { createEnvironmentTrack } from "./environment.js";
-import { cloudMotion } from "./landscape/cloud-state.js";
+import { motionRandom, skyTimeline } from "./landscape/cloud-state.js";
 import { expand, gustEnvelope, lunarTilt, project } from "./landscape/regions.js";
 import { canvasLight, particleProfile } from "./landscape/conditions.js";
 import { createGlass } from "./glass.js";
@@ -22,7 +22,7 @@ import { rainContacts } from "./rainContacts.js";
 import { advanceRain, paintRain, rainLight } from "./rainField.js";
 import { rainPattern, rainFlux } from "./rainPattern.js";
 
-const { PI, cos, sin, random } = Math;
+const { PI, cos, sin } = Math;
 const tau = PI * 2;
 const wrap = (x, period) => x - Math.floor(x / period) * period;
 const saturate = (x) => Math.max(0, Math.min(1, x));
@@ -281,7 +281,8 @@ function snowfall(g, p, w, h, s, t, particles, dt, wind) {
 }
 
 // A single soft, localized discharge, never a full-screen strobe.
-function discharge(zones) {
+function discharge(zones, event) {
+  const random = motionRandom(event.seed);
   const bolt = new Path2D();
   const {
     x: origin,
@@ -302,7 +303,7 @@ function discharge(zones) {
     }
   }
   fork(origin, start, 28, (random() - 0.5) * 0.013);
-  return { origin, start, length, bolt, age: 0 };
+  return { origin, start, length, bolt, event, age: 0 };
 }
 
 function lightning(g, s, flash) {
@@ -383,6 +384,7 @@ export function createWeather(canvas, image, world, host = {}) {
   }
   const ui = host.mask ?? emptyMask();
   const sampleEnvironment = createEnvironmentTrack();
+  const sampleSky = skyTimeline(host.skyHost);
   const overlay = weatherTransition();
   let destination = null,
     changing = false,
@@ -497,7 +499,6 @@ export function createWeather(canvas, image, world, host = {}) {
   }
   let skyMap = null,
     lens = null,
-    fallbackMotion,
     starting = !!host.seasonPreview?.stills?.length,
     lastPlate,
     stillTimer,
@@ -518,21 +519,18 @@ export function createWeather(canvas, image, world, host = {}) {
     last = 0,
     lastPaint = 0;
   let t = 0,
-    travel = 0,
-    strikeIn = 1.45,
     flash = null;
   const particles = [],
     glass = createGlass();
   const patterns = {};
-  let metering, showerSeed;
+  let metering;
 
   // Only the 2D fallback grades the underlay. A rendered WebGL scene already
   // includes its own exposure and the foreground canvas stays transparent.
-  function fallbackSky(dt, environment) {
-    fallbackMotion ??= cloudMotion();
+  function fallbackSky(motion, environment) {
     const { value, transitioning } = environment;
     skyChanging = transitioning;
-    const { cirrusDrift } = fallbackMotion(value, reduced.matches ? 0 : dt);
+    const { cirrusDrift } = motion.layers;
     const light = canvasLight(value);
     host.onTint?.(light.tint.toFixed(3));
     return {
@@ -631,9 +629,6 @@ export function createWeather(canvas, image, world, host = {}) {
   }
 
   function populate() {
-    // Choose a session pattern before the intensity-dependent allocations.
-    // Changing strength or scrubbing time keeps the same shower in flight.
-    if (p.rain) showerSeed ??= random();
     const count = Math.round(
       density *
         (p.snow
@@ -646,13 +641,19 @@ export function createWeather(canvas, image, world, host = {}) {
               ? 137
               : 0),
     );
-    while (particles.length < count)
+    // Spawn by particle index, not by the number of unrelated texture or
+    // UI allocations. Existing particles keep their local physics on resize.
+    const grid = Math.round((options.lat ?? 0) * 100) * 36001 +
+      Math.round((options.lon ?? 0) * 100);
+    while (particles.length < count) {
+      const random = motionRandom(grid ^ Math.imul(particles.length + 1, 2654435761));
       particles.push({
         x: random(),
         y: random(),
         depth: random(),
         seed: random() * tau,
       });
+    }
     particles.length = count;
   }
 
@@ -665,7 +666,6 @@ export function createWeather(canvas, image, world, host = {}) {
       metering = null;
       contacts?.clear();
       flash = null;
-      strikeIn = 1.45;
       reflection = null;
     }
     const resample =
@@ -679,7 +679,7 @@ export function createWeather(canvas, image, world, host = {}) {
     if (p && w && resample) populate();
   }
 
-  function paint(dt) {
+  function paint(dt, skyDt = dt) {
     const now = performance.now();
     if (changing) applyProfile(now);
     const environment = sampleEnvironment(
@@ -692,13 +692,16 @@ export function createWeather(canvas, image, world, host = {}) {
     );
     if (quiet && !changing && !skyChanging) dt = 0;
     t += dt;
-    const gust = gustEnvelope(t);
     const config = options.config || {};
+    const frozen = quiet || reduced.matches;
+    const motion = sampleSky(environment, frozen ? 0 : skyDt,
+      !frozen && config.weatherFx !== false);
+    const gust = gustEnvelope(motion.time);
     const indoor = skyMap?.type === "interior";
     const native = skyMap?.native || skyMap?.resources?.version === 2;
     const particlesOn = config.weatherFx !== false && (!indoor || !!clip);
     const rainOn = particlesOn && p.rain;
-    const pattern = rainOn ? rainPattern(t, showerSeed) : null;
+    const pattern = rainOn ? rainPattern(motion.time, motion.shower) : null;
     let advanced = false;
     const rainStep = (frame, depth, rendered) => {
       advanced = true;
@@ -743,6 +746,7 @@ export function createWeather(canvas, image, world, host = {}) {
         lightTrial: host.lightTrial === true,
         localEmitter: host.lightTrial === true ? host.localEmitter : undefined,
         environment,
+        motion,
         manualPhoto,
         map: skyMap,
         w,
@@ -852,7 +856,7 @@ export function createWeather(canvas, image, world, host = {}) {
     }
     const fallback = !enhanced && particlesOn && !indoor && !waiting;
     const paintSky = fallback && !plate;
-    const light = fallback && lens ? fallbackSky(dt, environment) : null;
+    const light = fallback && lens ? fallbackSky(motion, environment) : null;
     const css = paintSky ? sky(p, light) : "";
     if (canvas.dataset.sky !== css) {
       canvas.dataset.sky = css;
@@ -861,8 +865,7 @@ export function createWeather(canvas, image, world, host = {}) {
     const wind = enhanced
       ? enhanced.frame.wind
       : p.wind * (1 + (gust * p.gust) / Math.max(1, p.speed));
-    const drift = 0.52 * wind;
-    travel += drift * dt * s;
+    const travel = motion.travel * s;
     g.clearRect(0, 0, w, h);
     if (!plate && !enhanced && !waiting && particlesOn && p.fog) {
       clouds(g, patterns, p, w, h, travel, t, light?.day);
@@ -927,17 +930,14 @@ export function createWeather(canvas, image, world, host = {}) {
           g.restore();
         }
         if (p.flash && !reduced.matches && !quiet && bolts.length) {
-          strikeIn -= dt;
-          if (strikeIn <= 0) {
+          if (motion.strike && flash?.event !== motion.strike) {
             const origins = enhanced?.stormCells?.(bolts) ?? bolts;
-            flash = origins.length ? discharge(origins) : null;
-            strikeIn = 12 + random() * 16;
+            flash = origins.length ? discharge(origins, motion.strike) : null;
           }
-          if (flash) {
-            flash.age += dt;
-            if (flash.age < 0.88) lightning(g, s, flash);
-            else flash = null;
-          }
+          if (flash && motion.strike) {
+            flash.age = motion.time - motion.strike.at;
+            lightning(g, s, flash);
+          } else flash = null;
         }
       }
       // Mask the entire sky pass in one operation. Rain, snow and drops
@@ -1115,7 +1115,10 @@ export function createWeather(canvas, image, world, host = {}) {
     // here. Queuing behind an edit is not time spent drawing the scene.
     const start = performance.now();
     const elapsed = now - last;
-    paint(last ? Math.min(0.066, elapsed / 1000) : 0);
+    // Bound particle physics separately. A 10 Hz landscape must travel
+    // as far as a 60 Hz landscape in one second of active animation.
+    const seconds = last ? elapsed / 1000 : 0;
+    paint(Math.min(0.066, seconds), seconds);
     lastPaint = start;
     if (!changing && !skyChanging && !ongoing()) {
       cancelAnimationFrame(frame);
@@ -1241,7 +1244,6 @@ export function createWeather(canvas, image, world, host = {}) {
       particles.length = 0;
       contacts?.clear();
       flash = null;
-      strikeIn = 1.45;
     }
     if (reset || prev.config?.glassFx !== context.config?.glassFx)
       glass.reset();

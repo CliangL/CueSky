@@ -3,16 +3,9 @@ export { default as galaxyUrl } from "./milkyway.jpg?inline";
 import faint from "./hyg-faint.txt?raw";
 import vertex from "./star-vertex.glsl?raw";
 import starlight from "./starlight.glsl?raw";
-import {
-  meteorTrack,
-  skyTransmission,
-  starOrientation,
-  stellarLens,
-} from "./nocturne.js";
+import { skyTransmission, starOrientation, stellarLens } from "./nocturne.js";
 
 export function nightSky(gl, own, program) {
-  const meteorClock = meteorTrack();
-  const phase = Math.random() * 512;
   const draw = program(starlight, vertex);
   const vao = own("VertexArray");
   const buffer = own("Buffer");
@@ -47,7 +40,7 @@ export function nightSky(gl, own, program) {
     const moon = c.moon.lit * Math.max(0, Math.min(1, (c.moon.alt + 1) / 16));
     const t = uniforms.air[0];
     const enabled = budget.animateSky && !!uniforms.features[1];
-    const event = meteorClock(
+    const event = budget.motion.meteor(
       t,
       visible * (1 - 0.38 * moon),
       uniforms.crop,
@@ -57,7 +50,7 @@ export function nightSky(gl, own, program) {
     uniforms.nocturne = [
       visible,
       moon,
-      enabled ? t + phase : 0,
+      enabled ? t + budget.motion.stars : 0,
       event?.alpha ?? 0,
     ];
     uniforms.meteor = event?.ray ?? [0, 0, 0, 0];
