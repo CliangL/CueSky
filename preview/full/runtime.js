@@ -54,6 +54,29 @@ export function missingStarterFeeds(feeds) {
   return structuredClone(starterFeeds.filter((f) => !existing.has(f.url)));
 }
 
+// Include unsubscribed sources as suggestions only. A saved empty list must
+// stay empty until the user explicitly subscribes again.
+export function subscriptionRows(feeds) {
+  const builtin = [], custom = [];
+  for (const feed of feeds) {
+    const source = starterFeeds.find((s) => s.url === feedAddress(feed.url));
+    (source ? builtin : custom).push({ feed, source });
+  }
+  const missing = missingStarterFeeds(feeds);
+  for (const source of missing) builtin.push({ source });
+  const order = (row) => starterFeeds.findIndex((s) => s.url === row.source.url);
+  builtin.sort((a, b) => order(a) - order(b));
+  return { builtin, custom, missing };
+}
+
+export function unsubscribe({ feeds, widgets }, feed) {
+  return {
+    feeds: feeds.filter((row) => row !== feed),
+    widgets: widgets.map((w) => w.kind === "资讯聚合" && w.feed === feed.url
+      ? { ...w, feed: "" } : w),
+  };
+}
+
 const defaults = {
   version: 1,
   groups: ["工具", "阅读", "娱乐"],

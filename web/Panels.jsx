@@ -1,6 +1,6 @@
 import MusicDeck, { importMusic } from "./MusicDeck";
 import { filterSongs, musicRequest } from "./musicLibrary.js";
-import { previewOnly, feedAddress, missingStarterFeeds } from "../preview/full/runtime.js";
+import { previewOnly, feedAddress, subscriptionRows, unsubscribe } from "../preview/full/runtime.js";
 import { AccessSettings, Management, MemberSettings } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
@@ -69,6 +69,56 @@ function SettingsGroup({ title, children, enabled }) {
     </>
   );
 }
+function SubscriptionList({ d, patch, busy, notify }) {
+  const { builtin, custom, missing } = subscriptionRows(d.feeds);
+  function restore(rows) {
+    const extra = d.feeds.length + rows.length - 20;
+    if (extra > 0) return notify(`最多 20 个订阅，请先腾出 ${extra} 个位置`);
+    return patch({ feeds: [...d.feeds, ...rows] }, false);
+  }
+  function row({ feed, source }) {
+    const title = feed?.title || source?.title || feed.url;
+    return (
+      <div className="line feedRow" key={feed?.url || source.url}>
+        <span>{title}<small>{feed ? "已订阅" : "未订阅"}</small></span>
+        {feed ? (
+          <>
+            <input placeholder="分类" aria-label={title + "分类"} maxLength={32}
+              defaultValue={feed.topic || ""} disabled={busy}
+              onBlur={(event) => {
+                const topic = event.target.value.trim();
+                if (topic !== (feed.topic || ""))
+                  patch({ feeds: d.feeds.map((f) => f === feed ? { ...f, topic } : f) }, false);
+              }} />
+            <button className="pill danger" disabled={busy} aria-label={`删除订阅「${title}」`}
+              onClick={() => {
+                if (confirm(`删除「${title}」订阅？${source ? "以后可以重新订阅。" : ""}`))
+                  patch(unsubscribe(d, feed), false);
+              }}><Trash2 size={15} /> 删除</button>
+          </>
+        ) : (
+          <button className="pill" disabled={busy} aria-label={`订阅「${title}」`}
+            onClick={() => restore([source])}><Plus size={15} /> 订阅</button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <>
+      <h3>内置订阅</h3>
+      <div className="settingsGroup settingFields feedList">
+        {builtin.map(row)}
+        {missing.length > 1 && <button className="pill" disabled={busy}
+          onClick={() => restore(missing)}>恢复全部内置订阅</button>}
+      </div>
+      {custom.length > 0 && <>
+        <h3>自定义订阅</h3>
+        <div className="settingsGroup settingFields feedList">{custom.map(row)}</div>
+      </>}
+    </>
+  );
+}
+
 function Field({ name, children }) {
   return (
     <label className="field">
@@ -212,7 +262,6 @@ function PanelPage({
   const type = modal.type || modal,
     item = modal.item,
     c = d.config || {};
-  const missingFeeds = type === "feeds" ? missingStarterFeeds(d.feeds) : [];
   const [topic,setTopic]=useState("");
   const [plan,reviewImport]=useState(null);
   const [v, set] = useState(
@@ -760,26 +809,7 @@ function PanelPage({
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
       {type === "feeds" && (
         <>
-          {d.feeds.map((f) => (
-            <div className="row line spread" key={f.url}>
-              <span>{f.title}</span>
-              <input placeholder="分类" aria-label={f.title+"分类"} maxLength={32} defaultValue={f.topic||""}
-                onBlur={e=>{const topic=e.target.value.trim();if(topic!==(f.topic||""))patch({feeds:d.feeds.map(row=>row===f?{...f,topic}:row)},false)}}/>
-              {del(() =>
-                patch({ feeds: d.feeds.filter((i) => i.url !== f.url) }, false),
-              )}
-            </div>
-          ))}
-          {missingFeeds.length > 0 && (
-            <div className="row line spread">
-              <span>内置订阅 · {missingFeeds.map((f) => f.title).join("、")}</span>
-              <button className="pill" disabled={busy || loading} onClick={() => {
-                if (d.feeds.length + missingFeeds.length > 20)
-                  return notify(`最多 20 个订阅，请先腾出 ${missingFeeds.length} 个位置`);
-                return patch({ feeds: [...d.feeds, ...missingFeeds] }, false);
-              }}>恢复内置订阅</button>
-            </div>
-          )}
+          <SubscriptionList d={d} patch={patch} notify={notify} busy={busy || loading} />
           <SettingsGroup title="添加订阅" enabled={desktopSettings}>
             {input("订阅名称", a, put)}
             {input("订阅分类（选填）", topic, setTopic)}

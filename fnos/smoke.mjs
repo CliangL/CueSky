@@ -129,7 +129,12 @@ export async function smoke(socketPath, restart) {
     let current = state;
     for (const revision of [0, 1]) {
       forwardOrigin = revision === 1;
-      const edited = await demoApi("state", { ...current, groups: ["QA"], items: [{...item, name: item.name + revision}] }, "PUT");
+      const group = revision ? "QA改名" : "QA";
+      const feeds = revision ? [] : state.feeds.slice(0, 1);
+      assert.equal(feeds.length, 1 - revision);
+      const items = [{ ...item, group, name: item.name + revision }];
+      if (!revision) items.push({ ...item, id: "test2", name: "待删除" });
+      const edited = await demoApi("state", { ...current, groups: [group], items, feeds }, "PUT");
       calls.length = 0;
       const result = await syncDesktop(edited);
       assert.equal(result?.notice, "");
@@ -153,6 +158,10 @@ export async function smoke(socketPath, restart) {
       current = await demoApi("state");
       assert.equal(current._sync.revision, revision + 1);
       assert.equal(current.items[0].name, item.name + revision);
+      assert.equal(current.items[0].group, group);
+      assert.equal(current.items.length, items.length);
+      assert.deepEqual(current.groups, [group]);
+      assert.deepEqual(current.feeds, feeds);
     }
     await api("profile/logout", {});
     admin = true;
