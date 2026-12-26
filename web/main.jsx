@@ -3,7 +3,7 @@ import { fastCatalogue, installed as openings } from "./landscape/opening-index.
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
 import { previews, refreshCatalogue, previewOnly } from "../preview/full/runtime.js";
-import { DevicePage, useDeviceConnections } from "./DeviceConnections";
+import { DevicePage, deviceConnections } from "./DeviceConnections";
 import { Images } from "lucide-react";
 import "../preview/full/desktop.css";
 import { phoneScene, wallpaper } from "./wallpaper";
@@ -299,7 +299,7 @@ function Desktop({ initial, locked }) {
       return desktopState({ ...initial, config });
     }),
     [wallpapers, listWallpapers] = useState(initial.config?.wallpapers),
-    [page, go] = useState(0),
+    [panel, go] = useState(null),
     [mobile, setMobile] = useState(phoneViewport.matches),
     [modal, open, linkedScene, exitPreview, refreshLink] = usePublicModal(),
     [edit, mode] = useState(false),
@@ -324,12 +324,15 @@ function Desktop({ initial, locked }) {
     timeout.current = setTimeout(() => toast(""), 3600);
   };
   const network = useLan(d);
-  const connections = useDeviceConnections(d.ownerDesktop);
+  const connections = deviceConnections(d.deviceLinks);
+  // A restored or synced address must never navigate an already open frame.
+  const selectedPanel = panel && connections[panel.index - 1];
+  const page = selectedPanel?.enabled && selectedPanel.href === panel.href ? panel.index : 0;
   const connection = connections[page - 1];
   useEffect(() => {
-    if (page && !connection?.enabled) go(0);
-  }, [page, connection]);
-  const m = useMusic(d, notify),
+    if (panel && !page) go(null);
+  }, [panel, page]);
+  const m = useMusic(d, notify, p => patch(p, false)),
     c = d.config || {},
     place = preview || c,
     { live, notice } = useWeather(place.lat, place.lon),
@@ -919,7 +922,7 @@ function Desktop({ initial, locked }) {
         </>
       ) : (
         <nav className="glass deviceNav" aria-label="页面导航">
-          {pages.map(({ name, Icon, enabled }, i) => {
+          {pages.map(({ name, Icon, enabled, href }, i) => {
             if (!enabled) return null;
             return (
               <button
@@ -929,7 +932,7 @@ function Desktop({ initial, locked }) {
                 className={page === i ? "on" : ""}
                 aria-current={page === i ? "page" : undefined}
                 onClick={() =>
-                  i === 0 && !page ? deskScroller().scrollTo(0, 0) : go(i)
+                  i === 0 && !page ? deskScroller().scrollTo(0, 0) : go(i ? { index: i, href } : null)
                 }
               >
                 <Icon size={20} strokeWidth={1.8} aria-hidden="true" />

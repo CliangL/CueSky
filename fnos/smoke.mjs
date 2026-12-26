@@ -146,7 +146,7 @@ export async function smoke(socketPath, restart) {
     assert.equal(state._sync.revision, 0);
     assert.equal(state.syncMode, undefined);
     const exported = await exportUserBackup(state);
-    assert.deepEqual(Object.keys(JSON.parse(exported)).sort(), ["checksum", "desktop", "format", "icons", "scene"]);
+    assert.deepEqual(Object.keys(JSON.parse(exported)).sort(), ["checksum", "desktop", "format", "icons", "musicFavorites", "scene"]);
     assert.equal(readUserBackup(exported).members, undefined);
     assert(!exported.includes(owner.password));
     const item = { id: "test1", name: "收藏验收", url: "https://example.com/", lan:"http://localhost:8080/", group: "QA" };
@@ -166,7 +166,8 @@ export async function smoke(socketPath, restart) {
       assert.deepEqual(calls.map(c => c.method + " " + c.path), [
         "GET /api/profile/desktop", "GET /api/gateway/write-token", "POST /api/profile/desktop", "GET /api/profile/desktop",
       ]);
-      assert.equal(calls[0].version, "owner." + revision);
+      assert.equal(calls[0].version, revision ? "owner." + revision + "." + current._sync.baseHash : "owner.0");
+      assert.match(result.state._sync.baseHash, /^[a-f0-9]{64}$/);
       assert(calls[1].signal && calls[1].signal === calls[2].signal);
       if (revision === 0 && restart) {
         await restart();

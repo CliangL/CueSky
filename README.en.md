@@ -133,7 +133,7 @@ On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a
 1. **First connection.** Docker and Node listen on the host's loopback address by default. [Connect over SSH and set a password](community/SERVER.md#在电脑上通过-ssh-打开-nas) before enabling [HTTPS on your LAN](community/SERVER.md#局域网-https). For the [native fnOS app](fnos/README.md), use an fnOS administrator session to set the first password and sign in.
 2. **Family access.** In Settings → Access & password (访问与密码), choose [public or password access](community/SERVER.md#访问与管理). Public access lets family members open the desktop without signing in. **Signing in grants full administrative rights**, including changing the password and deleting shared wallpapers.
 3. **Wallpapers.** The release image includes Alpine Lake. In Wallpaper & Weather (壁纸与天气), administrators can download Jiangnan, import `.cuesky` files and manage updates. Select a wallpaper and click Apply to desktop (应用到桌面).
-4. **Devices.** Add your own monitoring and network topology URLs under Monitoring & devices (监控与设备). Both connections are off by default and saved in this browser only.
+4. **Devices.** Add your own monitoring and network topology URLs under Monitoring & devices (监控与设备). Both connections are off by default. Personal backups include these URLs. Signed-in devices on the same instance sync them.
 
 ## FAQ
 

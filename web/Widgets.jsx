@@ -370,16 +370,20 @@ function useSongIds(key, limit) {
   useEffect(() => {
     try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* session only */ }
   }, [ids, key]);
-  return [ids, (id, toggle = false) => set(previous => {
+  return [ids, id => set(previous => {
     const others = previous.filter(old => old !== id);
-    return toggle && others.length < previous.length ? others : [id, ...others].slice(0, limit);
+    return [id, ...others].slice(0, limit);
   })];
 }
 
-export function useMusic(d, notify) {
+export function useMusic(d, notify, savePreferences) {
   const scope = d.ownerDesktop ? "owner" : previewOnly ? "preview" : "guest";
   const [history, remember] = useSongIds("cuesky.history." + scope, 100);
-  const [favorites, star] = useSongIds("cuesky.favorites." + scope, 10000);
+  const favorites = d.musicFavorites ?? [];
+  function favorite(id) {
+    const next = favorites.includes(id) ? favorites.filter(old => old !== id) : [id, ...favorites];
+    return savePreferences({ musicFavorites: next.slice(0, 10000) });
+  }
   const audio = useRef(null),
     [track, select] = useState(null),
     [play, playing] = useState(false),
@@ -463,7 +467,7 @@ export function useMusic(d, notify) {
     audio,
     current,
     tracks,
-    nas, updateNas, history, favorites, favorite: id => star(id, true),
+    nas, updateNas, history, favorites, favorite,
     play,
     time,
     duration,

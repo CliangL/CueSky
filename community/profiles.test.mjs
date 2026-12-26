@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { openProfiles, purgeLegacyProfiles } from "./profiles.mjs";
 import { traffic, monitor } from "./metrics.mjs";
 import { createCueServer } from "./server.mjs";
-import { portable } from "../web/desktopBackup.js";
+import { accountProfile, portable } from "../web/desktopBackup.js";
 
 function directory(t) {
   const dir = mkdtempSync(join(tmpdir(), "desktop-"));
@@ -172,7 +172,8 @@ async function start(t, dataDir) {
   const origin = "http://127.0.0.1:" + server.address().port;
   const stop = () => server.listening && new Promise(resolve => server.close(resolve));
   t.after(stop);
-  const request = (path, cookie = "", data, headers) => fetch(origin + "/api/" + path, {
+  const send = fetch;
+  const request = (path, cookie = "", data, headers) => send(origin + "/api/" + path, {
     method: data ? "POST" : "GET",
     headers: {
       origin, cookie, "Content-Type": "application/json",
@@ -180,7 +181,7 @@ async function start(t, dataDir) {
     },
     body: data ? JSON.stringify(data) : undefined,
   });
-  return {request, stop};
+  return {request, stop, origin};
 }
 function cookie(response) {
   assert.equal(response.status, 200);
@@ -279,14 +280,114 @@ test("default desktop requires a login, survives restart and detects stale edits
   await stop();
   const {request: restored} = await start(t, dataDir);
   const login = cookie(await restored("account/login", "", credentials));
-  assert.deepEqual(await (await restored(path, login)).json(), {...empty, revision: 1, doc});
+  const loaded = await restored(path, login);
+  const baseHash = loaded.headers.get("X-CueSky-Base");
+  assert.match(baseHash, /^[a-f0-9]{64}$/);
+  assert.deepEqual(await loaded.json(), {...empty, revision: 1, doc});
   const version = value => restored(path, login, undefined, {"X-CueSky-Version":value}).then(r=>r.json());
   assert.deepEqual(await version("identity"), {user:null, owner:true, identityOnly:true});
-  assert.deepEqual(await version("owner.1"), {user:null, owner:true, revision:1});
+  assert.deepEqual(await version("owner.1." + baseHash), {user:null, owner:true, revision:1});
+  // A missing or stale baseline must force a full read, including after a
+  // database restore that reused the same revision.
+  assert.deepEqual(await version("owner.1"), {...empty, revision: 1, doc});
+  assert.deepEqual(await version("owner.1." + "a".repeat(64)), {...empty, revision: 1, doc});
   assert.deepEqual(await version("other.1"), {...empty, revision: 1, doc});
-  const next = {...change, revision: 1};
+  const next = {...change, revision: 1, baseHash};
+  for (const stale of [undefined, "a".repeat(64)]) {
+    const refused = await restored(path, login, {...next, baseHash: stale});
+    assert.equal(refused.status, 409);
+  }
   const results = await Promise.all([restored(path,login,next),restored(path,login,next)]);
   assert.deepEqual(results.map(r=>r.status).sort(), [200,409]);
   assert.equal((await version("owner.1")).revision, 2);
   assert.deepEqual(await (await restored(path, admin)).json(), {user:null});
+});
+
+test("two sessions preserve private links across a same-revision restore and refuse stale choices", async t => {
+  const dir = directory(t);
+  const { request, origin } = await start(t, dir);
+  const credentials = { password: randomUUID() };
+  const a = { cookie: cookie(await request("account/setup", "", credentials)), cache: new Map() };
+  const b = { cookie: cookie(await request("account/login", "", credentials)), cache: new Map() };
+  const db = new DatabaseSync(dbFile(dir));
+  t.after(() => db.close());
+  const feed = "https://example.com/feed?token=subscription";
+  const monitor = { href: "https://example.com/dashboard?signature=panel", enabled: false };
+  a.cache.set("cuesky.device-links.v1.owner", JSON.stringify({ monitor }));
+  const initial = { ...accountProfile({
+    groups: ["Desk"], engine: "Google", config: { city: "成都" },
+    items: [{ id:"one", name:"A", group:"Desk", url:"https://example.com/?token=share",
+      lan:"http://localhost:8800/?keyword=example" }],
+    feeds: [{ title:"Feed", url:feed }], widgets: [{ id:"news", kind:"资讯聚合", feed }],
+  }), icons: {} };
+  delete initial.desktop.deviceLinks;
+  db.prepare("INSERT INTO owner_desktop VALUES ('owner',5,?)").run(JSON.stringify(initial));
+
+  // Serve real desktop GET/POST requests from two separate browser stores.
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  let active = a;
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: k => active.cache.get(k) ?? null, setItem: (k, v) => active.cache.set(k, v),
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const send = fetch;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/catalog.json") return Response.json({ wallpapers: [] });
+    if (url === "/api/runtime") return Response.json({ accounts: true });
+    if (url === "/api/desktop-starter") return new Response(null, { status: 204 });
+    assert.equal(url, "/api/profile/desktop");
+    return send(origin + url, { ...options, headers: { ...options.headers, origin, cookie: active.cookie } });
+  });
+  const A = await import("../preview/full/runtime.js?cold-a");
+  const B = await import("../preview/full/runtime.js?cold-b");
+  const save = (rt, state, patch) => rt.demoApi("state", { ...state, ...patch }, "PUT");
+  const first = await A.demoApi("state");
+  assert.equal(first._sync.dirty, true);
+  const edited = await save(A, first, { config: { ...first.config, city: "深圳" } });
+  const other = structuredClone(initial);
+  other.desktop.items.push({ ...initial.desktop.items[0], id:"two", name:"B" });
+  const swap = db.prepare("UPDATE owner_desktop SET content=? WHERE member='owner'");
+  swap.run(JSON.stringify(other)); // restored backup also has revision 5
+  const merged = await A.syncDesktop(edited);
+  assert.equal(merged.notice, "");
+  assert.equal(merged.state._sync.revision, 6);
+  assert.equal(merged.state.config.city, "深圳");
+  assert.deepEqual(merged.state.items, other.desktop.items);
+  assert.deepEqual(merged.state.deviceLinks, { monitor });
+  const topology = { href: "https://example.com/map?token=shared", enabled: true };
+  const links = { monitor, topology };
+  const panels = await A.syncDesktop(await save(A, merged.state, { deviceLinks: links }));
+  assert.equal(panels.notice, "");
+
+  active = b;
+  const second = await B.demoApi("state");
+  assert.deepEqual(second.deviceLinks, links);
+  const changed = await B.syncDesktop(await save(B, second, { config: { ...second.config, city: "上海" } }));
+  assert.equal(changed.notice, "");
+  active = a;
+  assert.equal((await request("account/logout", a.cookie, {})).status, 200);
+  a.cookie = cookie(await request("account/login", "", credentials));
+  const back = await A.demoApi("state");
+  assert.equal(back.config.city, "上海");
+  assert.deepEqual(back.items, other.desktop.items);
+  assert.equal(back.feeds[0].url, feed);
+  assert.equal(back.widgets[0].feed, feed);
+  assert.deepEqual(back.deviceLinks, links);
+
+  const dirty = await save(A, back, { config: { ...back.config, city: "重庆" } });
+  const current = () => db.prepare("SELECT revision,content FROM owner_desktop").get();
+  const restored = JSON.parse(current().content);
+  restored.desktop.config.city = "北京";
+  swap.run(JSON.stringify(restored));
+  const conflict = await A.syncDesktop(dirty);
+  assert.equal(conflict.conflict, back._sync.revision);
+  restored.desktop.config.city = "南京";
+  swap.run(JSON.stringify(restored));
+  const stale = await A.syncDesktop(dirty, { local: true, revision: conflict.conflict });
+  assert.equal(stale.conflict, conflict.conflict);
+  assert.deepEqual(JSON.parse(current().content), restored);
+  assert.equal((await A.demoApi("state")).config.city, "重庆");
 });

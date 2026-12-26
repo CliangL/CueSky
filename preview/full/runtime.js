@@ -60,18 +60,7 @@ const defaults = {
   tracks: [],
   feeds: starterFeeds,
   engine: "Google",
-  config: {
-    city: "杭州",
-    region: "浙江省 · 中国",
-    lat: 30.27,
-    lon: 120.16,
-    landscape: true,
-    weatherFx: true,
-    opacity: 100,
-    shade: 0,
-    idleSeconds: 15,
-    iconGlass: { enabled: true, transparency: 29, frost: 0.5, tone: "color" },
-  },
+  config: defaultPreferences,
 };
 
 // Only replace the untouched legacy samples, never a visitor's own arrangement.
@@ -365,10 +354,11 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
   }
 }
 
-import { accountProfile, publicLink as portableLink, restoreDesktop, validateProfile, mergeProfile,
+import { defaultPreferences, accountProfile, publicLink as portableLink, restoreDesktop, validateProfile, mergeProfile,
   userDocument, userFormat, legacyFormat, parseUserDocument, decodeFile, backupLimit, userLimit } from "../../web/desktopBackup.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { clearLegacyDesktop } from "../../web/clearLegacyDesktop.js";
+import { legacyDeviceLinks } from "../../web/deviceLinks.js";
 
 const fingerprint = str => Array.from(sha256(new TextEncoder().encode(str)),
   byte => byte.toString(16).padStart(2, "0")).join("");
@@ -388,11 +378,14 @@ async function remoteDesktop(sync, body, beforeSend) {
   const response = body ? await postApi(desktopPath, body, { signal, beforeSend })
     : await fetch(appPath(desktopPath), {
       cache: "no-store", redirect: "error", signal,
-      headers: sync ? {"X-CueSky-Version": "owner." + sync.revision} : {},
+      headers: sync ? { "X-CueSky-Version": "owner." + sync.revision +
+        (sync.base && /^[a-f0-9]{64}$/.test(sync.baseHash) ? "." + sync.baseHash : "") } : {},
     });
   if (!response.ok) throw Object.assign(Error("同步未完成"),{status:response.status});
   if (!body && !sync && response.status === 204) return null;
-  return response.json();
+  const result = await response.json();
+  if (!body && isOwner(result)) result.baseHash = response.headers.get("X-CueSky-Base");
+  return result;
 }
 function writeCache(state) {
   const json = JSON.stringify(state,(_,v)=>reverse.get(v)??v);
@@ -425,6 +418,9 @@ function preserveSelection(d, doc) {
   const sync = d._sync;
   if (doc.scene !== null && sync && Object.hasOwn(sync, "fallback") &&
       (d.config.wall ?? null) === sync.fallback) doc.scene = sync.base.scene;
+  if (sync && Object.hasOwn(sync, "mobileFallback") &&
+      (d.config.mobileScene ?? "") === sync.mobileFallback)
+    doc.desktop.config.mobileScene = sync.base.desktop.config.mobileScene;
   return doc;
 }
 async function accountDocument(d) {
@@ -441,11 +437,12 @@ async function accountDocument(d) {
 }
 // Keep only fingerprints for three-way comparison in localStorage. The
 // original and the restored images live in this identity's IndexedDB.
-function synced(doc, revision, state) {
+function synced(doc, revision, state, baseHash) {
   const { icons, ...base } = doc;
   const hashes = icons && Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, fingerprint(v)]));
-  return { revision, base, hashes,
-    ...(missingScene(doc.scene) && { fallback: state.config.wall ?? null }) };
+  return { revision, base, hashes, baseHash,
+    ...(missingScene(doc.scene) && { fallback: state.config.wall ?? null }),
+    ...(missingMobileScene(doc.desktop.config.mobileScene) && { mobileFallback: state.config.mobileScene ?? "" }) };
 }
 function unchangedDesktop(state, sync) {
   if (JSON.stringify(state._sync) !== JSON.stringify(sync)) return false;
@@ -464,6 +461,7 @@ function commonBase(sync, local, remote) {
 async function applyDoc(doc, local) {
   const { desktop, scene, icons } = validateProfile(doc, true);
   const updated = restoreDesktop(desktop, local);
+  restorePhoneChoice(desktop, updated.config, local.config);
   for (const p of doc.routes ? [] : local.searchProviders ?? []) {
     if (portableLink(p.template) || updated.searchProviders?.some(v => v.name === p.name)) continue;
     (updated.searchProviders ??= []).push(p);
@@ -523,6 +521,12 @@ async function loadDesktop() {
     slots.clear(); reverse.clear(); thumbnails.clear();
   }
   const stored=savedState();
+  if (!stored.musicFavorites) {
+    const scope = ownerSession() ? "owner" : previewOnly ? "preview" : "guest";
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem("cuesky.favorites." + scope)); } catch {}
+    stored.musicFavorites = Array.isArray(saved) ? saved.slice(0, 10000) : [];
+  }
   // An explicit empty list may be intentional, even on a synced desktop.
   stored.feeds ??= structuredClone(starterFeeds);
   const state=await restoreMedia(stored.ownerDesktop ? stored : withStarter(stored,items));
@@ -533,10 +537,16 @@ async function loadDesktop() {
   if (previewOnly && previews.home && !Object.hasOwn(state.config,"wall"))
     state.config=publicConfig({...state.config,wall:previews.home},catalog);
   if (remote?.owner) state.ownerDesktop=true;
+  state.deviceLinks ??= previewOnly ? {} : legacyDeviceLinks(ownerSession());
+  const importLinks = !stored.deviceLinks && Object.keys(state.deviceLinks).length > 0;
   delete state.syncMode;
   if (!ownerSession()) { delete state._sync; return state; }
   if (state._sync?.dirty) {
-    if (!state._sync.base) state._sync.base = accountProfile(state);
+    if (!state._sync.base) {
+      // No common ancestor: read both full copies before considering a write.
+      state._sync.base = accountProfile(state);
+      state._sync.compare = true;
+    }
     return state;
   }
   const legacyOwner = !stored._sync && (stored.ownerDesktop || stored.version > 1);
@@ -557,16 +567,31 @@ async function loadDesktop() {
   if (remote.doc) {
     // A read in another tab must not bump this tab's optimistic edit version.
     // Also compare the full base and icon digests: a restored DB may reuse a revision.
-    if (unchangedDesktop(state, synced(remote.doc, remote.revision, state))) return state;
-    const updated = await applyDoc(remote.doc, state);
+    const doc = validateProfile(remote.doc, true);
+    if (!importLinks && unchangedDesktop(state, synced(doc, remote.revision, state, remote.baseHash))) return state;
+    const updated = await applyDoc(doc, state);
+    const sync = synced(doc, remote.revision, updated, remote.baseHash);
+    if (importLinks) {
+      // Preserve the server desktop when importing the old browser-only links.
+      // A different address for the same panel requires the existing choice.
+      const server = doc.desktop.deviceLinks ?? {};
+      updated.deviceLinks = { ...server, ...state.deviceLinks };
+      for (const [id, link] of Object.entries(state.deviceLinks)) {
+        const current = server[id];
+        if (current?.href === link.href && current.enabled === link.enabled) continue;
+        sync.dirty = true;
+        if (current) sync.compare = true;
+      }
+    }
     if (!canSync(state) || savedState().version !== state.version) throw Error("另一个标签页已保存修改，请刷新");
-    return storeProfile(updated, synced(remote.doc, remote.revision, updated));
+    return storeProfile(updated, sync);
   }
-  state._sync = { base: accountProfile(state), revision: 0 };
+  state._sync = { base: accountProfile(state), revision: 0, ...(importLinks && {dirty: true}) };
   return state;
 }
 
 let checking = false;
+const conflicts = new WeakMap();
 export async function syncDesktop(state, choice, ready = () => true) {
   if (!canSync(state) || !state._sync || checking) return;
   checking = true;
@@ -586,9 +611,17 @@ export async function syncDesktop(state, choice, ready = () => true) {
     const remote = await remoteDesktop(sync.compare ? null : sync);
     if (!isOwner(remote)) { location.reload(); return; }
     if (stale() || !ready()) return;
-    let updated = state, revision = remote.revision, base = remote.doc;
+    let { revision, baseHash } = remote;
+    // Old servers only compare the revision. Keep pending edits local until
+    // both sides can condition a write on the same document.
+    if (revision ? !/^[a-f0-9]{64}$/.test(baseHash) : baseHash !== "empty")
+      return { notice: "无法核对服务器版本，已保留本机桌面" };
+    if (revision && !remote.doc && (!sync.base || sync.baseHash !== baseHash || sync.revision !== revision))
+      throw Error("缺少同步基线");
+    if (remote.doc) remote.doc = validateProfile(remote.doc, true);
+    let updated = state, base = remote.doc;
     let write = sync.dirty, merged;
-    if (revision !== sync.revision || (sync.compare && remote.doc)) {
+    if (revision !== sync.revision || remote.doc) {
       if (!remote.doc) {
         if (!choice?.local || choice.revision !== 0)
           return { notice: "账号桌面为空，已保留本机修改。是否重新上传？", conflict: 0 };
@@ -600,8 +633,10 @@ export async function syncDesktop(state, choice, ready = () => true) {
           if (sync.compare && JSON.stringify(local) !== JSON.stringify(remote.doc)) throw Error();
           merged = sync.compare ? local : mergeProfile(commonBase(sync, local, remote.doc), local, remote.doc, true);
         } catch {
-          if (!choice || choice.revision !== revision)
+          if (!choice || choice.revision !== revision || conflicts.get(state) !== baseHash) {
+            conflicts.set(state, baseHash);
             return { notice: "本机与账号桌面不同。两份均已保留，请选择。", conflict: revision };
+          }
           const json = choice.local ? encodeBackup({ format: userFormat, desktop: remote.doc.desktop,
             scene: remote.doc.scene, icons: remote.doc.icons ?? {} }) :
             await exportUserBackup(state);
@@ -615,16 +650,17 @@ export async function syncDesktop(state, choice, ready = () => true) {
     if (write) {
       base = merged ?? await accountDocument(updated);
       if (stale() || !ready()) return;
-      const ack = await remoteDesktop(null, { id: "owner", revision, doc: base }, () => !stale() && ready());
+      const ack = await remoteDesktop(null, { id: "owner", revision, baseHash, doc: base }, () => !stale() && ready());
       if (stale()) return;
       const read = await remoteDesktop();
       if (!isOwner(read) || ack.revision !== revision + 1 || read.revision !== ack.revision ||
-          JSON.stringify(read.doc) !== JSON.stringify(base))
+          !read.baseHash || JSON.stringify(read.doc) !== JSON.stringify(base))
         return { notice: "账号回读未确认，已保留本机修改" };
       revision = read.revision;
+      baseHash = read.baseHash;
     }
     if (stale() || !ready()) return;
-    return { state: storeProfile(updated, synced(base, revision, updated)), notice: "" };
+    return { state: storeProfile(updated, synced(base, revision, updated, baseHash)), notice: "" };
   } catch (error) {
     if (error.status === 401) { location.reload(); return; }
     return { notice: error.status === 400 || !error.status && !(error instanceof TypeError) && error.name !== "TimeoutError"
@@ -649,8 +685,8 @@ export function readUserBackup(json) {
   return parseUserDocument(text);
 }
 export function cleanVersion(json) {
-  const { desktop, scene, icons } = readUserBackup(json);
-  return encodeBackup({ format: userFormat, desktop, scene, icons });
+  const { desktop, scene, icons, musicFavorites } = readUserBackup(json);
+  return encodeBackup({ format: userFormat, desktop, scene, icons, ...(musicFavorites && { musicFavorites }) });
 }
 export async function exportUserBackup(d) {
   if (!matchesState(d)) throw Error("登录状态已改变，请刷新");
@@ -679,38 +715,58 @@ export async function exportUserBackup(d) {
   return encodeBackup(doc);
 }
 export const missingScene = scene => !!scene && !catalog.wallpapers.some(w => w.wall === scene);
-export async function restoreUserBackup({ desktop, scene, icons, media }, current) {
+const missingMobileScene = scene => !!scene && scene !== "alpine" &&
+  !catalog.wallpapers.some(w => w.wall === scene && w.wallSky?.path === scene);
+
+function restorePhoneChoice(desktop, config, current) {
+  const choice = desktop.config.mobileScene;
+  if (missingMobileScene(choice) || choice === undefined) {
+    config.mobileScene = current.mobileScene ?? "";
+    return;
+  }
+  // A fixed choice or an explicit "follow desktop" replaces a local override.
+  if (!desktop.deviceLinks && !choice && current.mobileWall) return;
+  config.mobileWall = "";
+  delete config.mobileWallSky;
+  delete config.mobileWallSize;
+}
+
+async function availableFavorites(ids, current) {
+  const available = new Set((current.tracks ?? []).filter(t => t.src?.startsWith("blob:")).map(t => t.id));
+  if (current.ownerDesktop && ids.some(id => id.startsWith("nas-"))) {
+    const response = await fetch(appPath("/api/music"), {
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw Error("暂时无法核对曲库，已保留当前桌面");
+    for (const track of (await response.json()).songs) available.add(track.id);
+  }
+  return ids.filter(id => available.has(id));
+}
+
+export async function restoreUserBackup({ desktop, scene, icons, media, musicFavorites }, current) {
   if (!matchesState(current)) throw Error("登录状态已改变，请刷新");
-  const next = restoreDesktop(desktop, current);
+  const next = restoreDesktop(desktop, current, true);
+  if (musicFavorites) next.musicFavorites = await availableFavorites(musicFavorites, current);
   for (const item of next.items) {
-    const old = current.items.find(i => i.id === item.id);
     if (icons[item.id]) item.icon = (await addImage(asBlob(icons[item.id]))).path;
-    if (!item.url && old?.url && !portableLink(old.url)) item.url = old.url;
-    if (!Object.hasOwn(item, "lan") && old?.lan && old.url === item.url) item.lan = old.lan;
+    // Older files could omit a filtered URL. New files preserve explicit deletions.
+    if (!desktop.deviceLinks) {
+      const old = current.items.find(i => i.id === item.id);
+      if (!item.url && old?.url && !portableLink(old.url)) item.url = old.url;
+      if (!Object.hasOwn(item, "lan") && old?.lan && old.url === item.url) item.lan = old.lan;
+    }
   }
   if (scene !== null && !missingScene(scene)) {
     const row = catalog.wallpapers.find(w => scene && w.wall === scene);
     Object.assign(next.config, { wall: scene, wallSky: row?.wallSky, wallSize: row?.wallSize });
   }
-  for (const key of ["wall", "mobileWall"]) {
-    if (!media[key]) continue;
-    const { path, size } = await addImage(asBlob(media[key]));
-    Object.assign(next.config, { [key]: path, [key+"Size"]: size, [key+"Sky"]: undefined });
-  }
+  restorePhoneChoice(desktop, next.config, current.config);
+  // Legacy media is validated on read, never installed by restoring preferences.
   for (const w of next.widgets) {
     const album = media.albums?.[w.id];
-    if (!album) continue;
-    w.photos = [];
-    w.photoInterval = album.interval;
-    for (const data of album.photos) w.photos.push((await addImage(asBlob(data), true)).path);
+    if (album) w.photoInterval = album.interval;
   }
-  if (media.tracks) {
-    next.tracks = [];
-    for (const { src, cover, ...track } of media.tracks) {
-      const url = await getMedia(mediaPrefix + localId(), asBlob(src, true));
-      next.tracks.push({ ...track, src: url, url, ...(cover && { cover: (await addImage(asBlob(cover))).path }) });
-    }
-  }
+  if (!matchesState(current)) throw Error("登录状态已改变，请刷新");
   return next;
 }
 

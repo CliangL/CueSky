@@ -12,12 +12,15 @@ function summary(d) {
     d.widgets.length +
     " 个小组件 · " +
     d.feeds.length +
-    " 个订阅"
+    " 个订阅" +
+    (d.deviceLinks ? " · " + Object.keys(d.deviceLinks).length + " 个设备地址" : "")
   );
 }
 
 export default function DesktopBackup({ d, patch, busy }) {
   const file = useRef(null);
+  const warning = useRef(null);
+  const [selected, selectVersion] = useState(null);
   const [candidate, preview] = useState(null);
   const [status, report] = useState("");
   const [reading, wait] = useState(false);
@@ -52,7 +55,13 @@ export default function DesktopBackup({ d, patch, busy }) {
       report("已删除版本");
     });
   }
-  function download(row) {
+  function requestDownload(row = null) {
+    selectVersion(row);
+    warning.current.showModal();
+  }
+  function download() {
+    warning.current.close();
+    const row = selected;
     run(async () => {
       const json = row ? cleanVersion(await versionFile(row.key)) : await exportUserBackup(d);
       const a = document.createElement("a");
@@ -127,7 +136,7 @@ export default function DesktopBackup({ d, patch, busy }) {
             >
               预览
             </button>
-            <button className="pill" disabled={disabled} onClick={() => download(row)}>下载</button>
+            <button className="pill" disabled={disabled} onClick={() => requestDownload(row)}>下载</button>
             <button
               className="pill backupDelete"
               disabled={disabled}
@@ -145,7 +154,7 @@ export default function DesktopBackup({ d, patch, busy }) {
             {summary(d)}
             {d.ownerDesktop && <small>{desktopStatus(d)}</small>}
           </div>
-          <button className="pill" onClick={() => download()} disabled={disabled}>
+          <button className="pill" onClick={() => requestDownload()} disabled={disabled}>
             <Download size={15} /> 导出备份
           </button>
         </div>
@@ -170,14 +179,27 @@ export default function DesktopBackup({ d, patch, busy }) {
           </button>
         </div>
       </div>
+      <dialog
+        className="wcConfirm"
+        ref={warning}
+        aria-labelledby="backup-question"
+        aria-describedby="backup-warning"
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <strong id="backup-question">{selected ? "下载本机版本？" : "导出当前桌面？"}</strong>
+        <p id="backup-warning">备份文件为明文 JSON，可能包含内网地址和敏感链接，请妥善保管。</p>
+        <div>
+          <button type="button" className="pill" onClick={() => warning.current.close()}>取消</button>
+          <button type="button" className="primary" disabled={disabled} onClick={download}>确认下载</button>
+        </div>
+      </dialog>
       {candidate && (
         <div className="settingsGroup">
           <div className="prefRow">
             <div>
               {candidate.name || "导入桌面"} · 将替换当前配置
               <small>{summary(candidate.data.desktop)} · {Object.keys(candidate.data.icons).length} 个图标</small>
-              {!!Object.keys(candidate.data.media).length && <small>旧备份含个人媒体，恢复将替换对应内容。</small>}
-              {d._sync && <small>恢复后自动同步到服务器。</small>}
+              <small>{d._sync ? "恢复后将同步到登录同一服务的设备。" : "仅恢复到本机。"}</small>
             </div>
           </div>
           <div className="prefRow">

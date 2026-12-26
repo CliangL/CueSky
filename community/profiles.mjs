@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, backupLimit } from "../web/desktopBackup.js";
@@ -97,7 +98,11 @@ export function openProfiles(dataDir) {
 }
 
 export function desktopApi(db, signedIn) {
-  async function action(req) {
+  // A restored database may reuse a revision. Check the previous document
+  // in the UPDATE itself, including changes after the client's last read.
+  const digest = content => createHash("sha256").update(content).digest("hex");
+  db.function("desktop_hash", { deterministic: true }, digest);
+  async function action(req, res) {
     if (req.method === "GET") {
       if (!signedIn(req)) return { user: null };
       const version = req.headers["x-cuesky-version"];
@@ -107,10 +112,13 @@ export function desktopApi(db, signedIn) {
         "SELECT revision,content FROM owner_desktop WHERE member='owner'",
       ).get();
       const revision = row?.revision || 0;
+      const hash = row ? digest(row.content) : "empty";
+      res.setHeader("X-CueSky-Base", hash);
+      const unchanged = row && version === "owner." + revision + "." + hash;
       return {
         ...identity,
         revision,
-        ...(version === "owner." + revision ? {} : { doc: row ? JSON.parse(row.content) : null }),
+        ...(unchanged ? {} : { doc: row ? JSON.parse(row.content) : null }),
       };
     }
     requireThat(req.method === "POST", 405, "不支持的请求方式");
@@ -125,7 +133,7 @@ export function desktopApi(db, signedIn) {
       "请从当前站点操作",
     );
     requireThat(signedIn(req), 401, "请先登录");
-    const { id, revision, doc } = await jsonBody(req, backupLimit + 1024);
+    const { id, revision, doc, baseHash } = await jsonBody(req, backupLimit + 1024);
     // Check again after the upload, including the identity from older clients.
     requireThat(signedIn(req) && id === "owner", 401, "请刷新后重新登录");
     requireThat(Number.isSafeInteger(revision) && revision >= 0, 400, "版本无效");
@@ -138,11 +146,13 @@ export function desktopApi(db, signedIn) {
       400,
       "桌面格式无效或过大",
     );
+    requireThat(!revision || (typeof baseHash === "string" && /^[a-f0-9]{64}$/.test(baseHash)),
+      409, "请重新读取桌面");
     const result = revision === 0
       ? db.prepare("INSERT OR IGNORE INTO owner_desktop VALUES ('owner',1,?)").run(content)
       : db.prepare(
-          "UPDATE owner_desktop SET revision=revision+1,content=? WHERE member='owner' AND revision=?",
-        ).run(content, revision);
+          "UPDATE owner_desktop SET revision=revision+1,content=? WHERE member='owner' AND revision=? AND desktop_hash(content)=?",
+        ).run(content, revision, baseHash);
     requireThat(result.changes === 1, 409, "桌面已更新");
     return { revision: revision + 1 };
   }
@@ -151,7 +161,7 @@ export function desktopApi(db, signedIn) {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     try {
-      res.end(JSON.stringify(await action(req)));
+      res.end(JSON.stringify(await action(req, res)));
     } catch (error) {
       req.resume();
       res.statusCode = error instanceof RequestError ? error.status : 500;

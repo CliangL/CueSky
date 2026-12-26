@@ -401,11 +401,124 @@ test('private account links never enter the public projection or accept credenti
   assert.equal(validateProfile(doc,true).desktop.items[0].lan,d.items[0].lan);
   assert.throws(()=>validateProfile(doc));
   assert.doesNotMatch(JSON.stringify(portable(d)), /localhost/);
-  for (const url of ['http://localhost/?token=a','https://name@invalid.example/','javascript:bad()']) {
+  for (const query of ["keyword=test&author=demo", "token=sample", "signature=sample", "key=demo"]) {
+    d.items[0].lan = "http://localhost/?" + query;
+    const profile = accountProfile(d);
+    assert.equal(validateProfile(profile, true).desktop.items[0].lan, d.items[0].lan);
+    assert.doesNotMatch(JSON.stringify(portable(d)), /localhost/);
+  }
+  for (const url of ["https://name@invalid.example/", "javascript:bad()",
+    ...["password=x", "session=x", "cookie=x", "access_token=x", "code=x", "otp=x",
+      "login_code=x", "apiKey=x", "%70ass=x"].flatMap(q =>
+        ["https://example.com/?" + q, "https://example.com/#/login?" + q])]) {
     d.items[0].lan = doc.desktop.items[0].lan = url;
     assert.throws(()=>validateProfile(doc,true));
-    assert.equal(accountProfile(d).desktop.items[0].lan,'');
+    assert.throws(()=>accountProfile(d));
   }
+});
+
+test("personal snapshots restore private links and album preferences without inheriting stale choices", async () => {
+  const d = fixture();
+  const feed = "https://example.com/rss?token=sample&author=test";
+  d.items[0].url += "?keyword=demo&author=me";
+  d.items[0].lan += "?signature=sample";
+  d.feeds = [{ title: "Weather", url: feed }];
+  d.deviceLinks = { monitor: { href: "http://localhost:8088/?token=sample", enabled: false },
+    topology: { href: "https://example.com/map?key=test", enabled: true } };
+  Object.assign(d.widgets[0], {photoInterval:0, photoFit:"contain", photoMode:"random", photos:["blob:source"]});
+  d.widgets.push({id:"second",kind:"照片"}, {id:"news",kind:"资讯聚合",feed});
+  Object.assign(d.config, { landscape:false, weatherFx:false, idleSeconds:0, opacity:0, autoScenes:false });
+  const track = randomUUID();
+  d.musicFavorites = [track, randomUUID()];
+  const saved = await exportUserBackup(d);
+  const restored = readUserBackup(cleanVersion(saved));
+  assert.deepEqual(restored.desktop.feeds, d.feeds);
+  assert.equal(restored.desktop.widgets[2].feed, feed);
+  assert.deepEqual(restored.desktop.deviceLinks, d.deviceLinks);
+  assert.deepEqual(accountProfile(d).desktop, restored.desktop);
+  assert.throws(() => validateProfile(accountProfile(d)));
+  assert.doesNotMatch(saved, /blob:|mobileWall|wallSky/);
+  const fresh = { items:[], widgets:[], tracks:[], config:{} };
+  const target = fixture();
+  target.config = {showDailyQuote:false, mobileScene:"alpine", weatherFx:false,
+    wall:"blob:local", autoScenes:true, previewSet:{wind:50}, mobileWall:"blob:mobile"};
+  target.items[0] = { ...d.items[0], icon:"blob:removed" };
+  target.deviceLinks = { monitor: {href:"http://localhost:8080/", enabled:true} };
+  target.widgets = [{ id:"album", kind:"照片", photos:["blob:kept"], photoInterval:60 },
+    {id:"second",kind:"照片", photoMode:"random", photoFit:"contain", photoInterval:300}];
+  target.tracks = [{id:track,src:"blob:original"}];
+  for (const before of [fresh, target]) {
+    const next = await restoreUserBackup(restored, before);
+    assert.deepEqual(next.items, d.items);
+    assert.equal(next.widgets[0].photoInterval, 0);
+    assert.equal(next.widgets[0].photoMode, "random");
+    assert.equal(next.widgets[0].photoFit, "contain");
+    assert.deepEqual(next.widgets[0].photos, before.widgets[0]?.photos);
+    assert.deepEqual(next.widgets[1], { id:"second", kind:"照片", photoInterval:15, photoMode:"sequential", photoFit:"cover" });
+    assert.equal(next.config.showDailyQuote, true);
+    assert.equal(next.config.weatherFx, true);
+    assert.equal(next.config.landscape, true);
+    assert.equal(next.config.idleSeconds, 0);
+    assert.equal(next.config.opacity, 0);
+    assert.equal(next.config.previewSet, undefined);
+    assert.equal(next.config.autoScenes, false);
+    assert.equal(next.config.wall, before.config.wall);
+    assert.equal(next.config.mobileScene, "");
+    assert.equal(next.config.mobileWall, "");
+    assert.deepEqual(next.musicFavorites, before === fresh ? [] : [track]);
+  }
+  const cleared = fixture();
+  cleared.config.showDailyQuote = false;
+  cleared.items[0].url = "";
+  delete cleared.items[0].lan;
+  const next = await restoreUserBackup(readUserBackup(await exportUserBackup(cleared)), target);
+  assert.deepEqual(next.deviceLinks, {});
+  assert.deepEqual(next.items, cleared.items);
+  assert.equal(next.config.showDailyQuote,false);
+  const old = readUserBackup(exportDesktop(fixture()));
+  old.desktop.config.mobileScene = fixture().config.wall;
+  old.media.wall = uploadPng;
+  old.media.mobileWall = uploadPng;
+  const legacy = await restoreUserBackup(old, target);
+  assert.deepEqual(legacy.deviceLinks, target.deviceLinks);
+  assert.equal(legacy.config.mobileScene,"alpine");
+  assert.equal(legacy.config.wall,"blob:local");
+  assert.equal(legacy.widgets[1], undefined);
+  assert.equal(legacy.widgets[0].photoMode, "sequential");
+  for (const change of [
+    v => v.deviceLinks.monitor.href = "http://example.com/",
+    v => v.deviceLinks.monitor.href = "https://example.com/?session=x",
+    v => v.feeds[0].url = "https://example.com/rss?password=x",
+    v => v.widgets[2].feed = "https://example.com/rss?code=x",
+    v => v.widgets[0].photoMode = "invalid",
+  ]) {
+    const invalid = structuredClone(d);
+    change(invalid);
+    await assert.rejects(exportUserBackup(invalid));
+  }
+});
+
+test("restored phones use installed scenes, follow desktop or keep their original choice", async t => {
+  const d = fixture(), scene = d.config.wall;
+  const current = { ...d, config: { wall: "", mobileScene: "alpine" } };
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    urls.push(url);
+    if (url === "/catalog.json") return Response.json({ wallpapers: [{ wall:scene, wallSky:{ path:scene } }] });
+    return new Response(null,{status:204});
+  });
+  const app = await import("../preview/full/runtime.js?installed-backup");
+  await app.demoApi("state");
+  urls.length = 0;
+  const choices = [[scene,scene], ["alpine","alpine"], ["",""], [scene.replace(/a{64}/,"b".repeat(64)),"alpine"]];
+  for (const [choice, expected] of choices) {
+    d.config.mobileScene = choice;
+    const file = readUserBackup(await app.exportUserBackup(d));
+    const updated = await app.restoreUserBackup(file,current);
+    assert.equal(updated.config.wall, scene);
+    assert.equal(updated.config.mobileScene, expected);
+  }
+  assert.deepEqual(urls, []);
 });
 
 test('old v3 backups keep the desktop and icons but never restore or export the retired directory', () => {

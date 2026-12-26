@@ -1,7 +1,7 @@
 // Local preferences may outlive a public delivery. Use only current public
 // metadata for installed photos and leave visitor-uploaded blob URLs intact.
 export function publicConfig(saved, catalog) {
-  const config = { ...saved, ...catalog };
+  const config = { ...saved, ...catalog, landscape: true, weatherFx: true };
   delete config.previews; // A route table is not an editable desktop preference.
   if (
     typeof config.wall === "string" &&

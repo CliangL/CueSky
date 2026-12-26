@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { kinds } from "./layout.js";
+import { acceptsPrivateParams, personalDeviceURL } from "./deviceLinks.js";
 
 export const backupLimit = 2 * 1024 ** 2;
 const format = "CueSky.desktop.v1";
@@ -79,24 +80,24 @@ const rect = {
   h: number(1, 8),
 };
 
-function link(value, rss = false) {
+function link(value, rss = false, personal = false) {
   if (!rss && value === "") return value;
   check(
     /^https?:\/\//i.test(string(2048)(value)) && !/[\s\\\x00-\x1f]/.test(value),
   );
+  check(URL.canParse(value));
   const url = new URL(value);
-  check(!url.username && !url.password);
-  // Never transfer signed links, login callbacks or feeds with credentials.
-  for (const params of [
-    url.searchParams,
-    new URLSearchParams(url.hash.slice(1)),
-  ])
-    for (const key of params.keys())
-      check(
-        !/(?:token|password|passcode|auth|secret|key|signature|session|cookie|^sid$|^code$)/i.test(
-          key,
-        ),
-      );
+  check(acceptsPrivateParams(url));
+  // Signed resource links belong only in private backups and owner profiles.
+  if (!personal) {
+    const fragment = url.hash.slice(1);
+    for (const params of [
+      url.searchParams,
+      new URLSearchParams(fragment.slice(fragment.indexOf("?") + 1)),
+    ])
+      for (const key of params.keys())
+        check(!/(?:token|password|passcode|auth|secret|key|signature|session|cookie|^sid$|^code$)/i.test(key));
+  }
   if (rss)
     check(
       url.protocol === "https:" &&
@@ -110,7 +111,14 @@ function link(value, rss = false) {
 
 // One allowlist for both directions. Ignore nonportable fields on export,
 // reject them on import. No uploaded files, embedded pages or HTML are loaded.
-function project(data, importing) {
+const photoSettings = {
+  photoInterval: choice(0, 5, 15, 30, 60, 300),
+  photoFit: choice("cover", "contain"),
+  photoMode: choice("sequential", "random"),
+};
+const photoDefaults = { photoInterval: 15, photoFit: "cover", photoMode: "sequential" };
+
+function project(data, importing, personal = false) {
   function fields(value, rules, required = []) {
     const result = {};
     for (const [key, item] of record(value)) {
@@ -146,9 +154,9 @@ function project(data, importing) {
   };
   const bookmark = (value) => {
     try {
-      return link(value);
+      return link(value, false, personal);
     } catch {
-      check(!importing);
+      check(!importing && !personal);
       return "";
     }
   };
@@ -184,9 +192,12 @@ function project(data, importing) {
       title: string(),
     };
     switch (value.kind) {
+      case "照片":
+        if (personal) Object.assign(rules, photoSettings);
+        break;
       case "资讯聚合":
         rules.feed = (v) =>
-          ["", "news", "weibo"].includes(v) ? v : link(v, true);
+          ["", "news", "weibo"].includes(v) ? v : link(v, true, personal);
         break;
       case "书签夹":
         rules.group = choice("", ...groups);
@@ -219,7 +230,9 @@ function project(data, importing) {
         };
         break;
     }
-    return fields(value, rules, ["id", "kind"]);
+    const saved = fields(value, rules, ["id", "kind"]);
+    return personal && !importing && saved.kind === "照片"
+      ? { ...photoDefaults, ...saved } : saved;
   }
   const items = array(1500, item)(data.items);
   const widgets = array(100, widget)(data.widgets);
@@ -235,6 +248,17 @@ function project(data, importing) {
       groups: () => groups,
       items: () => items,
       widgets: () => widgets,
+      ...(personal && {
+        deviceLinks: dictionary(new Set(["monitor", "topology"]), (value) =>
+          fields(value, {
+            href: (v) => {
+              check(personalDeviceURL(v, globalThis.location?.origin));
+              return v;
+            },
+            enabled: bool,
+          }, ["href", "enabled"]),
+        ),
+      }),
       searchProviders,
       engine: choice(
         "Google",
@@ -256,7 +280,7 @@ function project(data, importing) {
       feeds: array(20, (feed) =>
         fields(
           feed,
-          { topic: string(32), title: string(), url: (v) => link(v, true) },
+          { topic: string(32), title: string(), url: (v) => link(v, true, personal) },
           ["url", "title"],
         ),
       ),
@@ -339,6 +363,9 @@ function project(data, importing) {
     ["groups", "items", "widgets", "feeds", "config", "engine"],
   );
   unique(result.feeds.map((f) => f.url));
+  // Retired public switches do not change the weather or a sync baseline.
+  for (const key of ["landscape", "weatherFx"])
+    if (result.config[key] === false) result.config[key] = true;
   return {
     groups,
     groupIcons: {},
@@ -349,26 +376,29 @@ function project(data, importing) {
   };
 }
 
-export function exportDesktop(d) {
+function encodeDesktop(d, personal) {
   const items = d.items.map(({ icon, ...item }) =>
     typeof icon === "string" && icon.startsWith("/starter-icons/")
       ? { ...item, icon }
       : item,
   );
-  const feeds = (d.feeds || []).filter((f) => {
+  const feeds = personal ? d.feeds ?? [] : (d.feeds || []).filter((f) => {
     try {
       return !!link(f.url, true);
     } catch {
       return false;
     }
   });
-  const desktop = project({ ...d, items, feeds }, false);
+  const desktop = project({ ...d, items, feeds }, false, personal);
   const json = JSON.stringify({ format, desktop });
   if (new Blob([json]).size > backupLimit) throw Error("备份超过 2 MB");
   return json;
 }
 
-export function parseDesktop(json) {
+export const exportDesktop = d => encodeDesktop(d, false);
+export const parseDesktop = json => readDesktop(json, false);
+
+function readDesktop(json, personal) {
   check(
     typeof json === "string" &&
       json.length <= backupLimit &&
@@ -376,17 +406,19 @@ export function parseDesktop(json) {
   );
   const file = JSON.parse(json);
   check(record(file).length === 2 && file.format === format);
-  return project(file.desktop, true);
+  return project(file.desktop, true, personal);
 }
 
-export function restoreDesktop(desktop, current) {
+// A full restore replaces portable preferences. Local-only assets remain scoped
+// to the current installation, independent of the desktop in the file.
+export function restoreDesktop(desktop, current, complete = false) {
   // Preserve the current catalogue, local media and per-installation settings.
   // Match by ID only within this browser, never resolve paths from the file.
   const items = desktop.items.map((item) => {
     const prev = current.items.find(
       (i) => i.id === item.id && i.url === item.url,
     );
-    return !item.icon && prev?.icon?.startsWith("blob:")
+    return !complete && !item.icon && prev?.icon?.startsWith("blob:")
       ? { ...item, icon: prev.icon }
       : item;
   });
@@ -395,15 +427,27 @@ export function restoreDesktop(desktop, current) {
     const prev = current.widgets.find(
       (v) => v.id === w.id && v.kind === w.kind,
     );
+    if (w.kind === "照片" && complete)
+      return { ...photoDefaults, ...w, ...(prev?.photos && { photos: prev.photos }) };
     return prev ? { ...prev, ...w } : w;
   });
+  const config = { ...current.config };
+  if (complete) {
+    for (const key of [
+      ...Object.keys(place), "idleSeconds", "showDailyQuote", "iconGlass", "landscape",
+      "weatherFx", "autoScenes", "mobileScene", "sceneRules", "previewSet",
+      "opacity", "shade", "blur", "mask",
+    ]) delete config[key];
+    Object.assign(config, structuredClone(defaultPreferences));
+  }
   return {
     ...(current.groupStyles ? { groupStyles: {} } : {}),
     ...(current.searchProviders ? { searchProviders: [] } : {}),
     ...desktop,
     items,
     widgets,
-    config: { ...current.config, ...desktop.config },
+    config: { ...config, ...desktop.config },
+    ...(complete && !desktop.deviceLinks && current.deviceLinks && { deviceLinks: current.deviceLinks }),
   };
 }
 
@@ -462,17 +506,28 @@ export function portable(d) {
     : "";
   return { desktop, scene };
 }
+// Keep missing values in old files distinct from empty choices in new ones.
+export const defaultPreferences = {
+  city: "杭州", region: "浙江省 · 中国", lat: 30.27, lon: 120.16,
+  idleSeconds: 15, showDailyQuote: true, landscape: true, weatherFx: true,
+  iconGlass: { enabled: true, transparency: 29, frost: 0.5, tone: "color" },
+  opacity: 100, shade: 0, blur: 0, mask: "#041328",
+  autoScenes: false, sceneRules: [], mobileScene: "",
+};
+
 // Private account records share the backup allowlist, never the public links projection.
 export function accountProfile(d) {
   const scene = d.config.wall?.startsWith("/api/files/") ? selectedScene(d.config.wall) : "";
-  return { desktop: parseDesktop(exportDesktop(d)), scene, routes: true };
+  const source = { ...d, deviceLinks: d.deviceLinks ?? {},
+    config: { ...defaultPreferences, ...d.config } };
+  if (d.config.mobileWall?.startsWith("blob:") && !d.config.mobileScene)
+    delete source.config.mobileScene;
+  return { desktop: readDesktop(encodeDesktop(source, true), true), scene, routes: true };
 }
 export function validateProfile(doc, account = false) {
   const routes = account && doc?.routes === true;
   check(record(doc).length === 2 + Number(Object.hasOwn(doc, "icons")) + Number(routes));
-  const desktop = parseDesktop(
-    JSON.stringify({ format, desktop: doc.desktop }),
-  );
+  const desktop = readDesktop(JSON.stringify({ format, desktop: doc.desktop }), routes);
   if (!routes) {
     for (const p of desktop.searchProviders ?? []) check(publicLink(p.template));
     for (const i of desktop.items)
@@ -537,6 +592,13 @@ export function mergeProfile(base, local, remote, account = false) {
     }
     throw Error("同一设置已在另一台设备修改");
   }
+  // Older local baselines may still contain the retired public switches.
+  if (account && base?.desktop?.config) {
+    const config = { ...base.desktop.config };
+    for (const key of ["landscape", "weatherFx"])
+      if (config[key] === false) config[key] = true;
+    base = { ...base, desktop: { ...base.desktop, config } };
+  }
   return validateProfile(merge(base, local, remote), account);
 }
 
@@ -586,7 +648,14 @@ export function decodeFile(data, thumbnail = false, sound = false) {
 export function userDocument(d, { icons = {} } = {}) {
   const { desktop, scene } = accountProfile(d);
   return { format: userFormat, desktop, scene: d.config.wall?.startsWith("blob:") ? null : scene,
-    icons };
+    icons, ...(d.musicFavorites && { musicFavorites: songIds(d.musicFavorites) }) };
+}
+
+function songIds(values) {
+  return unique(array(10000, value => {
+    check(/^(?:nas-[a-f0-9]{64}|[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(id(value)));
+    return value;
+  })(values));
 }
 
 export function parseUserDocument(json) {
@@ -595,12 +664,13 @@ export function parseUserDocument(json) {
   if (file?.format === format) return { desktop: parseDesktop(json), scene: null, icons: {}, media: {} };
   const current = file?.format === userFormat;
   // Older v3 files also stored a directory. Never restore it or copy it forward.
-  const count = record(file).length;
+  const hasSongs = current && Object.hasOwn(file, "musicFavorites");
+  const count = record(file).length - Number(hasSongs);
   check(current ? count === 4 || (count === 5 && Array.isArray(file.members) && file.members.length <= 100)
     : file.format === legacyFormat && count === 5);
   const { icons, scene } = file;
   const media = current ? {} : file.media;
-  const desktop = parseDesktop(JSON.stringify({ format, desktop: file.desktop }));
+  const desktop = readDesktop(JSON.stringify({ format, desktop: file.desktop }), true);
   if (scene !== null) selectedScene(scene);
   const valid = new Set(desktop.items.filter(i => !i.icon).map(i => i.id));
   for (const [key, data] of record(icons)) {
@@ -632,5 +702,6 @@ export function parseUserDocument(json) {
       })(value);
     } else check(false);
   }
-  return { desktop, scene, icons, media };
+  return { desktop, scene, icons, media,
+    ...(hasSongs && { musicFavorites: songIds(file.musicFavorites) }) };
 }

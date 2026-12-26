@@ -738,7 +738,7 @@ function PanelPage({
       {["management", "permissions", "network"].includes(type) && (
         <Management page={type} {...{busy, push}} />
       )}
-      {type === "devices" && <DeviceSettings ownerDesktop={d.ownerDesktop}/>}
+      {type === "devices" && <DeviceSettings {...{ d, patch, busy }} />}
       {type === "privacy" && <AboutPrivacy />}
       {type === "systemUpdate" && !previewOnly && <SystemUpdate />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
