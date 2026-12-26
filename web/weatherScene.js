@@ -820,8 +820,9 @@ export function createWeather(canvas, image, world, host = {}) {
       !missingBase &&
       (loading || (!enhanced && land?.pending));
     opening?.paint(
+      // Use the landscape clock for both water passes, even on slow frames.
       expectsLandscape && !reduced.matches && !options.sceneIssue
-        ? { map: skyMap, environment, manualPhoto, w, h, blur, t }
+        ? { map: skyMap, environment, manualPhoto, w, h, blur, t: motion.time }
         : null,
       waiting,
       !!enhanced,

@@ -151,6 +151,10 @@ Check your [release image version](community/UPGRADE.md) and look for updates in
 
 ## Changelog
 
+### fnOS package candidate 1.0.18 · 2026-12-26
+
+Opening water and the full scene now share one clock to avoid drift after slow frames. Back up before upgrading. The upgrade permanently deletes subaccounts and their data.
+
 ### fnOS package candidate 1.0.17 · 2026-12-26
 
 This candidate keeps one default user, the existing management password and the owner desktop. **Upgrading permanently deletes legacy subaccounts, their desktops, shared links, sessions and music folder permissions.** Each browser clears the associated local data when it opens the new version. On fnOS, sign in again from an fnOS administrator session. Earlier entries describe features as they worked at the time.
