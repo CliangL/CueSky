@@ -169,6 +169,8 @@ export async function openingSurface(map, data, signal) {
     );
     const lens = landscapeLens(map),
       horizon = lens?.horizon ?? map.resources.camera.horizon;
+    const caps = map.manifest.capabilities;
+    const bankFade = caps.basin && caps.optics && caps.winter ? 0.2 : 0.24;
     let first = true;
     function paint({ w, h, blur, t, environment }) {
       if (gl.isContextLost()) throw Error("Opening lost");
@@ -198,7 +200,7 @@ export async function openingSurface(map, data, signal) {
       gl.viewport(0, 0, x, y);
       draw({
         ...params,
-        view: [width, height, horizon, 0],
+        view: [width, height, horizon, bankFade],
         air: [t, 0, 0, forcing.peak],
         crop: [sx / width, sy / height, sw / width, sh / height],
         shade: [

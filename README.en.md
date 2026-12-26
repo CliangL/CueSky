@@ -151,6 +151,10 @@ Check your [release image version](community/UPGRADE.md) and look for updates in
 
 ## Changelog
 
+### fnOS package candidate 1.0.19 · 2026-12-26
+
+Thin clouds and ripples along the far shore of the alpine lake are easier to see. Back up before upgrading. The upgrade permanently deletes subaccounts and their data.
+
 ### fnOS package candidate 1.0.18 · 2026-12-26
 
 Opening water and the full scene now share one clock to avoid drift after slow frames. Back up before upgrading. The upgrade permanently deletes subaccounts and their data.

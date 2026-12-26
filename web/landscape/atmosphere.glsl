@@ -10,6 +10,12 @@ float skyAltitude(float y) {
   float angle=z*lensWarp.y*inversesqrt(max(1e-8,1.-sq(z/lensWarp.x)));
   return clamp(angle,-PI*.5,PI*.5);
 }
+// Lift only visible wisps in sparse skies. Keep clear gaps, opaque cores
+// and the optical depths used by lighting and shadows unchanged.
+float visibleCloud(float opacity){
+  float lift=.8*smoothstep(0.,.02,cover.x)*(1.-smoothstep(.08,.24,cover.x));
+  return opacity+lift*opacity*(1.-opacity);
+}
 // Integrate the viewing ray once, back to front. The sky contains only
 // high and middle clouds. Low cloud is a nearer volume, with one common
 // base over both the sky and the terrain. This avoids doubled blue seams.
@@ -82,7 +88,7 @@ vec3 alpineAir(vec3 rgb,vec2 p,float distance0,float valleyDepth0,float shadow){
     vec4 deck=lowCloud(p,edgeLight);
     obscure=baseCoverage(distance0,altitude,deck);
     vec3 overcast=lowRadiance(deck,p,horizon,edgeLight);
-    rgb=mix(rgb,overcast,obscure);
+    rgb=mix(rgb,overcast,visibleCloud(obscure));
     rainSource=mix(.5,sat(1.26-deck.x+.54*deck.w),deck.y);
   }
   float depth=smoothstep(.43,1.,distance0);
@@ -507,7 +513,7 @@ vec3 skydome(vec2 p){
     albedo+=vec3(.51,.46,.36)*face-.058*opacity;
     vec3 ice=scatterLight(p,albedo,deckDay.z,deckWarm.z,deckMoon.z,thin);
     ice=mix(ice,haze,.33*(1.-smoothstep(.015,.29,altitude)));
-    sky=mix(sky,ice,opacity);
+    sky=mix(sky,ice,visibleCloud(opacity));
   }
   if(cover.z>.001){
     vec2 mid=middleCloud(p);
@@ -526,7 +532,7 @@ vec3 skydome(vec2 p){
     cloud=nightDeck(p,cloud,mid.x,deckMoon.y,mid.y);
 #endif
     cloud=mix(cloud,haze,(1.-smoothstep(.02,.43,altitude))*.32);
-    sky=mix(sky,cloud,mid.y);
+    sky=mix(sky,cloud,visibleCloud(mid.y));
   }
   sky=alpineAir(sky,p,1.);
   return skyDither(sky,p);

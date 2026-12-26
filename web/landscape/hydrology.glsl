@@ -514,7 +514,10 @@ vec3 lake(vec2 p,vec3 src,float safe,vec2 pixel){
   float spreadY=mix(towardZoom,.64,smoothstep(.44,.91,range));
   vec2 displacement=slope*vec2(-(.024+.31*sin(down))/skyFov(),2.*angularScale*spreadY);
   displacement.y*=.46+.36*range+.13*rain;
-  displacement*=smoothstep(.0,.19,range);
+  // Resolve the same ripples sooner off the far bank of the surveyed lake.
+  // Preserve the reflection at the shoreline, on solid ice and up close.
+  float bankFade=studied && surveyed ? mix(.155,.19,sheet) : .19;
+  displacement*=smoothstep(.0,bankFade,range);
   if(!calibrated)displacement=slope*vec2(.69/camera.x,1.3)*smoothstep(0.,.11,range);
   displacement.x*=smoothstep(.0,.025,min(p.x,1.-p.x));
   vec2 ray=vec2(p.x,2.*horizon-p.y)+displacement;

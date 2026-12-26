@@ -28,7 +28,7 @@ float reflection(vec2 at,vec2 p){
   point+=vec2(.79,.53)*vec2(field(point*.0031),field(point*.0024+.61));
   vec2 swell=(textureLod(waveSlopes,point*waveBand.x*.73,0.).rg-waveBand.w)*waveBand.z;
   vec2 fine=(textureLod(waveSlopes,(point-.043*swell)*waveBand.y*.92,0.).ba-waveBand.w)*waveBand.z;
-  return (.026*swell.y+.018*fine.y+.008*fine.x)*smoothstep(.0,15.,air.w)*smoothstep(.01,.24,range);
+  return (.026*swell.y+.018*fine.y+.008*fine.x)*smoothstep(.0,15.,air.w)*smoothstep(.01,view.w,range);
 }
 #endif
 void main(){
