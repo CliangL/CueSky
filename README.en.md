@@ -186,13 +186,13 @@ The first stable follows 0.2.0 Beta 5. It adds account roles and reset, separate
 
 ### App prereleases · December 23, 2026
 
-| Version and commit | Changes | CI |
-| --- | --- | --- |
-| [0.2.0 Beta 5](https://github.com/CliangL/CueSky/commit/f1361f1071ed8e9146908373b0ca6c2a3d990343) | **Faster startup** · Load 4K artwork and scene textures in parallel. Fade the preview only when the live scene is ready. Jiangnan links avoid loading the wrong scene, and the demo reuses verified Alpine Lake artwork. | [Passed](https://github.com/CliangL/CueSky/actions/runs/51260234915) |
-| [0.2.0 Beta 4](https://github.com/CliangL/CueSky/commit/5f34eefd4cfda1e62fcc699cd096ef9d290ae03b) | **Weather in both landscapes** · Clouds and mist now move in depth and behind terrain. Wind and rainfall drive rain streaks and ripples on both landscapes. Installed 4K artwork is reused. | [Passed](https://github.com/CliangL/CueSky/actions/runs/51252405634) |
-| [0.2.0 Beta 3](https://github.com/CliangL/CueSky/commit/8ce45f0ed1c0d83475c825b45a43e0713e6946d6) | **Touch editing** · Tap a tile in edit mode to edit it. Dragging a tile no longer accidentally triggers the remove button. | [Passed](https://github.com/CliangL/CueSky/actions/runs/51230510998) |
-| [0.2.0 Beta 2](https://github.com/CliangL/CueSky/commit/82b26bb793d250b6e0f68d3b6457f6e095f044dd) | **Editing, backups and updates** · Added a blurred 1080p first frame, hold-to-edit shortcuts, drag-to-group, named backup downloads and local restore. The demo gained news, trends and public HTTPS feeds. Single-instance Compose installs can migrate and use an optional host updater with automatic recovery on failure. | [Passed](https://github.com/CliangL/CueSky/actions/runs/51226724753) |
-| [0.2.0 Beta 1](https://github.com/CliangL/CueSky/commit/dcdb4d33d7e8912aa081b56eeab2fea46198eb24) | **Phones and foldables** · Icons reflow on rotation and unfolding. Fixed sidebar drift and black gaps during scrolling. Added a LAN/public shortcut switch, a hover animation and optional app and wallpaper update notifications. | [Passed](https://github.com/CliangL/CueSky/actions/runs/51210118038) |
+| Version | Changes |
+| --- | --- |
+| 0.2.0 Beta 5 | **Faster startup** · Load 4K artwork and scene textures in parallel. Fade the preview only when the live scene is ready. Jiangnan links avoid loading the wrong scene, and the demo reuses verified Alpine Lake artwork. |
+| 0.2.0 Beta 4 | **Weather in both landscapes** · Clouds and mist now move in depth and behind terrain. Wind and rainfall drive rain streaks and ripples on both landscapes. Installed 4K artwork is reused. |
+| 0.2.0 Beta 3 | **Touch editing** · Tap a tile in edit mode to edit it. Dragging a tile no longer accidentally triggers the remove button. |
+| 0.2.0 Beta 2 | **Editing, backups and updates** · Added a blurred 1080p first frame, hold-to-edit shortcuts, drag-to-group, named backup downloads and local restore. The demo gained news, trends and public HTTPS feeds. Single-instance Compose installs can migrate and use an optional host updater with automatic recovery on failure. |
+| 0.2.0 Beta 1 | **Phones and foldables** · Icons reflow on rotation and unfolding. Fixed sidebar drift and black gaps during scrolling. Added a LAN/public shortcut switch, a hover animation and optional app and wallpaper update notifications. |
 
 ### fnOS package history · December 23–24, 2026
 
@@ -214,7 +214,7 @@ The table below records earlier fnOS builds. The stable runtime also includes th
 
 Back up the default desktop and configuration before upgrading. Data does not migrate automatically from the original `cuesky` package to `com.cliang.cuesky`. Public links appear only when detected or configured; the app does not open ports.
 
-[App commits](https://github.com/CliangL/CueSky/compare/d08f8daa669a9923a813c476433d5bf630f036a7...f1361f1071ed8e9146908373b0ca6c2a3d990343) · [Early fnOS commits through 1.0.1](https://github.com/CliangL/CueSky/compare/f1361f1071ed8e9146908373b0ca6c2a3d990343...a925a74614a552b07566525390c5c9221f196ae0) · [All releases](https://github.com/CliangL/CueSky/releases)
+[All releases](https://github.com/CliangL/CueSky/releases)
 
 ## Join the CueSky community
 

@@ -188,13 +188,13 @@ docker compose -f community/compose.release.yaml up -d
 
 ### 程序预发布版 · 2026 年 12 月 23 日
 
-| 版本与提交 | 主要变化 | 运行检查 |
-| --- | --- | --- |
-| [0.2.0 Beta 5](https://github.com/CliangL/CueSky/commit/f1361f1071ed8e9146908373b0ca6c2a3d990343) | **缩短首屏等待** · 4K 原图和动态贴图可以同时加载，完整动态画面准备好后，预览图再淡出。直达江南田园时只预载当前场景；在线预览再次打开雪山湖泊时，可复用已校验的原图。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51260234915) |
-| [0.2.0 Beta 4](https://github.com/CliangL/CueSky/commit/5f34eefd4cfda1e62fcc699cd096ef9d290ae03b) | **云雾、雨丝与水面联动** · 雪山湖泊和江南田园共用一套风场。低云和山雾会向远处飘、向眼前移动，也会被山体遮挡；雨丝和水面波纹随风向、风速和降雨强度变化。原有 4K 素材和已安装的壁纸都能继续使用。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51252405634) |
-| [0.2.0 Beta 3](https://github.com/CliangL/CueSky/commit/8ce45f0ed1c0d83475c825b45a43e0713e6946d6) | **修复触屏误删** · 进入「编辑布局」后，点一下图标就能修改卡片。手机上拖动图标和点击减号分开处理，减少整理桌面时误删快捷方式的情况。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51230510998) |
-| [0.2.0 Beta 2](https://github.com/CliangL/CueSky/commit/82b26bb793d250b6e0f68d3b6457f6e095f044dd) | **桌面编辑、备份与升级** · 打开主页先看到 1080p 模糊预览，动态画面就绪后渐显。长按网址进入编辑，拖到左侧可换分组，点减号可移除。支持下载、删除指定桌面备份和导入本地备份。在线预览接入微博热榜、新闻头条和公开 HTTPS RSS。旧版单机 Compose 可迁移，启用宿主机更新服务后，管理员能在设置中确认升级；升级失败会自动恢复。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51226724753) |
-| [0.2.0 Beta 1](https://github.com/CliangL/CueSky/commit/dcdb4d33d7e8912aa081b56eeab2fea46198eb24) | **手机与折叠屏** · 手机横竖屏切换、折叠屏展开时，图标会按可用宽度重新排列。修复侧栏偏移和滚动露黑，保留四季背景和动态天气。右上角可以一键切换内外网网址，鼠标移入快捷图标时会轻晃一次。新增程序和壁纸更新提醒，由用户决定是否安装。 | [通过](https://github.com/CliangL/CueSky/actions/runs/51210118038) |
+| 版本 | 主要变化 |
+| --- | --- |
+| 0.2.0 Beta 5 | **缩短首屏等待** · 4K 原图和动态贴图可以同时加载，完整动态画面准备好后，预览图再淡出。直达江南田园时只预载当前场景；在线预览再次打开雪山湖泊时，可复用已校验的原图。 |
+| 0.2.0 Beta 4 | **云雾、雨丝与水面联动** · 雪山湖泊和江南田园共用一套风场。低云和山雾会向远处飘、向眼前移动，也会被山体遮挡；雨丝和水面波纹随风向、风速和降雨强度变化。原有 4K 素材和已安装的壁纸都能继续使用。 |
+| 0.2.0 Beta 3 | **修复触屏误删** · 进入「编辑布局」后，点一下图标就能修改卡片。手机上拖动图标和点击减号分开处理，减少整理桌面时误删快捷方式的情况。 |
+| 0.2.0 Beta 2 | **桌面编辑、备份与升级** · 打开主页先看到 1080p 模糊预览，动态画面就绪后渐显。长按网址进入编辑，拖到左侧可换分组，点减号可移除。支持下载、删除指定桌面备份和导入本地备份。在线预览接入微博热榜、新闻头条和公开 HTTPS RSS。旧版单机 Compose 可迁移，启用宿主机更新服务后，管理员能在设置中确认升级；升级失败会自动恢复。 |
+| 0.2.0 Beta 1 | **手机与折叠屏** · 手机横竖屏切换、折叠屏展开时，图标会按可用宽度重新排列。修复侧栏偏移和滚动露黑，保留四季背景和动态天气。右上角可以一键切换内外网网址，鼠标移入快捷图标时会轻晃一次。新增程序和壁纸更新提醒，由用户决定是否安装。 |
 
 ### 飞牛安装包 · 2026 年 12 月 23–24 日
 
@@ -216,7 +216,7 @@ docker compose -f community/compose.release.yaml up -d
 
 升级前请备份默认用户桌面和配置。早期飞牛测试包 `cuesky` 与原生包 `com.cliang.cuesky` 使用不同包名，数据不会自动迁移。公网地址仅在识别到入口时显示，应用不会自动开启端口映射。
 
-[程序提交对照](https://github.com/CliangL/CueSky/compare/d08f8daa669a9923a813c476433d5bf630f036a7...f1361f1071ed8e9146908373b0ca6c2a3d990343) · [飞牛早期提交（至 1.0.1）](https://github.com/CliangL/CueSky/compare/f1361f1071ed8e9146908373b0ca6c2a3d990343...a925a74614a552b07566525390c5c9221f196ae0) · [全部预发布版](https://github.com/CliangL/CueSky/releases)
+[全部预发布版](https://github.com/CliangL/CueSky/releases)
 
 ## 一起聊聊 CueSky
 
