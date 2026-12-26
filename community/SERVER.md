@@ -258,8 +258,8 @@ docker compose -f community/compose.yaml -f community/compose.config.yaml up -d 
 例如在源码目录启动同时使用两个媒体目录的实例，可按实际路径调整以下命令。
 
 ```sh
-export CUESKY_MUSIC_PATH=/srv/media/music
-export CUESKY_PHOTO_PATH=/srv/media/photos
+export CUESKY_MUSIC_PATH="$HOME/Media/Music"
+export CUESKY_PHOTO_PATH="$HOME/Media/Photos"
 docker compose -f community/compose.yaml -f community/compose.music.yaml -f community/compose.photos.yaml up -d --build
 ```
 
