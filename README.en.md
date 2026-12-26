@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> CueSky 0.1.1. For downloads and images, use the stable release.
+> [CueSky 0.1.1](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · fnOS package 1.0.19 · [Upgrade guide](community/UPGRADE.md)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -151,70 +151,21 @@ Check your [release image version](community/UPGRADE.md) and look for updates in
 
 ## Changelog
 
-### fnOS package candidate 1.0.19 · 2026-12-26
+### v0.1.1 · December 26, 2026
 
-Thin clouds and ripples along the far shore of the alpine lake are easier to see. Back up before upgrading. The upgrade permanently deletes subaccounts and their data.
+- **Desktop sync** Sign in to the same server to sync bookmarks, groups, layouts and settings across devices. Export the default desktop, settings and icons in a backup.
+- **Live weather** The desktop and wallpaper share forecasts from [Open-Meteo](https://open-meteo.com/en/terms). Scattered clouds are easier to see, ripples stand out along the far shore of Alpine Lake, and the water still moves in calm weather.
+- **Wallpaper downloads** Downloads continue when you close Settings. Reopen it to check progress.
 
-### fnOS package candidate 1.0.18 · 2026-12-26
+**Back up your desktop, configuration, media and complete data directory before upgrading.** This release keeps the administrator’s desktop and password for a single default user. The upgrade permanently deletes subaccounts and their desktops, shares, sessions and music library permissions. Close old tabs and follow the [upgrade guide](community/UPGRADE.md).
 
-Opening water and the full scene now share one clock to avoid drift after slow frames. Back up before upgrading. The upgrade permanently deletes subaccounts and their data.
+On fnOS, upgrade in place through App Center and sign in again at the original address. Data from the early `cuesky` test package does not migrate automatically to the native `com.cliang.cuesky` package.
 
-### fnOS package candidate 1.0.17 · 2026-12-26
+### v0.1.0 · December 24, 2026
 
-This candidate keeps one default user, the existing management password and the owner desktop. **Upgrading permanently deletes legacy subaccounts, their desktops, shared links, sessions and music folder permissions.** Each browser clears the associated local data when it opens the new version. On fnOS, sign in again from an fnOS administrator session. Earlier entries describe features as they worked at the time.
+The first stable release introduced weather-aware wallpapers, bookmarks, RSS feeds and music playback from local storage and NAS libraries. Packages were available for Docker, Node.js and native fnOS.
 
-The app stays at 0.1.1. Desktop editing, subscriptions and managed updates now share the same controls. Native packaging checks the gateway image against the relative-path build file by file. See the fnOS App Center for store availability.
-
-Weather defaults to [Open-Meteo](https://open-meteo.com/en/terms). Personal non-commercial use requires no API key. See the [server guide](community/SERVER.md) for limits.
-
-### CueSky 0.1.1 · Source update · 2026-12-25
-
-This snapshot corresponds to fnOS package candidate **1.0.16**. It does not announce a store release or a new container image.
-
-- **Weather:** Partly cloudy periods no longer default to clear skies. The desktop and scene use the same cloud cover and forecast time. That build used MET Norway by default.
-- **Wallpaper downloads:** Follow byte progress on the desktop after closing settings. Reopening settings reconnects to the same task. Installed covers are visible again.
-- **Accounts:** Bookmarks, layouts and icons sync automatically across devices using the same account on the same server. Guest data stays in the browser.
-- **Backups:** Export the desktop, settings and icons separately. The primary administrator also gets the subaccount roster, without passwords, other users’ desktops, wallpaper files or music.
-- **Controls:** Double-click to rename groups, manage bookmarks and built-in RSS feeds, and drag settings. The app description and settings show the full GitHub link and QQ group number.
-- **Sky:** Alpine Lake, Jiangnan and compatible new scenes share procedural high clouds and retain weather progression across scene changes.
-
-**Before upgrading**, back up application data and keep the original browser’s site data. Upgrade fnOS in place, then check the desktop at the original address with the same account. See [upgrade notes](community/UPGRADE.md).
-
-### v0.1.0 · First stable release · 2026-12-24
-
-The first stable follows 0.2.0 Beta 5. It adds account roles and reset, separate desktops, nested administration, network addresses, local and NAS music search, three default feeds and wallpaper fixes. The native fnOS x86/ARM builds use package number 1.0.11. Older clients may not detect the numbering change. [Back up and migrate](community/UPGRADE.md) using the new scripts.
-
-### App prereleases · December 23, 2026
-
-| Version | Changes |
-| --- | --- |
-| 0.2.0 Beta 5 | **Faster startup** · Load 4K artwork and scene textures in parallel. Fade the preview only when the live scene is ready. Jiangnan links avoid loading the wrong scene, and the demo reuses verified Alpine Lake artwork. |
-| 0.2.0 Beta 4 | **Weather in both landscapes** · Clouds and mist now move in depth and behind terrain. Wind and rainfall drive rain streaks and ripples on both landscapes. Installed 4K artwork is reused. |
-| 0.2.0 Beta 3 | **Touch editing** · Tap a tile in edit mode to edit it. Dragging a tile no longer accidentally triggers the remove button. |
-| 0.2.0 Beta 2 | **Editing, backups and updates** · Added a blurred 1080p first frame, hold-to-edit shortcuts, drag-to-group, named backup downloads and local restore. The demo gained news, trends and public HTTPS feeds. Single-instance Compose installs can migrate and use an optional host updater with automatic recovery on failure. |
-| 0.2.0 Beta 1 | **Phones and foldables** · Icons reflow on rotation and unfolding. Fixed sidebar drift and black gaps during scrolling. Added a LAN/public shortcut switch, a hover animation and optional app and wallpaper update notifications. |
-
-### fnOS package history · December 23–24, 2026
-
-The table below records earlier fnOS builds. The stable runtime also includes the shared changes. Store availability depends on review.
-
-| Package | Changes |
-| --- | --- |
-| 1.0.10 | Moved administration into General settings with nested navigation and a persistent desktop sidebar. Shows detected LAN and public links. Admin and member passwords can be six digits. |
-| 1.0.9 | Updated the store name and description, keeping the original icon and CueSky desktop label. |
-| 1.0.8 | Removed online track lookup. Search imported audio and authorized NAS music by title, artist, album and folder. |
-| 1.0.7 | Added search, playlists, favorites and history to the music card. Included Solidot, SSPAI and BBC Chinese feeds with restore support and independent timeouts. |
-| 1.0.6 | Fixed thumbnails and simplified settings. Added admin and user roles, password resets, separate desktops, per-account NAS music folders and streaming. Tested online track lookup. |
-| 1.0.5 | Restored live wallpapers over HTTP and LAN access. The desktop icon can open CueSky in a separate browser tab. |
-| 1.0.4 | Fixed the missing page when launching from App Center. |
-| 1.0.3 | Switched to a native package with Node.js and Alpine Lake included. No Docker or extra image download required. |
-| 1.0.2 | Reused matching local images. Fresh installs still required an image download. |
-| 1.0.1 | Fixed asset loading and gateway availability after upgrades. Added a keep-data option on uninstall and delegated app updates to fnOS. |
-| 1.0.0 | Initial Docker-based package with unified gateway access, first-time setup by a NAS administrator and storage on the NAS. |
-
-Back up the default desktop and configuration before upgrading. Data does not migrate automatically from the original `cuesky` package to `com.cliang.cuesky`. Public links appear only when detected or configured; the app does not open ports.
-
-[All releases](https://github.com/CliangL/CueSky/releases)
+[All releases](https://github.com/CliangL/CueSky/releases) · [Migrate from an early preview](community/UPGRADE.md#从首批预览版进入正式版)
 
 ## Join the CueSky community
 
