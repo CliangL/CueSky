@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载正式版](https://github.com/CliangL/CueSky/releases/latest) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> [CueSky 0.1.1](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · 飞牛安装号 1.0.19 · [升级说明](community/UPGRADE.md)
+> [CueSky 0.1.2](https://github.com/CliangL/CueSky/releases/tag/v0.1.2) · 飞牛安装号 1.0.20 · [升级说明](community/UPGRADE.md)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -115,10 +115,10 @@ flowchart TD
 
 [发行版 Compose](community/compose.release.yaml) · [源码构建](community/compose.yaml) · [配置目录挂载](community/compose.config.yaml) · [数据持久化](community/SERVER.md#桌面配置目录与账号数据库)
 
-发行版内置雪山，江南可选装。纯源码构建使用几何样例。以下命令安装 CueSky 0.1.1（Linux `amd64` / `arm64`）。
+发行版内置雪山，江南可选装。纯源码构建使用几何样例。以下命令安装 CueSky 0.1.2（Linux `amd64` / `arm64`）。
 
 ```sh
-release=v0.1.1
+release=v0.1.2
 git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d

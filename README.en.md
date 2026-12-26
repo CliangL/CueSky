@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> [CueSky 0.1.1](https://github.com/CliangL/CueSky/releases/tag/v0.1.1) · fnOS package 1.0.19 · [Upgrade guide](community/UPGRADE.md)
+> [CueSky 0.1.2](https://github.com/CliangL/CueSky/releases/tag/v0.1.2) · fnOS package 1.0.20 · [Upgrade guide](community/UPGRADE.md)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -115,10 +115,10 @@ flowchart TD
 
 [Release Compose](community/compose.release.yaml) · [Build from source](community/compose.yaml) · [Optional configuration mount](community/compose.config.yaml) · [Persistent storage](community/SERVER.md#桌面配置目录与账号数据库)
 
-Release builds include Alpine Lake and offer Jiangnan as an optional download. Source builds use a geometric sample. These commands install CueSky 0.1.1 on Linux `amd64` or `arm64`.
+Release builds include Alpine Lake and offer Jiangnan as an optional download. Source builds use a geometric sample. These commands install CueSky 0.1.2 on Linux `amd64` or `arm64`.
 
 ```sh
-release=v0.1.1
+release=v0.1.2
 git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d

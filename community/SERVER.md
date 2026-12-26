@@ -21,7 +21,7 @@ docker compose -f community/compose.release.yaml up -d
 docker compose -f community/compose.release.yaml ps
 ```
 
-首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.1`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与迁移](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
+首次启动会拉取 `ghcr.io/cliangl/cuesky:0.1.2`。需要固定其他版本或摘要时，可用 `CUESKY_IMAGE` 指定完整镜像引用。已安装用户请看[升级与迁移](UPGRADE.md)。通过脚本升级后，用 `sh community/upgrade.sh up` 启动已选版本。
 
 ### 从源码构建
 
@@ -196,7 +196,7 @@ Linux 直接运行时，用相同环境变量启动 `node community/server.mjs`�
 - 本次候选在预构建包和源码自建中默认开启天气，使用 [Open-Meteo](https://open-meteo.com/en/terms)。符合条款的个人非商业使用无需设置密钥、联系人或天气源。服务端仅按所选城市网格请求天气，桌面与壁纸共用结果。数据许可见「设置 → 系统更新 → 数据与许可」。
 - [免费接口](https://github.com/open-meteo/open-meteo/blob/main/docs/api-rate-limiting.md)通常按请求的公网出口计量。同一公网 IP 下的服务可能共用额度，Pages 预览可能按 Worker 身份计量。还可能按应用限制。免费请求须低于每分钟 600、每小时 5,000、每天 10,000 次加权调用。30 个变量、17 天约计 3.64 次，单城市每 15 分钟刷新，全天约计 350 次。切城、重试和不同进程另计。用量大或用途超出免费范围时应先向服务方核实。
 - 仅当上游不支持部分参数时缩减字段，遇到限流和断网不换源。管理员可设置 `CUESKY_WEATHER=off` 关闭，或显式使用 `CUESKY_WEATHER_SOURCE=met-norway` 通过 MET Norway 获取预报、NASA POWER 获取历史气温。源码自建选择 MET 时需按 [MET Norway 条款](https://api.met.no/doc/TermsOfService) 设置 `CUESKY_USER_AGENT`，写明应用名、版本和有效联系方式。保留的显式配置优先于默认值，变更后重建容器或重启服务。
-- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.1)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
+- 发行版目前面向个人和家庭使用。访问地址请留在受信任的设备或私网内。请按[具体版本的发行说明](https://github.com/CliangL/CueSky/releases/tag/v0.1.2)选择下载渠道，确认镜像可拉取再使用在线升级脚本。
 
 ## 桌面配置目录与账号数据库
 
