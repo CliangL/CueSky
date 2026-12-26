@@ -474,6 +474,23 @@ export function createWeather(canvas, image, world, host = {}) {
 
   const startupEdit = () => searchActivity(true);
 
+  function wakeLandscape() {
+    // The pending animation frame also polls uploads and the first seasonal
+    // photo. Rescheduling it on every poll would keep its time step at zero.
+    if (
+      frame != null &&
+      !paused &&
+      !quiet &&
+      !reduced.matches &&
+      !document.hidden &&
+      opening &&
+      land?.pending &&
+      world.closest(".atmos")?.dataset.opening
+    )
+      return;
+    refresh();
+  }
+
   function loadLandscape() {
     if (
       !world ||
@@ -489,7 +506,7 @@ export function createWeather(canvas, image, world, host = {}) {
     import("./landscape/index.js")
       .then(({ landscape }) => {
         if (disposed) return;
-        land = landscape(world, image, refresh, ui, host.seasonPreview);
+        land = landscape(world, image, wakeLandscape, ui, host.seasonPreview);
         loading = false;
         refresh();
       })
