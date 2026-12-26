@@ -13,7 +13,7 @@ export const weatherReceivedAt = (observation) =>
 export const weatherKey = (lat, lon) =>
   new URLSearchParams({ lat: lat ?? 30.67, lon: lon ?? 104.06 }).toString();
 
-function permanentIssue(error) {
+function blockingIssue(error) {
   if (error?.reason === "invalid-source")
     return { label: "未配置", detail: "请管理员核对天气源设置" };
   if (error?.reason === "disabled")
@@ -100,10 +100,12 @@ export function weatherStore(load, page, now = Date.now) {
       source.notice = undefined;
       source.next = receipt + 15 * minute + Math.random() * minute;
     } catch (error) {
-      const problem = permanentIssue(error);
+      const problem = blockingIssue(error);
       if (problem) {
+        const wait = error.reason === "upstream-403" ? error.retryAfter : 0;
         source.notice = problem;
-        source.next = source.blocked = Infinity;
+        source.next = source.blocked =
+          Number.isFinite(wait) && wait > 0 ? now() + wait : Infinity;
         source.live = null;
       } else {
         const limited = error?.status === 429;

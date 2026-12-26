@@ -1215,11 +1215,20 @@ function App() {
     return ()=>{abort.abort();window.removeEventListener("cuesky-account",refresh)};
   },[]);
   const [d, load] = useState(null);
+  const [failure, fail] = useState("");
+  const [attempt, retry] = useState(0);
   useLayoutEffect(() => {
-    const lock = () => load(false);
+    let stale = false;
+    const lock = () => {
+      stale = true;
+      load(null);
+      fail("无法确认登录状态");
+      void verifySession();
+    };
     window.addEventListener("locked", lock);
     api("state")
       .then((state) => {
+        if (stale) return;
         // Start the selected full-resolution still before the grid mounts and
         // its icons compete for connections. Never hint a path before login.
         const saved = state.config ?? {};
@@ -1242,21 +1251,29 @@ function App() {
         }
         load(state);
       })
-      .catch(lock);
-    return () => window.removeEventListener("locked", lock);
-  }, []);
+      .catch((error) => {
+        if (stale) return;
+        if (error.status === 401 || error.status === 403) return lock();
+        fail(error.catalog ? "读取壁纸目录失败" : "读取桌面失败");
+      });
+    return () => {
+      stale = true;
+      window.removeEventListener("locked", lock);
+    };
+  }, [attempt]);
+  if (failure) return (
+    <button onClick={() => { fail(""); retry(attempt + 1); }}>{failure}，点击重试</button>
+  );
   return d === null ? (
     <div className="login" aria-busy="true">
       {phoneViewport.matches && <Ambient />}
       {brand}
     </div>
-  ) : d ? (
+  ) : (
     <>
-      <Desktop initial={d} locked={() => load(false)} />
+      <Desktop initial={d} locked={() => window.dispatchEvent(new Event("locked"))} />
       <FirstVisit account={account} />
     </>
-  ) : (
-    <button onClick={()=>load()}>读取壁纸目录失败，点击重试</button>
   );
 }
 const accountPage = /^\/login\/?$/.test(appRoute());

@@ -259,6 +259,32 @@ test("disabled, missing contact and denied service do not loop on remount or onl
   assert.equal(calls, 3);
 });
 
+test("a timed upstream-403 retries once per visible subscribed city at expiry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: base });
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1)
+      return new Response(null, {
+        status: 503,
+        headers: { "X-CueSky-Weather": "upstream-403", "Retry-After": "10800" },
+      });
+    return Response.json({ source: "open-meteo", mode: "晴天", temperature_2m: 0 });
+  });
+  const page = new EventTarget();
+  const store = weatherStore((key) => demoApi("weather?" + key), page);
+  t.after(store.subscribe(city, () => {}));
+  t.after(store.subscribe(city, () => {}));
+  await flush();
+  t.mock.timers.tick(3 * hour - 1);
+  await store.retry(city);
+  assert.equal(calls, 1);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(calls, 2);
+  assert.equal(store.state(city).notice, undefined);
+  assert.equal(store.snapshot(city).temperature_2m, 0);
+});
+
 test("the browser honors Retry-After, pauses after three retries, expires stale data and resumes manually", async (t) => {
   let now = base,
     calls = 0;

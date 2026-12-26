@@ -6,9 +6,12 @@ export let previews = previewDirectory(catalog);
 let loading;
 async function loadCatalog(){
   loading ??= fetch(appPath("/catalog.json"),{cache:"no-store"}).then(r=>{
-    if(!r.ok)throw Error("无法读取壁纸目录");
+    if (!r.ok) throw Object.assign(Error(r.statusText), {status:r.status});
     return r.json();
-  }).catch(e=>{loading=undefined;throw e});
+  }).catch(cause => {
+    loading = undefined;
+    throw Object.assign(Error("无法读取壁纸目录", {cause}), {catalog:true, status:cause.status});
+  });
   const data=await loading;
   const directory=previewDirectory(data);
   const {openings,previews: _routes,...current}=data;

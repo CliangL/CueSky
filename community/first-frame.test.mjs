@@ -192,10 +192,13 @@ test('withdrawn scenes, bad approval and stale local settings never supply previ
   }
   const c = directory();
   const active = routes.publicConfig(
-    { previews: c.previews, wall: 'blob:local' },
+    { previews: c.previews, wall: 'blob:local', landscape: false, weatherFx: false, idleSeconds: 0 },
     c,
   );
   assert.equal(active.wall, 'blob:local');
+  assert.equal(active.landscape, true);
+  assert.equal(active.weatherFx, true);
+  assert.equal(active.idleSeconds, 0);
   assert(!Object.hasOwn(active, 'previews'));
 });
 test('legacy links work only for a matching installed scene and do not override a newer table', () => {
