@@ -1,7 +1,8 @@
 import { wallpaperSettings } from "./layout.js";
 import { BookmarkImport, GroupAppearance, FeedSettings, WeatherCredit } from "./DesktopControls.jsx";
-import MusicDeck, { importMusic } from "./MusicDeck";
-import { filterSongs, musicRequest } from "./musicLibrary.js";
+import MusicDeck, { importMusic, MusicRange } from "./MusicDeck";
+import { filterSongs } from "./musicLibrary.js";
+import { FolderPicker, PhotoFolders } from "./MediaFolders.jsx";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings, Management, AboutPrivacy } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
@@ -19,7 +20,7 @@ import { iconGlass, iconGlassProps } from "./iconGlass";
 import { phoneScene, wallpaper } from "./wallpaper";
 import WallpaperCenter from "./WallpaperCenter";
 import { landscapePosition } from "./skyProjection.js";
-import { appPath, gatewayLabels } from "./appPath.js";
+import { gatewayLabels } from "./appPath.js";
 import { galacticCentre, galacticTimes } from "./landscape/galactic.js";
 import { LanSettings } from "./LanSwitch";
 import React, { useState, useEffect, useRef } from "react";
@@ -786,6 +787,9 @@ function PanelPage({
               <option value="weibo">微博热榜</option><option value="news">新闻头条</option>
               {d.feeds.map(f=><option key={f.url} value={f.url}>{f.title}</option>)}
             </select></Field>}
+          {v.kind === "照片" && d.ownerDesktop && !previewOnly && (
+            <PhotoFolders value={v} change={change} notify={notify} job={job} />
+          )}
           {v.kind === "照片" && (
             <PhotoEditor value={v} change={change} notify={notify} job={job} />
           )}
@@ -1304,45 +1308,30 @@ function Appearance({
 }
 
 function MusicSources({ m }) {
-  const [library, setLibrary] = useState(null);
-  const [pending, wait] = useState(false);
-  const [message, report] = useState("");
+  const { data, pending, error, refresh, change } = m.library;
   const [term, query] = useState("");
   const [limit, more] = useState(50);
-  async function load(change, refresh=false, signal) {
-    wait(true); report("");
-    try {
-      if (change) await musicRequest("/link",change,signal);
-      const data = await musicRequest(refresh ? "?refresh=1" : "",null,signal);
-      if (signal?.aborted) return;
-      setLibrary(data);
-      m.updateNas(data.songs.map(song=>({...song,src:appPath(song.stream)})));
-      more(50);
-    } catch (error) { if (!signal?.aborted) report(error.message); }
-    finally { if (!signal?.aborted) wait(false); }
-  }
-  useEffect(()=>{
-    const c = new AbortController();
-    load(null,false,c.signal);
-    return ()=>c.abort();
-  },[]);
-  const songs = filterSongs(m.nas, term);
+  const songs = filterSongs(m.folder ? m.tracks : m.nas, term);
   return <section className="musicSources">
       <div className="row spread"><strong>NAS 曲库 · {m.nas.length} 首</strong>
-        <button className="pill" disabled={pending} onClick={()=>load(null,true)}>{pending ? "扫描中…" : "重新扫描"}</button></div>
-      {message && <small role="status">{message}</small>}
-      {library && !library.folders.length && <small>{gatewayLabels(library.host ?? (library.fnos ? "fnos" : null))?.music ?? "请在服务端配置 CUESKY_MUSIC_DIRS，Docker 可只读挂载到 /music。重启后在此关联。"}</small>}
-      {library?.folders.map(f=>{
-        const active=f.active;
-        return <div className="row spread" key={f.id}><span>{f.path||f.name}
-          {f.failed && <small role="alert">无法读取，请检查目录授权</small>}
-          {f.truncated && <small>目录过大，仅显示前一万首</small>}</span>
-          {library.owner && <button className="pill" disabled={pending} onClick={()=>load({id:f.id,enabled:!active})}>{active ? "取消关联" : "关联文件夹"}</button>}
-        </div>;
-      })}
+        <button className="pill" disabled={pending} onClick={()=>refresh(true)}>{pending ? "扫描中…" : "重新扫描"}</button></div>
+      {error && <small role="status">{error}</small>}
+      {data && !data.folders.length && <small>{gatewayLabels(data.host ?? (data.fnos ? "fnos" : null))?.music ?? "请在服务端配置 CUESKY_MUSIC_DIRS，Docker 可只读挂载到 /music。重启后在此关联。"}</small>}
+      {!!data?.folders.length && <FolderPicker folders={data.folders} disabled={pending}
+        onAdd={({id,subdir})=>change({id,subdir,enabled:true})} />}
+      {data?.folders.filter(f=>f.active || f.revoked).map(f =>
+        <div className="row spread" key={f.id}><span>{f.path || f.name}
+          {f.revoked ? <small role="alert">目录授权已失效</small>
+            : f.failed ? <small role="alert">{f.error || "目录暂时不可读"}</small>
+            : f.truncated ? <small>目录过大，扫描不完整</small>
+            : <small>{f.count ?? m.nas.filter(t => t.folderIds.includes(f.id)).length} 首</small>}
+        </span>
+          {f.active && <button className="pill" disabled={pending} onClick={()=>change({id:f.id,enabled:false})}>取消关联</button>}
+        </div>)}
+      <MusicRange m={m}/>
       {!!m.nas.length && <input type="search" aria-label="搜索 NAS 曲库" placeholder="搜索 NAS 歌名、歌手或目录" value={term} onChange={e=>{query(e.target.value);more(50);}}/>}
       {songs.slice(0,limit).map(song=><button key={song.id} className="row trackBtn" onClick={()=>m.start(song)}><Play size={15}/><span>{song.title}<small>{[song.artist,song.source].filter(Boolean).join(" · ")}</small></span></button>)}
       {songs.length>limit && <button className="pill" onClick={()=>more(limit+50)}>显示更多</button>}
-      {!songs.length && !!library?.folders.some(f=>f.active) && <small>{term ? "未找到匹配的歌曲" : "目录中没有找到支持的音频文件"}</small>}
+      {!songs.length && !!m.folders.length && !error && !m.folders.some(f=>f.failed || f.truncated) && <small>{term ? "未找到匹配的歌曲" : "目录中没有找到支持的音频文件"}</small>}
   </section>;
 }

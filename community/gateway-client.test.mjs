@@ -14,6 +14,7 @@ test("fnOS: sync the default desktop through the socket with and without Origin,
   const root = join(tmp, "public"), music = join(tmp, "music"), socketPath = join(tmp, "app.sock");
   await mkdir(root);
   await mkdir(music);
+  await writeFile(join(music, "frame.jpg"), "sample");
   await writeFile(join(root, "index.html"), "<head></head>");
   await writeFile(join(root, "catalog.json"), JSON.stringify({ wallpapers: [] }));
   const data = Buffer.from("opening"), hash = sha(data), path = "/runtime/opening/" + hash + ".bin";
@@ -22,7 +23,7 @@ test("fnOS: sync the default desktop through the socket with and without Origin,
     files: new Map([[path, { sha256: hash, bytes: data.length, read: async () => data }]]),
     async close() {},
   };
-  const start = async () => createCueServer({ root, dataDir: join(tmp, "data"), musicRoots: [await realpath(music)],
+  const start = async () => createCueServer({ root, dataDir: join(tmp, "data"), musicRoots: [await realpath(music)], photoRoots: [await realpath(music)],
     accountsEnabled: true, loadLibrary: async () => library, weather: false,
     fnosOnly: true, fnosPrefix: "/app/com-cliang-cuesky", fnosSocket: socketPath });
   let server = await start();

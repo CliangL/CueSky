@@ -2,15 +2,15 @@
 import {filterSongs} from "../web/musicLibrary.js";
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp, mkdir, rm, writeFile, symlink, realpath} from "node:fs/promises";
+import {mkdtemp, mkdir, rm, readFile, rename, writeFile, symlink, realpath} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash, randomUUID} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {createCueServer} from "./server.mjs";
-import {portable} from "../web/desktopBackup.js";
+import {accountProfile, portable} from "../web/desktopBackup.js";
 
-async function setup(t, legacy = false) {
+async function setup(t, legacy = false, photos = false) {
   const dir=await realpath(await mkdtemp(join(tmpdir(),"cue-music-")));
   const root=join(dir,"library");
   await mkdir(join(root,"album"),{recursive:true});
@@ -26,7 +26,8 @@ async function setup(t, legacy = false) {
     db.prepare("INSERT INTO music_links VALUES ('old',?)").run(id);
     db.close();
   }
-  const server=await createCueServer({dataDir:dir,accountsEnabled:true,weather:false,musicRoots:[root]});
+  const server=await createCueServer({dataDir:dir,accountsEnabled:true,weather:false,musicRoots:[root],
+    photoRoots:photos?[join(root,"album")]:[]});
   await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
   t.after(async()=>{await new Promise(ok=>server.close(ok));await rm(dir,{recursive:true,force:true});});
   const origin="http://127.0.0.1:"+server.address().port;
@@ -71,7 +72,7 @@ test("music removes legacy grants and only streams linked directories to the def
   assert.equal(initial.owner,true);
   assert.equal("users" in initial,false);
   assert.deepEqual(initial.songs,[]);
-  assert.deepEqual(initial.folders,[{id,name:"library",path:root,active:false}]);
+  assert.deepEqual(initial.folders,[{id,rootId:id,subdir:"",name:"library",path:root,active:false}]);
   const grant={id,enabled:true};
   assert.equal((await request("music/link","",grant)).status,401);
   assert.equal((await request("music/link",owner,grant,{origin:"https://example.invalid"})).status,403);
@@ -105,4 +106,101 @@ test("local music search combines artist, song, album and folder without alterin
   assert.deepEqual(filterSongs(entries,"Artist １"), [browser]);
   assert.deepEqual(filterSongs(entries,"not-present"), []);
   assert.deepEqual(filterSongs(entries,"  "), [browser, nas]);
+});
+
+test("subdirectories, overlapping roots, offline recovery and the five minute music refresh", async t => {
+  const {request,owner,root,id}=await setup(t);
+  const link=(values)=>request("music/link",owner,{id,enabled:true,...values});
+  const list=async (query="")=>(await request("music"+query,owner)).json();
+  for (const subdir of ["/", "/etc", "../", "album/..", "a\\b", ".", ".hidden", "album//x"])
+    assert.equal((await link({subdir})).status,400);
+  await symlink(join(root,"album"),join(root,"alias"));
+  assert.equal((await link({subdir:"alias"})).status,403);
+  const now=Date.now();
+  let elapsed=0;
+  t.mock.method(Date,"now",()=>now+elapsed);
+  const child=await link({subdir:"album"}).then(r=>r.json());
+  assert(child.ok && child.id!==id);
+  assert.equal((await link({})).status,200);
+  const initial=await list();
+  assert.equal(initial.songs.length,1);
+  assert.deepEqual(initial.songs[0].folderIds,[id,child.id]);
+  const album=join(root,"album");
+  await writeFile(join(album,"C.mp3"),Buffer.from([7]));
+  elapsed=299999;
+  assert.equal((await list()).songs.length,1);
+  elapsed++;
+  const two=await Promise.all([list(),list()]);
+  assert.deepEqual(two[0].songs,two[1].songs);
+  assert.equal(two[0].songs.length,2);
+  assert.equal(two[0].songs[0].id,initial.songs[0].id);
+  await rename(root,root+"-offline");
+  const down=await list("?refresh=1");
+  assert(down.folders.every(f=>f.failed && !f.revoked));
+  assert.deepEqual(down.songs,two[0].songs);
+  await rename(root+"-offline",root);
+  await rm(join(album,"A - B.mp3"));
+  const deep=join(album,"too-deep"), nested=join(deep,"x/".repeat(22));
+  await mkdir(nested,{recursive:true});
+  const limited=await list("?refresh=1");
+  assert(limited.folders.every(f=>f.truncated));
+  assert.deepEqual(limited.songs,two[0].songs);
+  await rm(deep,{recursive:true});
+  const back=await list("?refresh=1");
+  assert.deepEqual(back.songs.map(s=>s.title),["C"]);
+  assert.equal((await link({enabled:false})).status,200);
+  const one=await list();
+  assert.deepEqual(one.songs[0].folderIds,[child.id]);
+  assert.equal((await request(back.songs[0].stream.slice(5),owner)).status,403);
+  assert.equal((await link({id:child.id,enabled:false})).status,200);
+  assert.deepEqual((await list()).songs,[]);
+});
+
+test("only a saved album grants photo reads, and replacing the same card revokes old URLs", async t => {
+  const {request,owner,root,id}=await setup(t,false,true);
+  const photoRoot=join(root,"album");
+  await writeFile(join(photoRoot,"1.jpg"),Buffer.from([1,2]));
+  await symlink(join(photoRoot,"1.jpg"),join(photoRoot,"skip.jpg"));
+  await symlink(root,join(photoRoot,"escape"));
+  const [folder]=(await request("photos?folders=1",owner).then(r=>r.json())).folders;
+  assert.notEqual(folder.id,id);
+  assert.equal((await request("photos?folders=1&root="+folder.id+"&subdir=escape",owner)).status,403);
+  assert.equal((await request("photos?folders=1&root="+folder.id,owner)).status,200);
+  assert.equal((await request("photos?card=album",owner)).status,403);
+  const card={id:"album",kind:"照片",size:"m"};
+  const document=widget=>accountProfile({groups:["Desk"],items:[],engine:"Google",feeds:[],config:{},widgets:[widget]});
+  const save=(widget,revision=0,baseHash)=>request("profile/desktop",owner,{
+    id:"owner",revision,baseHash,doc:document(widget),
+  });
+  assert.equal((await save({...card,photoFolders:[{id}]})).status,403);
+  assert.equal((await save({...card,photoFolders:[{id:folder.id,subdir:"escape"}]})).status,403);
+  assert.equal((await request("photos?card=album",owner)).status,403);
+  const linked={...card,photoFolders:[{id:folder.id}]};
+  assert.equal((await save(linked)).status,200);
+  const list=async ()=>(await request("photos?card=album&refresh=1",owner)).json();
+  const first=await list();
+  assert.equal(first.photos.length,1);
+  const url=first.photos[0].src.slice(5);
+  assert.equal((await request(url)).status,401);
+  assert.equal((await request(url.replace("card=album","card=other"),owner)).status,403);
+  const image=await request(url,owner);
+  assert.equal(image.headers.get("content-type"),"image/jpeg");
+  assert.deepEqual([...new Uint8Array(await image.arrayBuffer())],[1,2]);
+  await writeFile(join(photoRoot,"2.png"),Buffer.from([3]));
+  const two=await list();
+  assert.equal(two.photos.length,2);
+  assert.equal(first.photos[0].id,two.photos[0].id);
+  await rm(join(photoRoot,"1.jpg"));
+  await symlink(join(root,"album","2.png"),join(photoRoot,"1.jpg"));
+  assert.equal((await request(url,owner)).status,403);
+  await rm(join(photoRoot,"1.jpg"));
+  assert.deepEqual((await list()).photos,[two.photos[1]]);
+  await rm(join(photoRoot,"2.png"));
+  assert.deepEqual((await list()).photos,[]);
+  await writeFile(join(photoRoot,"1.jpg"),Buffer.from([1,2]));
+  assert.equal((await list()).photos.length,1);
+  const old=await request("profile/desktop",owner);
+  assert.equal((await save(card,1,old.headers.get("x-cuesky-base"))).status,200);
+  assert.equal((await request(url,owner)).status,403);
+  assert.deepEqual([...await readFile(join(photoRoot,"1.jpg"))],[1,2]);
 });

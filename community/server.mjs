@@ -393,6 +393,7 @@ export async function createCueServer({
   updateHours = process.env.CUESKY_UPDATE_HOURS || 0,
   managerToken = process.env.CUESKY_MANAGER_TOKEN || "",
   musicRoots = (process.env.CUESKY_MUSIC_DIRS || "").split(":"),
+  photoRoots = (process.env.CUESKY_PHOTO_DIRS || "").split(":"),
   accountsEnabled = false,
   previewOnly = false,
   controlSocket = process.env.CUESKY_CONTROL_SOCKET,
@@ -593,9 +594,9 @@ export async function createCueServer({
         if (await accounts.handle(req, res, raw)) return;
         const admin = accounts.session(req);
         const canView = admin || accounts.isPublic();
-        if (raw === "/api/music" || raw.startsWith("/api/music/")) {
+        if (/^\/api\/(?:music|photos)(?:\/|$)/.test(raw)) {
           if (!canView) return res.writeHead(401).end();
-          return await music(req, res, raw);
+          return await media.handle(req, res, raw);
         }
         if (raw === "/api/profile" || raw.startsWith("/api/profile/")) {
           if (raw !== "/api/profile/desktop") {
@@ -840,8 +841,8 @@ export async function createCueServer({
   const sampleMetrics = accounts && metricsEnabled && monitor(dataDir);
   // Local setup permission alone must not unlock saved data.
   const signedIn = (req) => accounts.initialized() && accounts.session(req);
-  const desktop = profiles && desktopApi(profiles.db, signedIn);
-  const music = profiles && musicLibrary({ db: profiles.db, signedIn, paths: musicRoots });
+  const media = profiles && musicLibrary({ db: profiles.db, signedIn, paths: musicRoots, photoPaths: photoRoots });
+  const desktop = profiles && desktopApi(profiles.db, signedIn, media.validateAlbums);
   const server = createServer(handler);
   let gatewayServer;
   if (fnosSocket) {

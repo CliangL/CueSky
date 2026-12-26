@@ -10,7 +10,9 @@ import {
 } from "lucide-react";
 import { api, upload } from "./lib";
 import "./photos.css";
-import { isAlbumImage } from "../preview/full/runtime.js";
+import { isAlbumImage, previewOnly } from "../preview/full/runtime.js";
+import { appPath } from "./appPath.js";
+import { useMediaLibrary } from "./MediaFolders.jsx";
 
 const limit = 24;
 const intervals = [0, 5, 15, 30, 60, 300];
@@ -49,15 +51,13 @@ function Arrows({ step }) {
   );
 }
 
-function Picture({ src }) {
+function Picture({ src, failed, keep }) {
   // Keep the old slide in place while the next one loads and fades in.
   const [shown, setShown] = useState("");
-  const [failed, setFailed] = useState("");
   const [loaded, setLoaded] = useState("");
-  if (failed === src) return <span className="albumFailed">照片加载失败</span>;
   return (
     <>
-      {shown && shown !== src && <img key={shown} src={shown} alt="" />}
+      {shown && shown !== src && keep(shown) && <img key={shown} src={shown} alt="" />}
       <img
         key={src}
         src={src}
@@ -69,49 +69,73 @@ function Picture({ src }) {
         loading="lazy"
         draggable={false}
         onLoad={() => setLoaded(src)}
-        onError={() => setFailed(src)}
+        onError={() => failed(src)}
         onAnimationEnd={() => setShown(src)}
       />
     </>
   );
 }
 
-export function Photos({ w, size = "m", open }) {
-  const photos = getPhotos(w),
-    count = photos.length,
-    seconds = duration(w);
-  const [index, setIndex] = useState(0);
+export function Photos({ w, size, open, data }) {
+  const folders = data?.ownerDesktop && !previewOnly && w.photoFolders;
+  // An unsaved edit or an imported card ID cannot authorize a directory.
+  const saved = folders && data._sync?.base?.desktop?.widgets?.find(item => item.id === w.id);
+  const linked = !!folders && JSON.stringify(saved?.photoFolders) === JSON.stringify(folders);
+  return <Album key={JSON.stringify([w.id, linked, folders])}
+    w={w} size={size} open={open} linked={linked} waiting={!!folders && !linked} />;
+}
+
+function Album({ w, size = "m", open, linked, waiting }) {
+  const [visible, setVisible] = useState(false);
+  const { data, error, pending } = useMediaLibrary("photos", linked && visible, w.id);
+  const unavailable = data?.folders.find(f => f.active && (f.failed || f.revoked || f.truncated));
+  const status = error || unavailable?.error || (waiting ? "等待桌面同步" :
+    linked && !data ? (pending ? "正在读取相册…" : "相册暂不可用") : "");
+  const photos = React.useMemo(() => [
+    ...getPhotos(w), ...(data?.photos || []).map(file => appPath(file.src)),
+  ], [w.photos, data]);
+  const seconds = duration(w);
+  const [bad, skip] = useState(new Set());
+  const [cursor, select] = useState({ src: "", index: 0 });
+  const usable = React.useMemo(() => photos.filter(src => !bad.has(src)), [photos, bad]);
+  const count = usable.length;
+  useEffect(() => { skip(new Set()); }, [photos]);
   const [viewing, view] = useState(false);
   const [hover, pause] = useState(false);
-  const [visible, setVisible] = useState(false);
   const root = useRef(null),
     dialog = useRef(null),
     swipe = useRef(null);
-  const i = index < count ? index : 0;
-  const step = (delta) => setIndex((i + delta + count) % count);
+  const current = usable.indexOf(cursor.src);
+  const i = current >= 0 ? current : cursor.index < count ? cursor.index : 0;
+  const setIndex = index => select({ src: usable[index], index });
+  useEffect(() => {
+    if (cursor.src !== usable[i] || cursor.index !== i) setIndex(i);
+  }, [i, usable[i]]);
+  const step = delta => setIndex((i + delta + count) % count);
+  const failed = src => skip(old => old.has(src) ? old : new Set([...old, src]));
+  const picture = () => <Picture src={usable[i]} failed={failed} keep={src => usable.includes(src)} />;
   const title = w.title?.trim() || "照片";
 
   useEffect(() => {
-    if (!seconds || count < 2) return;
     const observer = new IntersectionObserver(([entry]) =>
       setVisible(entry.isIntersecting),
     );
     observer.observe(root.current);
     return () => observer.disconnect();
-  }, [count, seconds]);
+  }, [!!count]);
 
   useEffect(() => {
-    if (!seconds || count < 2 || !visible || viewing || hover) return;
+    if (!seconds || count < 2 || !visible || viewing || hover || unavailable?.failed || error) return;
     const id = setInterval(() => {
       if (
         !document.hidden &&
         !root.current?.querySelector(":focus-visible") &&
         !root.current?.closest("[inert]")
       )
-        setIndex((n) => (n + 1) % count);
+        step(w.photoMode === "random" ? 1 + Math.floor(Math.random() * (count - 1)) : 1);
     }, seconds * 1000);
     return () => clearInterval(id);
-  }, [seconds, count, visible, viewing, hover, i]);
+  }, [seconds, count, visible, viewing, hover, i, w.photoMode, unavailable?.failed, error]);
 
   useEffect(() => {
     if (viewing && count) dialog.current.showModal();
@@ -127,7 +151,7 @@ export function Photos({ w, size = "m", open }) {
         onClick={() => open({ type: "widget", item: w })}
       >
         <ImagePlus size={24} />
-        添加照片
+        {status || (photos.length ? "照片加载失败" : linked ? "相册暂无照片" : "添加照片")}
       </button>
     );
 
@@ -158,7 +182,7 @@ export function Photos({ w, size = "m", open }) {
     size === "m"
       ? [i + 1, i + 2].slice(0, count - 1).map((n) => n % count)
       : size === "l"
-        ? photos.slice(start, start + 5).map((_, n) => start + n)
+        ? usable.slice(start, start + 5).map((_, n) => start + n)
         : [];
   const position = i + 1 + " / " + count;
   return (
@@ -184,9 +208,9 @@ export function Photos({ w, size = "m", open }) {
                 view(true);
             }}
           >
-            <Picture src={photos[i]} />
+            {picture()}
             <span className="albumCaption">
-              <b>{size !== "s" || w.title ? title : ""}</b>
+              <b>{status || (size !== "s" || w.title ? title : "")}</b>
               {count > 1 ? <span>{position}</span> : <Maximize2 size={14} />}
             </span>
           </button>
@@ -197,12 +221,12 @@ export function Photos({ w, size = "m", open }) {
             {thumbs.map((n) => (
               <button
                 type="button"
-                key={photos[n]}
+                key={usable[n]}
                 onClick={() => setIndex(n)}
                 aria-current={n === i}
                 aria-label={"第 " + (n + 1) + " 张"}
               >
-                <img src={photos[n]} loading="lazy" decoding="async" alt="" />
+                <img src={usable[n]} loading="lazy" decoding="async" alt="" />
               </button>
             ))}
           </div>
@@ -232,7 +256,7 @@ export function Photos({ w, size = "m", open }) {
               <X size={20} />
             </button>
             <div className="albumFull" {...gesture}>
-              <Picture src={photos[i]} />
+              {picture()}
             </div>
             {count > 1 && <Arrows step={step} />}
             <div aria-live="polite">
@@ -416,6 +440,14 @@ export function PhotoEditor({ value, change, notify, job }) {
               {n === 0 ? "手动切换" : n >= 60 ? n / 60 + " 分钟" : n + " 秒"}
             </option>
           ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>播放方式</span>
+        <select value={value.photoMode || "sequential"}
+          onChange={e => change({ photoMode: e.target.value })}>
+          <option value="sequential">顺序轮播</option>
+          <option value="random">随机轮播</option>
         </select>
       </label>
       <label className="field">

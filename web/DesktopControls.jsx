@@ -434,6 +434,31 @@ export function useDesktopHistory({ d, set, edit, modal, busy, moving, resetTool
   return { arrange, clearHistory, historyButtons };
 }
 
+// The settings page stays mounted under the native preview dialog. Only
+// previews opened here own a Back entry. Direct links keep their own exit.
+export function useSettingsPreview(open) {
+  const [entry, setEntry] = useState(null);
+  React.useLayoutEffect(() => {
+    if (entry === null) return;
+    const back = () => setEntry(null);
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [entry]);
+
+  function visit(next) {
+    if (next !== "background") return open(next);
+    if (entry !== null) return;
+    const id = performance.now();
+    history.pushState({ ...history.state, cuePreview: id }, "");
+    setEntry(id);
+  }
+  function exit() {
+    if (entry !== null && history.state?.cuePreview === entry) history.back();
+    setEntry(null);
+  }
+  return { active: entry !== null, visit, exit };
+}
+
 // A preview or a scheduled selection only changes what is displayed. The host
 // keeps ownership of the installed catalogue, saved selection and phone path.
 export function useScheduledScene(config, installed, live, preview, phone) {

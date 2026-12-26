@@ -438,13 +438,21 @@ test("personal snapshots restore private links and album preferences without inh
   assert.deepEqual(accountProfile(d).desktop, restored.desktop);
   assert.throws(() => validateProfile(accountProfile(d)));
   assert.doesNotMatch(saved, /blob:|mobileWall|wallSky/);
+  const photoFolders = [{id:"b".repeat(64), subdir:"private-album"}];
+  const linked = structuredClone(d);
+  linked.widgets[0].photoFolders = photoFolders;
+  assert.deepEqual(validateProfile(accountProfile(linked),true).desktop.widgets[0].photoFolders,photoFolders);
+  assert.equal(await exportUserBackup(linked),saved);
+  const injected = userDocument(d);
+  injected.desktop.widgets[0].photoFolders = photoFolders;
+  assert.throws(() => parseUserDocument(JSON.stringify(injected)));
   const fresh = { items:[], widgets:[], tracks:[], config:{} };
   const target = fixture();
   target.config = {showDailyQuote:false, mobileScene:"alpine", weatherFx:false,
     wall:"blob:local", autoScenes:true, previewSet:{wind:50}, mobileWall:"blob:mobile"};
   target.items[0] = { ...d.items[0], icon:"blob:removed" };
   target.deviceLinks = { monitor: {href:"http://localhost:8080/", enabled:true} };
-  target.widgets = [{ id:"album", kind:"照片", photos:["blob:kept"], photoInterval:60 },
+  target.widgets = [{ id:"album", kind:"照片", photos:["blob:kept"], photoFolders, photoInterval:60 },
     {id:"second",kind:"照片", photoMode:"random", photoFit:"contain", photoInterval:300}];
   target.tracks = [{id:track,src:"blob:original"}];
   for (const before of [fresh, target]) {
@@ -452,6 +460,7 @@ test("personal snapshots restore private links and album preferences without inh
     assert.deepEqual(next.items, d.items);
     assert.equal(next.widgets[0].photoInterval, 0);
     assert.equal(next.widgets[0].photoMode, "random");
+    assert.equal(next.widgets[0].photoFolders, undefined);
     assert.equal(next.widgets[0].photoFit, "contain");
     assert.deepEqual(next.widgets[0].photos, before.widgets[0]?.photos);
     assert.deepEqual(next.widgets[1], { id:"second", kind:"照片", photoInterval:15, photoMode:"sequential", photoFit:"cover" });

@@ -728,6 +728,11 @@ body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
 .musicSources .row {flex-wrap:wrap;gap:9px}
 .musicSources .row>span {flex:1;min-width:90px;overflow-wrap:anywhere}
 .musicSources .pill {white-space:nowrap}
+.folderPicker {display:grid; min-width:0; gap:9px}
+.folderPicker select {width:100%; min-width:0}
+.folderPicker input {flex:1; min-width:9em}
+.photoFolders summary {cursor:pointer; font-weight:600}
+.photoFolders[open] > * + * {margin-top:10px}
 .musicSources {margin:16px 0;padding:14px;display:grid;gap:13px;background:light-dark(#fff7,#ffffff0c);border:1px solid var(--line-soft);border-radius:13px;min-width:0}
 .musicSources small {display:block;color:var(--muted);line-height:1.55}
 .musicSources .trackBtn {width:100%;text-align:left}

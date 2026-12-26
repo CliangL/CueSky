@@ -51,7 +51,7 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bo
 
 - **Local weather.** Click the weather beside the clock to choose a city or allow location access. CueSky fetches the local forecast automatically. Wind moves clouds and treetops. Rain intensity changes the drops on the glass and the ripples on the water.
 - **Sunrise and sunset.** The browser calculates the Sun’s direction and elevation from the city’s coordinates, date and time. Dawn and dusk shift with location and season, changing the colors of the hills, clouds and reflections together.
-- **The night sky.** The Moon moves across the sky as its phase and the angle of its bright side change. CueSky uses local sidereal time to project the stars and Milky Way. Clouds, mist, moonlight and ridges affect visibility. Check the Galactic Center’s direction and altitude under Wallpaper & Weather → Weather & Sky (壁纸与天气 → 天气与星空).
+- **The night sky.** The Moon moves across the sky as its phase and the angle of its bright side change. CueSky uses local sidereal time to project the stars and Milky Way. Clouds, mist, moonlight and ridges affect visibility.
 
 ## Your browser desktop
 
@@ -74,7 +74,7 @@ Double-click an empty area to hide the desktop and double-click again to bring i
 Each CueSky instance has one default user. Sign in with the management password on both devices to sync automatically. Move a bookmark or resize a widget on one screen and the layout follows you. Guests and the demo use browser storage only. Use Backup & restore to download a desktop backup. Save local media separately.
 
 - **Organize** bookmarks by folder, preview an import, add a custom search engine and adjust spacing for each group. Undo layout changes or restore a named snapshot.
-- **Choose a scene** by time and weather, save a preview or pick an installed wallpaper manually.
+- **Choose a scene** manually or follow existing time and weather rules. Settings lets you save a preview. Creating new rules is currently unavailable.
 - **Monitor devices** with optional [read-only monitoring](community/SERVER.md#运行状态). [Container controls](community/SERVER.md#独立-docker-管理扩展) require a separate broker.
 
 ## Desktop widgets
@@ -87,7 +87,7 @@ Open Settings → Add widget (添加小组件). Try placing your hometown and wo
 | Calendar, day counters and countdowns | Browse the monthly and lunar calendars, count days since an anniversary or track a deadline |
 | Tasks, notes and calculator | Check off tasks, see progress, jot down notes or run a quick calculation |
 | News and feeds | Switch between Weibo trends, headlines and RSS. Add up to 20 public HTTPS feeds in RSS subscriptions (RSS 订阅). RSS and Atom are supported |
-| Photos and IP address | Rotate a local album or check the masked address seen by the server |
+| Photos and IP address | Play local photos or a [server album](community/SERVER.md#关联音乐和照片目录) in order or at random, or check the masked address seen by the server |
 | Music | Search and play imported audio and authorized NAS tracks from the desktop, with favorites and listening history |
 | Bookmark folders, embedded pages and custom HTML | Display a group of links, embed pages that allow it or build a static card with HTML and CSS |
 
@@ -115,7 +115,7 @@ flowchart TD
 
 [Release Compose](community/compose.release.yaml) · [Build from source](community/compose.yaml) · [Optional configuration mount](community/compose.config.yaml) · [Persistent storage](community/SERVER.md#桌面配置目录与账号数据库)
 
-These commands install CueSky 0.1.1 on Linux `amd64` or `arm64`.
+Release builds include Alpine Lake and offer Jiangnan as an optional download. Source builds use a geometric sample. These commands install CueSky 0.1.1 on Linux `amd64` or `arm64`.
 
 ```sh
 release=v0.1.1

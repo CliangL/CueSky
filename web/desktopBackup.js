@@ -118,7 +118,7 @@ const photoSettings = {
 };
 const photoDefaults = { photoInterval: 15, photoFit: "cover", photoMode: "sequential" };
 
-function project(data, importing, personal = false) {
+function project(data, importing, personal = false, instance = false) {
   function fields(value, rules, required = []) {
     const result = {};
     for (const [key, item] of record(value)) {
@@ -194,6 +194,23 @@ function project(data, importing, personal = false) {
     switch (value.kind) {
       case "照片":
         if (personal) Object.assign(rules, photoSettings);
+        // Server folders belong only to the signed-in instance document.
+        if (instance) rules.photoFolders = (rows) => {
+          const list = array(16, row => fields(row, {
+            id: value => {
+              check(/^[a-f0-9]{64}$/.test(string(64)(value)));
+              return value;
+            },
+            subdir: value => {
+              check(!/[\\\x00-\x1f]/.test(string(1024)(value)) && value.isWellFormed() &&
+                (!value || value.split("/").every(part => part && !part.startsWith("."))));
+              return value;
+            },
+          }, ["id"]))(rows);
+          check(list.length);
+          unique(list.map(f => f.id + "/" + (f.subdir || "")));
+          return list;
+        };
         break;
       case "资讯聚合":
         rules.feed = (v) =>
@@ -376,7 +393,7 @@ function project(data, importing, personal = false) {
   };
 }
 
-function encodeDesktop(d, personal) {
+function encodeDesktop(d, personal, instance = false) {
   const items = d.items.map(({ icon, ...item }) =>
     typeof icon === "string" && icon.startsWith("/starter-icons/")
       ? { ...item, icon }
@@ -389,7 +406,7 @@ function encodeDesktop(d, personal) {
       return false;
     }
   });
-  const desktop = project({ ...d, items, feeds }, false, personal);
+  const desktop = project({ ...d, items, feeds }, false, personal, instance);
   const json = JSON.stringify({ format, desktop });
   if (new Blob([json]).size > backupLimit) throw Error("备份超过 2 MB");
   return json;
@@ -398,7 +415,7 @@ function encodeDesktop(d, personal) {
 export const exportDesktop = d => encodeDesktop(d, false);
 export const parseDesktop = json => readDesktop(json, false);
 
-function readDesktop(json, personal) {
+function readDesktop(json, personal, instance = false) {
   check(
     typeof json === "string" &&
       json.length <= backupLimit &&
@@ -406,7 +423,7 @@ function readDesktop(json, personal) {
   );
   const file = JSON.parse(json);
   check(record(file).length === 2 && file.format === format);
-  return project(file.desktop, true, personal);
+  return project(file.desktop, true, personal, instance);
 }
 
 // A full restore replaces portable preferences. Local-only assets remain scoped
@@ -427,8 +444,13 @@ export function restoreDesktop(desktop, current, complete = false) {
     const prev = current.widgets.find(
       (v) => v.id === w.id && v.kind === w.kind,
     );
-    if (w.kind === "照片" && complete)
-      return { ...photoDefaults, ...w, ...(prev?.photos && { photos: prev.photos }) };
+    if (w.kind === "照片") {
+      // A remote unlink must also remove the old reference on this device.
+      const photo = { ...(complete ? photoDefaults : prev), ...w };
+      if (complete || !w.photoFolders) delete photo.photoFolders;
+      if (prev?.photos) photo.photos = prev.photos;
+      return photo;
+    }
     return prev ? { ...prev, ...w } : w;
   });
   const config = { ...current.config };
@@ -516,18 +538,18 @@ export const defaultPreferences = {
 };
 
 // Private account records share the backup allowlist, never the public links projection.
-export function accountProfile(d) {
+export function accountProfile(d, instance = true) {
   const scene = d.config.wall?.startsWith("/api/files/") ? selectedScene(d.config.wall) : "";
   const source = { ...d, deviceLinks: d.deviceLinks ?? {},
     config: { ...defaultPreferences, ...d.config } };
   if (d.config.mobileWall?.startsWith("blob:") && !d.config.mobileScene)
     delete source.config.mobileScene;
-  return { desktop: readDesktop(encodeDesktop(source, true), true), scene, routes: true };
+  return { desktop: readDesktop(encodeDesktop(source, true, instance), true, instance), scene, routes: true };
 }
 export function validateProfile(doc, account = false) {
   const routes = account && doc?.routes === true;
   check(record(doc).length === 2 + Number(Object.hasOwn(doc, "icons")) + Number(routes));
-  const desktop = readDesktop(JSON.stringify({ format, desktop: doc.desktop }), routes);
+  const desktop = readDesktop(JSON.stringify({ format, desktop: doc.desktop }), routes, routes);
   if (!routes) {
     for (const p of desktop.searchProviders ?? []) check(publicLink(p.template));
     for (const i of desktop.items)
@@ -646,7 +668,7 @@ export function decodeFile(data, thumbnail = false, sound = false) {
 }
 
 export function userDocument(d, { icons = {} } = {}) {
-  const { desktop, scene } = accountProfile(d);
+  const { desktop, scene } = accountProfile(d, false);
   return { format: userFormat, desktop, scene: d.config.wall?.startsWith("blob:") ? null : scene,
     icons, ...(d.musicFavorites && { musicFavorites: songIds(d.musicFavorites) }) };
 }

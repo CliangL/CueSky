@@ -35,9 +35,11 @@ base=$PWD/community/compose.release.yaml
 lan=$PWD/community/compose.lan.yaml
 config=$PWD/community/compose.config.yaml
 folders=$PWD/community/compose.folders.yaml
+music=$PWD/community/compose.music.yaml
+photos=$PWD/community/compose.photos.yaml
 selected=$PWD/community/compose.selected.yaml
 lock=$PWD/community/.cuesky-upgrade.lock
-for file in "$base" "$lan" "$folders" "$config" "$selected" .env community/.env; do
+for file in "$base" "$lan" "$folders" "$config" "$music" "$photos" "$selected" .env community/.env; do
   [ ! -L "$file" ] && { [ ! -e "$file" ] || [ -f "$file" ]; } || fail '请使用普通配置文件。'
 done
 [ -f "$base" ] || fail '请在原发行版安装目录运行。'
@@ -117,25 +119,25 @@ trap 'exit 130' HUP INT TERM
 compose() (
   export CUESKY_IMAGE="$1"
   shift
-  case "$layout" in
-    base) ;;
-    lan) set -- -f "$lan" "$@" ;;
-    folders) set -- -f "$folders" "$@" ;;
-    config) set -- -f "$config" "$@" ;;
-    lan-folders) set -- -f "$lan" -f "$folders" "$@" ;;
-    lan-config) set -- -f "$lan" -f "$config" "$@" ;;
-    folders-lan) set -- -f "$folders" -f "$lan" "$@" ;;
-    folders-config) set -- -f "$folders" -f "$config" "$@" ;;
-    config-lan) set -- -f "$config" -f "$lan" "$@" ;;
-    config-folders) set -- -f "$config" -f "$folders" "$@" ;;
-    lan-folders-config) set -- -f "$lan" -f "$folders" -f "$config" "$@" ;;
-    lan-config-folders) set -- -f "$lan" -f "$config" -f "$folders" "$@" ;;
-    folders-lan-config) set -- -f "$folders" -f "$lan" -f "$config" "$@" ;;
-    folders-config-lan) set -- -f "$folders" -f "$config" -f "$lan" "$@" ;;
-    config-lan-folders) set -- -f "$config" -f "$lan" -f "$folders" "$@" ;;
-    config-folders-lan) set -- -f "$config" -f "$folders" -f "$lan" "$@" ;;
-    *) exit 1 ;;
-  esac
+  # Read from the right because each option is prepended to the arguments.
+  remaining=$layout
+  seen=-
+  if [ "$remaining" != base ]; then
+    while :; do
+      name=${remaining##*-}
+      case "$name" in
+        lan|folders|config|music|photos) ;;
+        *) exit 1 ;;
+      esac
+      case "$seen" in *-"$name"-*) exit 1 ;; esac
+      seen=$seen$name-
+      set -- -f "$PWD/community/compose.$name.yaml" "$@"
+      case "$remaining" in
+        *-*) remaining=${remaining%-*} ;;
+        *) break ;;
+      esac
+    done
+  fi
   if [ -n "$env_file" ]; then set -- --env-file "$env_file" "$@"; fi
   docker compose -p cuesky -f "$base" "$@"
 )
@@ -199,24 +201,29 @@ container=$(container_id)
 if [ -n "$container" ]; then
   hex "$container" || fail '请确认只有一个 CueSky 服务实例。'
   paths=$(inspect '{{index .Config.Labels "com.docker.compose.project.config_files"}}')
-  case "${paths%,"$selected"}" in
+  inputs=${paths%,"$selected"}
+  case "$inputs" in
     "$base") found=base ;;
-    "$base,$lan") found=lan ;;
-    "$base,$folders") found=folders ;;
-    "$base,$config") found=config ;;
-    "$base,$lan,$folders") found=lan-folders ;;
-    "$base,$lan,$config") found=lan-config ;;
-    "$base,$folders,$lan") found=folders-lan ;;
-    "$base,$folders,$config") found=folders-config ;;
-    "$base,$config,$lan") found=config-lan ;;
-    "$base,$config,$folders") found=config-folders ;;
-    "$base,$lan,$folders,$config") found=lan-folders-config ;;
-    "$base,$lan,$config,$folders") found=lan-config-folders ;;
-    "$base,$folders,$lan,$config") found=folders-lan-config ;;
-    "$base,$folders,$config,$lan") found=folders-config-lan ;;
-    "$base,$config,$lan,$folders") found=config-lan-folders ;;
-    "$base,$config,$folders,$lan") found=config-folders-lan ;;
-    *) fail '请从原安装目录升级，仅支持发行版及原有 LAN 和目录挂载配置。' ;;
+    "$base,"*)
+      remaining=${inputs#"$base,"}
+      found=
+      while :; do
+        case "${remaining%%,*}" in
+          "$lan") name=lan ;;
+          "$folders") name=folders ;;
+          "$config") name=config ;;
+          "$music") name=music ;;
+          "$photos") name=photos ;;
+          *) fail '请使用原安装目录和已支持的挂载配置。' ;;
+        esac
+        case "-$found-" in *-"$name"-*) fail '挂载配置重复。' ;; esac
+        found=${found:+$found-}$name
+        case "$remaining" in
+          *,*) remaining=${remaining#*,} ;;
+          *) break ;;
+        esac
+      done ;;
+    *) fail '请从原安装目录升级。' ;;
   esac
   live=$(inspect '{{.Image}}')
   ref=$(inspect '{{.Config.Image}}')

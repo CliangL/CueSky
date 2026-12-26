@@ -97,7 +97,7 @@ export function openProfiles(dataDir) {
   return { db, close: () => db.close() };
 }
 
-export function desktopApi(db, signedIn) {
+export function desktopApi(db, signedIn, validateAlbums) {
   // A restored database may reuse a revision. Check the previous document
   // in the UPDATE itself, including changes after the client's last read.
   const digest = content => createHash("sha256").update(content).digest("hex");
@@ -137,9 +137,10 @@ export function desktopApi(db, signedIn) {
     // Check again after the upload, including the identity from older clients.
     requireThat(signedIn(req) && id === "owner", 401, "请刷新后重新登录");
     requireThat(Number.isSafeInteger(revision) && revision >= 0, 400, "版本无效");
-    let content;
+    let content, validated;
     try {
-      content = JSON.stringify(validateProfile(doc, true));
+      validated = validateProfile(doc, true);
+      content = JSON.stringify(validated);
     } catch {}
     requireThat(
       content && Buffer.byteLength(content) <= backupLimit,
@@ -148,6 +149,10 @@ export function desktopApi(db, signedIn) {
     );
     requireThat(!revision || (typeof baseHash === "string" && /^[a-f0-9]{64}$/.test(baseHash)),
       409, "请重新读取桌面");
+    if (validated.desktop.widgets.some(w => w.photoFolders)) {
+      await validateAlbums(validated.desktop.widgets);
+      requireThat(signedIn(req), 401, "请重新登录");
+    }
     const result = revision === 0
       ? db.prepare("INSERT OR IGNORE INTO owner_desktop VALUES ('owner',1,?)").run(content)
       : db.prepare(

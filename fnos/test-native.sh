@@ -28,6 +28,7 @@ grep -Eq "^platform[[:space:]]*=[[:space:]]*$platform$" manifest
 version=$(sed -n 's/^version=//p' "$src/manifest")
 [[ -n $version && $(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' manifest) == "$version" ]]
 mkdir target music var
+printf sample > music/frame.jpg
 tar xzf app.tgz -C target
 export HOME="$root/var" TRIM_APPDEST="$root/target" TRIM_PKGVAR="$root/var"
 export TRIM_TEMP_LOGFILE="$root/error.log" TRIM_DATA_ACCESSIBLE_PATHS="$root/music"

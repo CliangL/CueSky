@@ -1,4 +1,4 @@
-import { useDesktopHistory, useScheduledScene, WeatherCredit } from "./DesktopControls.jsx";
+import { useDesktopHistory, useScheduledScene, useSettingsPreview, WeatherCredit } from "./DesktopControls.jsx";
 import { fastCatalogue, installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
@@ -313,6 +313,7 @@ function Desktop({ initial, locked }) {
     [picker, sizeMenu] = useState(null),
     [selected, highlight] = useState(""),
     [draft, base] = useState(null);
+  const settingsPreview = useSettingsPreview(open);
   const board = useRef(null),
     drag = useRef(null),
     timeout = useRef(null),
@@ -332,7 +333,7 @@ function Desktop({ initial, locked }) {
   useEffect(() => {
     if (panel && !page) go(null);
   }, [panel, page]);
-  const m = useMusic(d, notify, p => patch(p, false)),
+  const m = useMusic(d, notify, p => patch(p, false), modal),
     c = d.config || {},
     place = preview || c,
     { live, notice } = useWeather(place.lat, place.lon),
@@ -879,7 +880,7 @@ function Desktop({ initial, locked }) {
     },
     cols: grid.cols,
     previewWeather,
-    open,
+    open: settingsPreview.visit,
     modal,
     notify,
     patch,
@@ -988,8 +989,8 @@ function Desktop({ initial, locked }) {
         live={live}
         mobile={mobile}
         saveSet={value=>settings({previewSet:value},false)}
-        previewing={modal === "background"}
-        exit={exitPreview}
+        previewing={settingsPreview.active || modal === "background"}
+        exit={settingsPreview.active ? settingsPreview.exit : exitPreview}
       />
       {m.player}
       {!phoneEdit && toolbar}

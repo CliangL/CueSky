@@ -1,6 +1,8 @@
 import { WeatherCredit } from "./DesktopControls.jsx";
 import { previewOnly } from "../preview/full/runtime.js";
 import { appPath } from "./appPath.js";
+import { useMediaLibrary } from "./MediaFolders.jsx";
+import { nextSong } from "./musicLibrary.js";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Flame,
@@ -376,7 +378,7 @@ function useSongIds(key, limit) {
   })];
 }
 
-export function useMusic(d, notify, savePreferences) {
+export function useMusic(d, notify, savePreferences, modal) {
   const scope = d.ownerDesktop ? "owner" : previewOnly ? "preview" : "guest";
   const [history, remember] = useSongIds("cuesky.history." + scope, 100);
   const favorites = d.musicFavorites ?? [];
@@ -390,29 +392,56 @@ export function useMusic(d, notify, savePreferences) {
     [time, position] = useState(0),
     [duration, length] = useState(0),
     [random, shuffle] = useState(false);
-  const [nas, setNas] = useState([]);
-  useEffect(() => {
-    if (!d.ownerDesktop) return;
-    const ctrl = new AbortController();
-    fetch(appPath("/api/music"), {signal:ctrl.signal,cache:"no-store",redirect:"error"})
-      .then(r => r.ok ? r.json() : null).then(data => {
-        if (!ctrl.signal.aborted && data?.songs) setNas(data.songs.map(t=>({...t,src:appPath(t.stream)})));
-      }).catch(()=>{});
-    return ()=>ctrl.abort();
-  },[d.ownerDesktop]);
-  const tracks = React.useMemo(() => [
+  const [folder, setFolder] = useState("");
+  const failed = useRef(new Set());
+  const requested = useRef(false);
+  const canLink = !!d.ownerDesktop && !previewOnly;
+  const browsing = ["music", "player"].includes(modal?.type || modal);
+  const library = useMediaLibrary("music", canLink && (browsing || play || d.widgets.some(w => w.kind === "音乐")));
+  const data = canLink ? library.data : null;
+  const folders = React.useMemo(() => data?.folders.filter(f => f.active && !f.revoked) ?? [], [data]);
+  const nas = React.useMemo(() => (data?.songs ?? []).map(song => {
+    // Earlier servers only supplied the grant ID inside the stream path.
+    const folderId = song.folderId ?? song.stream.split("/")[4];
+    return { ...song, src: appPath(song.stream), folderId, folderIds: song.folderIds ?? [folderId] };
+  }), [data]);
+  const all = React.useMemo(() => [
     ...(d.tracks || []).filter(song => song.src?.startsWith("blob:")), ...nas,
   ], [d.tracks, nas]);
+  const tracks = React.useMemo(() => folder ? nas.filter(song => song.folderIds.includes(folder)) : all,
+    [folder, nas, all]);
+  const previous = useRef(tracks);
   const current = track || tracks[0];
-  function updateNas(songs) {
-    if (track?.nas && !songs.some(song=>song.id===track.id)) {
-      audio.current.pause();
-      audio.current.removeAttribute("src");
-      audio.current.load();
-      select(null);
-    }
-    setNas(songs);
+  function stop() {
+    const el = audio.current;
+    requested.current = false;
+    el.pause();
+    el.removeAttribute("src");
+    el.load();
+    playing(false);
+    select(null);
+    position(0);
+    length(0);
   }
+  function chooseFolder(id) {
+    if (id && track && !nas.some(t => t.id === track.id && t.folderIds.includes(id))) stop();
+    setFolder(id);
+  }
+  React.useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = tracks;
+    const active = id => folders.some(f => f.id === id);
+    if (folder && !active(folder)) setFolder("");
+    if (!track?.nas) return;
+    // Losing the grant must stop the current source, even in a mixed queue.
+    if (!active(track.folderId) || (folder && !active(folder))) return stop();
+    if (tracks.some(song => song.id === track.id)) return;
+    const next = nextSong(tracks, track, 1, random, failed.current, before);
+    const resume = requested.current;
+    stop();
+    if (next && resume) start(next);
+    else if (next) select(next);
+  }, [tracks, track, folders, folder, random]);
 
   const lyrics = current?.lrc || "";
   const lines = lyrics
@@ -427,47 +456,71 @@ export function useMusic(d, notify, savePreferences) {
   const lyric =
     lines.filter((x) => x[0] <= time).at(-1)?.[1] ||
     (!lines.length ? lyrics.split("\n")[0] : "");
-  function start(t = current) {
+  function start(t = current, retry = false) {
     if (!t) return;
-    const playable = tracks.find(song => song.id === t.id && song.src === t.src);
+    const latest = all.find(song => song.id === t.id);
+    // A newly linked parent can expose the same file under a different stream.
+    const playable = track?.id === t.id && track.nas && latest?.folderIds.includes(track.folderId)
+      ? track : latest;
     if (!playable) return notify("曲库中找不到音频，请重新导入或关联文件夹");
+    if (folder && !playable.nas) setFolder("");
+    if (!retry) failed.current.clear();
     const el = audio.current;
-    select(t);
+    requested.current = true;
+    select(playable);
     if (el.getAttribute("src") !== playable.src) el.src = playable.src;
     el.play().then(() => remember(t.id)).catch(error => {
-      if (error.name !== "AbortError") notify("无法播放，请检查文件格式和曲库授权");
+      if (error.name === "AbortError" || el.error || el.getAttribute("src") !== playable.src) return;
+      requested.current = false;
+      notify("无法播放，请检查文件格式和曲库授权");
     });
   }
-  function skip(n = 1) {
-    const queue = tracks;
-    if (queue.length)
-      start(
-        queue[
-          random
-            ? Math.floor(Math.random() * queue.length)
-            : (queue.findIndex((t) => t.id === current?.id) +
-                n +
-                queue.length) %
-              queue.length
-        ],
-      );
+  function skip(step = 1, retry = false) {
+    if (!retry) {
+      failed.current.clear();
+      if (canLink) library.refresh(false);
+    }
+    const next = nextSong(tracks, current, step, random, failed.current);
+    if (next) start(next, retry);
+    else if (retry) {
+      stop();
+      notify("没有可播放的音频，请检查文件格式和曲库授权");
+    }
   }
-  const toggle = () => (play ? audio.current.pause() : start());
+  function onError({ currentTarget: el }) {
+    if (!requested.current || !el.error || el.getAttribute("src") !== track?.src) return;
+    if (el.error.code === 2 || (track.nas && (library.error || folders.some(f => f.id === track.folderId && f.failed)))) {
+      stop();
+      notify("暂时无法读取曲库，请检查网络和目录授权");
+      return;
+    }
+    failed.current.add(track.id);
+    skip(1, true);
+  }
+  function toggle() {
+    if (!play) return start();
+    requested.current = false;
+    audio.current.pause();
+  }
   const player = (
     <audio
       ref={audio}
       onTimeUpdate={(e) => position(e.target.currentTime)}
       onDurationChange={(e) => length(e.target.duration || 0)}
       onPlay={() => playing(true)}
-      onPause={() => playing(false)}
+      onPause={({ currentTarget: el }) => {
+        if (el.paused && !el.ended && !el.error) requested.current = false;
+        playing(false);
+      }}
       onEnded={() => skip()}
+      onError={onError}
     />
   );
   return {
     audio,
     current,
     tracks,
-    nas, updateNas, history, favorites, favorite,
+    nas, canLink, library, folders, folder, chooseFolder, history, favorites, favorite,
     play,
     time,
     duration,
@@ -530,7 +583,7 @@ export function Player({ m, open, size = "m" }) {
           {size === "l" && t?.artist && <small>{t.artist}</small>}
           {(size !== "l" || m.lyric || !t?.artist) && (
             <p key={m.lyric || ""}>
-              {m.lyric || t?.artist || (t ? (t.nas ? "NAS 曲库" : "本机音乐") : previewOnly ? "本机曲库" : "本机与 NAS 曲库")}
+              {m.lyric || t?.artist || (t ? (t.nas ? "NAS 曲库" : "本机音乐") : m.canLink ? "本机与 NAS 曲库" : "本机曲库")}
             </p>
           )}
         </div>

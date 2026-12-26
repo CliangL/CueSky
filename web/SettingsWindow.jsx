@@ -220,7 +220,7 @@ export default function SettingsWindow({
   const name = type === "settings" ? "通用" : title;
   function visit(id) {
     if (!id || busy) return;
-    filter("");
+    if (id !== "background") filter("");
     if (id === type && !nested) return;
     open(
       id === "icons" ? { type: id, icons: iconGlass(config.iconGlass) } : id,
@@ -370,7 +370,10 @@ export default function SettingsWindow({
                       <button
                         key={id}
                         disabled={busy}
-                        onClick={() => visit(id)}
+                        onClick={(event) => {
+                          if (id === "background") event.currentTarget.focus({ preventScroll: true });
+                          visit(id);
+                        }}
                         aria-current={id === section ? "page" : undefined}
                       >
                         <span

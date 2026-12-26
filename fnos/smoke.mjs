@@ -139,6 +139,10 @@ export async function smoke(socketPath, restart) {
     await musicRequest("/link", grant);
     assert.equal((await folders()).folders[0].active, true);
 
+    const album = "/api/photos?card=album";
+    const roots = await (await fetch(appPath("/api/photos?folders=1"))).json();
+    const photoFolders = [{id: roots.folders[0].id}];
+    assert.equal((await fetch(appPath(album))).status, 403);
     const state = await demoApi("state");
     assert(state.ownerDesktop && !state.profileId);
     assert.equal(storage.has(retired), false);
@@ -158,7 +162,9 @@ export async function smoke(socketPath, restart) {
       assert.equal(feeds.length, 1 - revision);
       const items = [{ ...item, group, name: item.name + revision }];
       if (!revision) items.push({ ...item, id: "test2", name: "待删除" });
-      const edited = await demoApi("state", { ...current, engine: "Bing", groups: [group], items, feeds }, "PUT");
+      const widgets = [...state.widgets, { id: "album", kind: "照片", photoMode: "random",
+        ...(!revision && {photoFolders}) }];
+      const edited = await demoApi("state", { ...current, engine: "Bing", groups: [group], items, feeds, widgets }, "PUT");
       calls.length = 0;
       const result = await syncDesktop(edited);
       assert.equal(result?.notice, "");
@@ -169,6 +175,13 @@ export async function smoke(socketPath, restart) {
       assert.equal(calls[0].version, revision ? "owner." + revision + "." + current._sync.baseHash : "owner.0");
       assert.match(result.state._sync.baseHash, /^[a-f0-9]{64}$/);
       assert(calls[1].signal && calls[1].signal === calls[2].signal);
+      const files = await fetch(appPath(album));
+      assert.equal(files.status, revision ? 403 : 200);
+      if (!revision) {
+        const {photos} = await files.json();
+        assert.equal(photos.length, 1);
+        assert.equal((await (await fetch(appPath(photos[0].src))).text()), "sample");
+      }
       if (revision === 0 && restart) {
         await restart();
         const afterRestart = await api("profile/desktop");
@@ -193,6 +206,7 @@ export async function smoke(socketPath, restart) {
       assert.equal((await postApi("/api/profile/desktop", { id: "owner", revision: revision + 1 })).status, 401);
       assert.equal((await fetch(appPath("/api/music"))).status, 401);
       assert.equal((await postApi("/api/music/link", grant)).status, 401);
+      assert.equal((await fetch(appPath(album))).status, 401);
       const guest = await demoApi("state");
       assert(!guest.ownerDesktop && !guest._sync && !guest.items.some(i => i.id === item.id));
       assert.equal((await api("account/login", { ...owner, remember: true })).authenticated, true);
@@ -200,6 +214,11 @@ export async function smoke(socketPath, restart) {
       current = await demoApi("state");
       assert(current.ownerDesktop && !current.profileId);
       assert.equal(current.engine, "Bing");
+      const saved = current.widgets.find(w => w.id === "album");
+      assert.deepEqual(saved.photoFolders, revision ? undefined : photoFolders);
+      const backup = await exportUserBackup(current);
+      assert(!backup.includes("photoFolders") && !backup.includes(photoFolders[0].id));
+      assert.equal(readUserBackup(backup).desktop.widgets.find(w => w.id === "album").photoMode, "random");
       assert.equal(current._sync.revision, revision + 1);
       assert.equal(current.items[0].name, item.name + revision);
       assert.equal(current.items[0].group, group);

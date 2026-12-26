@@ -35,6 +35,7 @@ case "${1:-}" in
         rm -f -- "$sock" || fail '无法清理旧网关连接。'
         export HOME="$data" NODE_ENV=production CUESKY_DATA="$data"
         export CUESKY_MUSIC_DIRS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
+        export CUESKY_PHOTO_DIRS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
         export CUESKY_FNOS_NATIVE=1 CUESKY_FNOS_SOCKET="$sock" CUESKY_FNOS_PREFIX=/app/com-cliang-cuesky
         "$app/bin/node" "$app/server/community/server.mjs" </dev/null >>"$log" 2>&1 &
         pid=$!

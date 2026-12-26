@@ -247,8 +247,22 @@ docker compose -f community/compose.yaml -f community/compose.config.yaml up -d 
 默认从更新中心直取已签名的壁纸。首批目录分片在连接失败或服务端出错时可重试官方 GitHub，撤回或校验失败时停止。中心目录来自 wallpapers/，优先使用显式配置的 `CUESKY_FEED`。仅在使用中心目录并手动安装时，中心可将清单中指定的壁纸分片转交 CueSky 官方 GitHub 发行附件。安装前照常校验签名、分片和完整包。设置中「壁纸与天气」显示新增和更新数量，点击「知道了」只在当前浏览器记住本批提示。
 
 
-### 关联音乐文件夹
+### 关联音乐和照片目录
 
-在「访问与密码」设置管理密码后登录。仅开放需要使用的音乐目录，访客无法读取 NAS 曲库。
+先给 CueSky 只读访问权限，重启服务并登录。音乐和照片分别关联，访客和在线预览只能用浏览器本机媒体。
 
-原生服务可设置 `CUESKY_MUSIC_DIRS` 为冒号分隔的绝对目录路径。Docker 将音乐目录只读挂载到 `/music` 并设置 `CUESKY_MUSIC_DIRS=/music`，也可以把 `CUESKY_MUSIC_PATH` 设为宿主机音乐目录的绝对路径，使用 `docker compose -f community/compose.yaml -f community/compose.music.yaml up -d --build`。重启后在「音乐与曲库」关联或取消关联文件夹。浏览器从本站按需读取音频，支持拖动进度；扫描跳过隐藏目录和符号链接，单目录最多一万首。搜索只在浏览器内匹配已导入的本机音频和已关联的 NAS 曲目。纯静态演示没有账号或 NAS 服务。
+- **Node.js**　用 `CUESKY_MUSIC_DIRS` 和 `CUESKY_PHOTO_DIRS` 分别指定服务进程能读取的绝对目录，多项用冒号分隔。
+- **Docker**　分别设置宿主机目录 `CUESKY_MUSIC_PATH`、`CUESKY_PHOTO_PATH`，确保路径已存在，且容器用户有读取权限。在原 Compose 命令中按需加入 `-f community/compose.music.yaml` 和 `-f community/compose.photos.yaml`。应用内选择只读挂载的 `/music` 和 `/photos`，重建时保留所用参数和顺序。
+- **飞牛原生版**　在飞牛应用设置里授权需要的目录并重启 CueSky。已关联的音乐目录不会自动加入相册。
+
+例如在源码目录启动同时使用两个媒体目录的实例，可按实际路径调整以下命令。
+
+```sh
+export CUESKY_MUSIC_PATH=/srv/media/music
+export CUESKY_PHOTO_PATH=/srv/media/photos
+docker compose -f community/compose.yaml -f community/compose.music.yaml -f community/compose.photos.yaml up -d --build
+```
+
+打开「设置 → 音乐与曲库 → NAS 曲库」，选择授权目录或填写其下的子目录，点击「关联文件夹」。点歌开始播放，可拖动进度和选择播放范围。添加或编辑照片组件时，展开「服务器文件夹」关联目录，保存卡片后生效。可选择顺序或随机播放，选择手动切换会停止自动轮播。原来手选的照片继续保留。
+
+首次关联后立即读取。使用期间每 5 分钟检查一次，也可点击「重新扫描」。包含子目录，跳过隐藏项和链接，每个目录最多扫描一万项媒体。中断、未挂载或权限错误时请检查原授权。取消关联不会删除原文件。照片来源跟随同一实例的登录桌面，导出的 JSON 只保存相册偏好，不携带目录权限或媒体。

@@ -170,7 +170,7 @@ test("Docker switch checks the new image before cleaning this snapshot and rolls
       case "$*" in
         "ps -aq"*|"ps -q --no-trunc"*) echo "$OLD" ;;
         "ps -q"*|"stop "*|"volume inspect cuesky_cuesky-data"|"volume inspect $SNAP") ;;
-        "container inspect "*project.config_files*) echo "$base" ;;
+        "container inspect "*project.config_files*) if [ "$BAD" = yes ]; then echo "$base,$photos,$music"; else echo "$base"; fi ;;
         "container inspect "*config-hash*) echo "$OLD" ;;
         "container inspect "*Mounts*) echo cuesky_cuesky-data ;;
         "container inspect "*Health.Status*) echo healthy ;;
@@ -179,7 +179,10 @@ test("Docker switch checks the new image before cleaning this snapshot and rolls
         "image inspect "*image.version*) echo 0.1.1 ;;
         "image inspect "*"$OLD") echo "sha256:$OLD" ;;
         "image inspect "*) echo "sha256:$NEW" ;;
-        "compose "*" config "*) echo "cuesky $OLD" ;;
+        "compose "*" config "*) case "$*" in
+          *"-f $base -f $photos -f $music "*) [ "$BAD" = yes ] || return 1; echo "cuesky $OLD" ;;
+          *) [ "$BAD" = no ] || return 1; echo "cuesky $OLD" ;;
+        esac ;;
         "compose "*" up "*) echo "sha256:\${CUESKY_IMAGE#*:}" >image ;;
         "exec "*" node -e "*) ;;
         "exec "*" node -p "*) echo 0.1.1; echo version >>events ;;
