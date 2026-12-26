@@ -34,14 +34,17 @@ jobs:
           persist-credentials: false
       - name: Fetch the signed Alpine build input
         env:
-          GH_TOKEN: ${{ github.token }}
+          ALPINE_URL: ${{ secrets.CUESKY_ALPINE_R2_URL }}
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = CliangL/CueSky
           dest=bundled
           mkdir "$dest"
           pack="$dest/alpine.cuesky"
-          gh api "repos/$GITHUB_REPOSITORY/releases/assets/944202520" -H 'Accept: application/octet-stream' > "$pack"
+          # One-file read grant from the operator, no repository write token.
+          [[ "$ALPINE_URL" == https://release-assets.githubusercontent.com/github-production-release-asset/* ]]
+          curl -q --silent --fail --proto '=https' --max-time 240 --max-filesize 55998905 --output "$pack" "$ALPINE_URL"
+          unset ALPINE_URL
           test "$(wc -c < "$pack")" -eq 55998905
           echo 'f2b34ea08e42178cca06273cb4596fe2823ba150310fade248b218bf1777275a  bundled/alpine.cuesky' | sha256sum -c -
       - name: Verify the unchanged gallery address
