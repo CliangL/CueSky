@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createPublicKey } from "node:crypto";
 import {
   link,
   mkdir,
@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { checkSafety } from "./safety.mjs";
+import { checkCommitIdentities, checkSafety } from "./safety.mjs";
 
 async function withFile(t, path, contents) {
   const root = await mkdtemp(join(tmpdir(), "kit-scan-"));
@@ -48,11 +48,70 @@ test("私有入口、地址和凭证不会进入输出，错误消息也不回�
   }
 });
 
+test("旧导出、测试及文档不能夹带制包、签发或发行命令", async (t) => {
+  const gallery = "community/gallery/";
+  for (const [file, content, reason] of [
+    ["sources.mjs", 'generateKey' + 'PairSync("ed25519")', /私有制包/],
+    ["sealed.mjs", "export async function se" + "al(input) {}", /私有制包/],
+    ["sealed.test.mjs", "await se" + "al(inputs)", /私有制包/],
+    ["channel.mjs", "import { createPrivate" + "Key } from 'node:crypto'", /私有制包/],
+    ["cli.mjs", "signature = sig" + "n(null, data, key)", /私有制包/],
+    ["channel.mjs", "function split" + "Packages() {}", /私有制包/],
+    ["channel.test.mjs", 'run(["key' + 'gen"])', /私有发行/],
+    ["README.md", "node gallery/cli.mjs " + "publish input", /私有发行/],
+    ["README.md", "node gallery/channel.mjs " + "publish-" + "parts", /私有发行/],
+    ["README.md", "node gallery/channel.mjs plan-" + "parts", /私有发行/],
+  ]) {
+    const root = await withFile(t, gallery + file, content);
+    await assert.rejects(checkSafety(root, { sourceOnly: true }), (error) =>
+      reason.test(error.message) && !error.message.includes(content));
+  }
+  const root = await withFile(t, gallery + "channel.mjs",
+    'verify(null, bytes, publicKey, signature); await openSealed(input); run(["rollback"]);');
+  await assert.rejects(checkSafety(root), /前端模块/);
+});
+
+test("只核对基线后的作者和提交者，身份错误不回显个人信息", () => {
+  const first = ["a".repeat(40), "Example", "23+example@users.noreply.github.com",
+    "Example Bot", "example-bot[bot]@users.noreply.github.com"];
+  const second = ["b".repeat(40), "公开署名", "example@users.noreply.github.com",
+    "GitHub", "noreply@github.com"];
+  const log = (fields) => first.join("\0") + "\n" + fields.join("\0");
+  assert.equal(checkCommitIdentities(""), 0);
+  assert.equal(checkCommitIdentities(log(second)), 2);
+  for (const [index, value, role] of [
+    [1, "example@" + "workstation", "作者"],
+    [2, "example@machine." + "local", "作者"],
+    [3, "machine." + "local", "提交者"],
+    [4, "example@example.invalid", "提交者"],
+    [4, "user@users.noreply.github.com.invalid", "提交者"],
+  ]) {
+    assert.throws(() => checkCommitIdentities(log(second.with(index, value))),
+      (error) => error.message.includes(role) && error.message.includes("b".repeat(12)) &&
+        !error.message.includes(value));
+  }
+});
+
+test("完整仓库核验不能降级成归档扫描", async (t) => {
+  const root = await withFile(t, "package.json", "{}");
+  await assert.rejects(checkSafety(root, { requireHistory: true }), /Git 历史/);
+  await mkdir(join(root, ".git"));
+  await assert.rejects(checkSafety(root), /已审基线/);
+});
+
 test("仅允许唯一的发行公钥，不能夹带第二段数据", async (t) => {
-  const publicPem = generateKeyPairSync("ed25519").publicKey.export({
-    type: "spki",
-    format: "pem",
-  });
+  // Public verification bytes from the first RFC 8032 Ed25519 test vector.
+  const publicPem = createPublicKey({
+    format: "jwk",
+    key: {
+      kty: "OKP",
+      crv: "Ed25519",
+      x: Buffer.from(
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        "hex",
+      ).toString("base64url"),
+    },
+  }).export({ type: "spki", format: "pem" });
   const file = "community/publisher.pub";
   const root = await withFile(t, file, publicPem);
   // A valid key passes the file gate, then this intentionally partial tree
@@ -123,6 +182,7 @@ test("不允许替换样例、额外壁纸、源映射、构建缓存或混入�
     "docs/telegram.jpg",
     "docs/screenshots/film.webp",
     "docs/screenshots/desktop.webp",
+    "community/gallery/samples.json",
     "web/sample/lake.png",
     "web/sample/catalog.json",
     "dist/catalog.json",

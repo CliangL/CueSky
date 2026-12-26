@@ -6,50 +6,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createCueServer } from "../server.mjs";
-import { directoryFiles } from "../validate.mjs";
-import { runChannel } from "./channel.mjs";
-import { seal } from "./sealed.mjs";
-import { keygen } from "./sources.mjs";
+import { sampleBytes, sampleFeed, sampleFile, sampleKey } from "./samples.mjs";
 
 const root = join(import.meta.dirname, "../../web/sample");
 
 async function fixture(
   t,
-  { protectedMode = false, mounted = false, builtin = false, updateHours = 0, loadLibrary } = {},
+  {
+    protectedMode = false,
+    mounted = false,
+    builtin = false,
+    updateHours = 0,
+    loadLibrary,
+  } = {},
 ) {
   const work = await mkdtemp(join(tmpdir(), "cue-manager-"));
   t.after(() => rm(work, { recursive: true, force: true }));
-  const keys = join(work, "keys");
-  await keygen(keys);
-  const publicKey = join(keys, "public.pem");
-  const privateKey = join(keys, "private.pem");
+  const publicKey = await sampleKey(work);
   const dataDir = join(work, "data");
   const packsDir = join(work, "mounted");
   const feed = join(work, "signed-feed");
-  const input = join(work, "input");
   await mkdir(packsDir);
-  await mkdir(input);
-  const files = await directoryFiles(root);
-  const catalog = JSON.parse(await readFile(files.get("/catalog.json").path));
-  files.delete("/catalog.json");
-  async function pack(revision, folder = work) {
-    const output = join(folder, revision + ".cuesky");
-    await seal({
-      files,
-      output,
-      privateKey,
-      revision,
-      catalog: { ...catalog, title: "校验场景 " + revision },
-    });
-    return readFile(output);
-  }
-  if (mounted) await pack(1, packsDir);
-  if (builtin) await pack(1);
+  const catalog = JSON.parse(await readFile(join(root, "catalog.json")));
+  if (mounted) await sampleFile(packsDir, "base");
+  const builtinFile = builtin ? await sampleFile(work, "base") : undefined;
   const managerToken = protectedMode ? randomBytes(24).toString("hex") : "";
   const server = await createCueServer({
     root,
     loadLibrary,
-    builtinFile: builtin ? join(work, "1.cuesky") : undefined,
+    builtinFile,
     dataDir,
     packsDir,
     publicKey,
@@ -83,7 +68,7 @@ async function fixture(
       body: binary ? body : JSON.stringify(body),
     });
     const text = await response.text();
-    assert.ok(!text.includes(work) && !text.includes("private.pem"));
+    assert.ok(!text.includes(work) && !text.includes(".pem"));
     if (managerToken) assert.ok(!text.includes(managerToken));
     if (expected === "invalid")
       assert.ok(response.status >= 400 && response.status < 500);
@@ -92,22 +77,11 @@ async function fixture(
     if (!response.ok) assert.equal(typeof result.error, "string");
     return result;
   }
-  return {
-    get,
-    post,
-    title,
-    pack,
-    catalog,
-    input,
-    feed,
-    files,
-    privateKey,
-    origin,
-  };
+  return { get, post, title, catalog, feed, origin };
 }
 
 test("只有同源、带操作标头和正确管理码的请求能写入受保护的壁纸库", async (t) => {
-  const { get, post, pack } = await fixture(t, { protectedMode: true });
+  const { get, post } = await fixture(t, { protectedMode: true });
   assert.equal((await get()).mode, "token");
   for (const headers of [
     { Origin: "https://example.invalid" },
@@ -119,22 +93,24 @@ test("只有同源、带操作标头和正确管理码的请求能写入受保�
     await post("import", Buffer.from("invalid"), headers, 403);
   }
   assert.deepEqual((await get()).installed, []);
-  const installed = await post("import", await pack(1));
+  const installed = await post("import", sampleBytes("base"));
   assert.equal(installed.installed[0].revision, 1);
 });
 
 test("本机导入和回退立即切换目录，损坏的更新不会替换在用场景", async (t) => {
-  const { get, post, title, pack, catalog } = await fixture(t);
+  const { get, post, title, catalog } = await fixture(t);
   assert.equal((await get()).mode, "local");
   assert.equal(await title(), catalog.title);
-  await post("import", await pack(1));
+  const first = await post("import", sampleBytes("base"));
   assert.equal(await title(), "校验场景 1");
-  const newer = await pack(2);
+  const newer = sampleBytes("base2");
   const corrupt = Buffer.from(newer);
   corrupt[corrupt.length - 1] ^= 1;
   await post("import", corrupt, {}, "invalid");
   assert.equal(await title(), "校验场景 1");
-  assert.equal((await get()).rollback, false);
+  const unchanged = await get();
+  assert.deepEqual(unchanged.installed, first.installed);
+  assert.equal(unchanged.rollback, false);
   const updated = await post("import", newer);
   assert.equal(updated.rollback, true);
   assert.equal(await title(), "校验场景 2");
@@ -145,33 +121,10 @@ test("本机导入和回退立即切换目录，损坏的更新不会替换在�
 });
 
 test("检查签名源不安装文件，按摘要只取选中的场景", async (t) => {
-  const { get, post, title, pack, catalog, input, feed, files, privateKey, origin } =
-    await fixture(t);
-  const sample = await pack(1, input);
-  // A second signed object is intentionally unavailable after publishing.
-  // Picking alpine must neither fetch nor activate the rest of the feed.
-  const image = files.get("/lake.png");
-  const other = new Map(files);
-  other.delete("/lake.png");
-  other.set("/api/files/" + image.sha256 + ".png", image);
-  await seal({
-    output: join(input, "other.cuesky"),
-    files: other,
-    privateKey,
-    revision: 1,
-    catalog: {
-      wallpapers: [{ id: "w-" + image.sha256.slice(0, 12), title: "其他场景" }],
-    },
-  });
-  await runChannel([
-    "publish",
-    input,
-    feed,
-    privateKey,
-    "1",
-    "--allow-distribution",
-  ]);
-  const { release } = JSON.parse(await readFile(join(feed, "release.json")));
+  const { get, post, title, catalog, feed, origin } = await fixture(t);
+  const sample = sampleBytes("base");
+  // Picking alpine must neither fetch nor activate the missing second object.
+  const release = await sampleFeed(feed, "both");
   const skipped = release.files.find((entry) => entry.id !== "alpine");
   await rm(join(feed, "objects", skipped.hash + ".cuesky"));
   assert.equal((await get()).configured, true);
@@ -182,40 +135,60 @@ test("检查签名源不安装文件，按摘要只取选中的场景", async (t
   assert.equal(selected.bytes, sample.length);
   await post("install", { hash: "0".repeat(64) }, {}, "invalid");
   assert.deepEqual((await get()).installed, []);
-  const progress = async headers => (await fetch(origin+"/api/gallery/progress", {headers})).json();
+  const progress = async (headers) =>
+    (await fetch(origin + "/api/gallery/progress", { headers })).json();
   assert.equal((await progress()).latest.phase, "failed");
   // Keep a real installer open while a second browser reopens Settings.
   let writer;
-  const body = new ReadableStream({start(controller) { writer = controller; controller.enqueue(Buffer.from('{')); }});
+  const body = new ReadableStream({
+    start(controller) {
+      writer = controller;
+      controller.enqueue(Buffer.from("{"));
+    },
+  });
   const pending = fetch(origin + "/api/gallery/install", {
-    method: "POST", headers: {Origin:origin, "X-CueSky-Action":"gallery", "Content-Type":"application/json"},
-    body, duplex:"half",
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "X-CueSky-Action": "gallery",
+      "Content-Type": "application/json",
+    },
+    body,
+    duplex: "half",
   });
   let active;
   try {
     for (let i = 0; !active && i < 40; i++) {
       active = (await progress()).operation;
-      if (!active) await new Promise(resolve=>setTimeout(resolve,10));
+      if (!active) await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    assert.equal(active?.action,"install");
-    assert.equal((await get()).operation.key,active.key);
-    assert.equal((await post("check",{}, {},409)).operation.key,active.key);
-    assert.equal((await progress({"X-Forwarded-Proto":"https"})).operation,null);
+    assert.equal(active?.action, "install");
+    assert.equal((await get()).operation.key, active.key);
+    assert.equal((await post("check", {}, {}, 409)).operation.key, active.key);
+    assert.equal(
+      (await progress({ "X-Forwarded-Proto": "https" })).operation,
+      null,
+    );
   } finally {
-    writer.enqueue(Buffer.from(JSON.stringify({hash:selected.hash}).slice(1)));
+    writer.enqueue(
+      Buffer.from(JSON.stringify({ hash: selected.hash }).slice(1)),
+    );
     writer.close();
   }
   const response = await pending;
-  assert.equal(response.status,200);
+  assert.equal(response.status, 200);
   const result = await response.json();
   const { operation, latest } = await progress();
-  assert.equal(operation,null);
-  assert.equal(latest.phase,"complete");
-  assert.equal(latest.key,active.key);
-  assert.equal(latest.id,selected.id);
-  assert.equal(latest.done,sample.length);
-  assert.equal(latest.total,sample.length);
-  assert.deepEqual(await progress({"X-Forwarded-Proto":"https"}),{operation:null, latest:null});
+  assert.equal(operation, null);
+  assert.equal(latest.phase, "complete");
+  assert.equal(latest.key, active.key);
+  assert.equal(latest.id, selected.id);
+  assert.equal(latest.done, sample.length);
+  assert.equal(latest.total, sample.length);
+  assert.deepEqual(await progress({ "X-Forwarded-Proto": "https" }), {
+    operation: null,
+    latest: null,
+  });
   assert.equal(result.received, sample.length);
   assert.deepEqual(
     result.installed.map((entry) => entry.id),
@@ -261,7 +234,7 @@ test(
         return Buffer.from("before").subarray(start, end + 1);
       },
     };
-    const { origin, pack, post, title } = await fixture(t, {
+    const { origin, post, title } = await fixture(t, {
       loadLibrary: async () => ({
         catalog: { title: "old" },
         files: new Map([["/lake.png", asset]]),
@@ -275,7 +248,7 @@ test(
     });
     try {
       await entered.promise;
-      await post("import", await pack(1));
+      await post("import", sampleBytes("base"));
       assert.equal(await title(), "校验场景 1");
       assert.equal(
         await Promise.race([
@@ -295,10 +268,10 @@ test(
 );
 
 test("网页删除需授权且精确匹配已装文件，拒绝删除挂载和内置内容", async (t) => {
-  const { get, post, title, pack, catalog } = await fixture(t, {
+  const { get, post, title, catalog } = await fixture(t, {
     protectedMode: true,
   });
-  const a = await post("import", await pack(1));
+  const a = await post("import", sampleBytes("base"));
   const hash = a.installed[0].hash;
   assert.match(hash, /^[a-f0-9]{64}$/);
   await post("remove", { hash }, { Authorization: null }, 403);
@@ -317,25 +290,13 @@ test("网页删除需授权且精确匹配已装文件，拒绝删除挂载和�
   const before = await built.get();
   assert.equal(before.installed[0].builtin, true);
   await built.post("remove", { hash }, {}, 409);
-  await built.post("import", await built.pack(2), {}, 422);
+  await built.post("import", sampleBytes("base2"), {}, 422);
   assert.deepEqual((await built.get()).installed, before.installed);
 });
 
 test("内置首套与可选下载分离，缩略图地址不能用作读取成品的入口", async (t) => {
-  const { get, post, pack, input, feed, privateKey, origin } = await fixture(
-    t,
-    { builtin: true },
-  );
-  await pack(2, input);
-  await runChannel([
-    "publish-parts",
-    input,
-    feed,
-    privateKey,
-    "1",
-    "--local-preview",
-  ]);
-  const { release } = JSON.parse(await readFile(join(feed, "release.json")));
+  const { get, post, feed, origin } = await fixture(t, { builtin: true });
+  const release = await sampleFeed(feed, "updateParts");
   const item = release.files[0];
   assert.deepEqual((await post("check")).files, []);
   await post("install", { hash: item.hash }, {}, 422);
@@ -345,23 +306,24 @@ test("内置首套与可选下载分离，缩略图地址不能用作读取成�
 });
 
 test("签名目录区分新作品与已安装更新，撤回后不提示，桌面保持原版", async (t) => {
-  const { get, post, title, pack, input, feed, privateKey, origin } =
-    await fixture(t, { updateHours: 6 });
-  await pack(2, input);
-  await runChannel(["publish", input, feed, privateKey, "1", "--allow-distribution"]);
-  const notice = async () => (await (await fetch(origin + "/api/updates")).json()).wallpapers;
+  const { get, post, title, feed, origin } = await fixture(t, {
+    updateHours: 6,
+  });
+  await sampleFeed(feed, "update");
+  const notice = async () =>
+    (await (await fetch(origin + "/api/updates")).json()).wallpapers;
   assert.equal(await notice(), null);
   await post("check");
   const first = await notice();
   assert.equal(first.additions, 1);
   assert.equal(first.updates, 0);
   assert.equal((await get()).installed.length, 0);
-  await post("import", await pack(1));
+  await post("import", sampleBytes("base"));
   const second = await notice();
   assert.equal(second.additions, 0);
   assert.equal(second.updates, 1);
   assert.notEqual(first.marker, second.marker);
-  await rm(join(feed,"release.json"));
+  await rm(join(feed, "release.json"));
   await post("check", {}, {}, "invalid");
   assert.equal(await notice(), null);
   assert.equal(await title(), "校验场景 1");

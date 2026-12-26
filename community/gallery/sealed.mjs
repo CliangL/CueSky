@@ -3,17 +3,12 @@
 // File layout: magic | random id | [public playback key] | sealed blocks | sealed index | uint32be
 // index size | body hash | Ed25519 signature. Every GCM tag is 16 bytes, including index.
 import {
-  createCipheriv,
   createDecipheriv,
   createHash,
-  createPrivateKey,
   KeyObject,
-  randomBytes,
-  sign,
   verify,
 } from "node:crypto";
-import { open, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { open } from "node:fs/promises";
 import {
   infoOrNull,
   isGalleryPath,
@@ -55,17 +50,6 @@ function nonce(header, ordinal) {
   return Buffer.concat([
     header.subarray(magic.length, magic.length + 8),
     u32(ordinal),
-  ]);
-}
-function encrypt(key, header, ordinal, data) {
-  const cipher = createCipheriv("aes-256-gcm", key, nonce(header, ordinal), {
-    authTagLength: tagSize,
-  });
-  cipher.setAAD(header);
-  return Buffer.concat([
-    cipher.update(data),
-    cipher.final(),
-    cipher.getAuthTag(),
   ]);
 }
 function decrypt(key, header, ordinal, data) {
@@ -164,18 +148,6 @@ function layout(manifest, headSize) {
   return { paths, objects, offset, count, startupFormat };
 }
 
-async function writeBytes(handle, buffer) {
-  let saved = 0;
-  while (saved < buffer.length) {
-    const { bytesWritten } = await handle.write(
-      buffer,
-      saved,
-      buffer.length - saved,
-    );
-    check(bytesWritten > 0, "写入密封包时中断");
-    saved += bytesWritten;
-  }
-}
 async function readBytes(handle, offset, length) {
   const buffer = Buffer.alloc(length);
   let received = 0;
@@ -190,116 +162,6 @@ async function readBytes(handle, offset, length) {
     received += bytesRead;
   }
   return buffer;
-}
-
-export async function seal({
-  files,
-  catalog,
-  output,
-  credential,
-  privateKey,
-  revision,
-}) {
-  check(
-    files instanceof Map &&
-      typeof output === "string" &&
-      output.endsWith(".cuesky") &&
-      (credential === undefined || resolve(output) !== resolve(credential)),
-    "需要独立的 .cuesky 文件",
-  );
-  const entries = [];
-  for (const [url, { bytes, sha256, path }] of files) {
-    if (url === "/catalog.json") {
-      const data = await regularBytes(path, maxIndex);
-      check(
-        data.length === bytes &&
-          sha(data) === sha256 &&
-          JSON.stringify(JSON.parse(data)) === JSON.stringify(catalog),
-        "目录与输入不符",
-      );
-    } else entries.push({ url, bytes, sha256 });
-  }
-  entries.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
-  const manifest = { catalog, revision, entries, blocks: [] };
-  const portable = credential === undefined;
-  const { objects, offset } = layout(
-    manifest,
-    headerBytes + (portable ? 32 : 0),
-  );
-  const signingKey = createPrivateKey(await regularBytes(privateKey, 8192));
-  check(signingKey.asymmetricKeyType === "ed25519", "发行密钥类型错误");
-  const key = randomBytes(32);
-  const header = portable
-    ? Buffer.concat([embedded, randomBytes(16), key])
-    : Buffer.concat([magic, randomBytes(16)]);
-  let packageCreated = false,
-    credentialCreated = false;
-  try {
-    const target = await open(output, "wx", 0o600);
-    packageCreated = true;
-    try {
-      await writeBytes(target, header);
-      const checksum = createHash("sha256");
-      for (const { url, sha256, bytes } of objects.values()) {
-        const data = await regularBytes(files.get(url).path, bytes);
-        check(
-          data.length === bytes && sha(data) === sha256,
-          "封装时源文件已变化",
-        );
-        for (let i = 0; i < bytes; i += blockSize) {
-          const encrypted = encrypt(
-            key,
-            header,
-            manifest.blocks.length + 1,
-            data.subarray(i, i + blockSize),
-          );
-          manifest.blocks.push(sha(encrypted));
-          checksum.update(encrypted);
-          await writeBytes(target, encrypted);
-        }
-      }
-      const encoded = Buffer.from(JSON.stringify(manifest));
-      check(encoded.length + tagSize <= maxIndex, "密封索引过大");
-      const index = encrypt(key, header, 0, encoded);
-      const length = Buffer.concat([u32(index.length), checksum.digest()]);
-      const signature = sign(
-        null,
-        Buffer.concat([domain, header, index, length]),
-        signingKey,
-      );
-      await writeBytes(target, Buffer.concat([index, length, signature]));
-      await target.sync();
-      check(
-        (await target.stat()).size === offset + index.length + trailerSize,
-        "封装长度不符",
-      );
-    } finally {
-      await target.close();
-    }
-    if (!portable) {
-      const out = await open(credential, "wx", 0o600);
-      credentialCreated = true;
-      try {
-        await out.chmod(0o600);
-        await writeBytes(out, key);
-        await out.sync();
-      } finally {
-        await out.close();
-      }
-    }
-    return {
-      revision,
-      objects: objects.size,
-      bytes: (await infoOrNull(output)).size,
-    };
-  } catch (error) {
-    if (packageCreated) await unlink(output).catch(() => {});
-    if (credentialCreated) await unlink(credential).catch(() => {});
-    throw error;
-  } finally {
-    key.fill(0);
-    header.fill(0);
-  }
 }
 
 async function readEnvelope(input, verifier) {
@@ -334,32 +196,7 @@ async function readEnvelope(input, verifier) {
   return { header, index, indexOffset, bodyHash: trailer.subarray(4, 36) };
 }
 
-// No credentials are needed at the feed host. Attest that all bytes are from
-// the trusted publisher before allowing opaque content into a signed feed.
-export async function inspectSealed(file, verifier) {
-  const input = await open(file, "r");
-  try {
-    const { indexOffset, bodyHash, header } = await readEnvelope(
-      input,
-      verifier,
-    );
-    const checksum = createHash("sha256");
-    for (let pos = header.length; pos < indexOffset; pos += blockSize)
-      checksum.update(
-        await readBytes(input, pos, Math.min(blockSize, indexOffset - pos)),
-      );
-    check(checksum.digest().equals(bodyHash), "密封包内容摘要不符");
-    return { portable: header.length > headerBytes };
-  } finally {
-    await input.close();
-  }
-}
-
-// Verify the signed index before parsing. Read only the authenticated blocks
-// intersecting an inclusive byte range. For installation, call verifyAll()
-// first to ensure every block is present, intact and decryptable.
 export async function openSealed({ file, credential, publicKey }) {
-  // The publisher can supply the public key derived in memory from its signer.
   const verifier =
     publicKey instanceof KeyObject
       ? publicKey

@@ -2,29 +2,22 @@
 // never from a downloaded feed, a package or the writable installation state.
 import {
   createHash,
-  createPrivateKey,
-  createPublicKey,
   randomUUID,
-  sign,
   verify,
 } from "node:crypto";
 import { createWriteStream, createReadStream } from "node:fs";
 import {
-  mkdir,
-  open,
   readdir,
-  realpath,
   rename,
   unlink,
 } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import {
   pem,
   atomic,
   exclusive,
-  keygen,
   sourceRoot,
   get,
   streamSource,
@@ -37,11 +30,10 @@ import {
   requireValue as check,
   sha,
 } from "./store.mjs";
-import { openSealed, inspectSealed } from "./sealed.mjs";
+import { openSealed } from "./sealed.mjs";
 
 import {
   downloadParts,
-  partBytes,
   partName,
   validateParts,
 } from "./transfer.mjs";
@@ -335,242 +327,6 @@ async function transfer(folder, set, load, segmented, tracking) {
 }
 
 // The transport operates only on the original signed, encrypted bytes.
-// Individual objects are immutable across retries and publication revisions.
-async function splitPackages(root, out, release, sources, verifier) {
-  const directory = join(out, "parts");
-  await mkdir(directory, { recursive: true });
-  check(
-    (await infoOrNull(directory))?.isDirectory() &&
-      (await readdir(directory, { withFileTypes: true })).every(
-        (n) => n.isFile() && /^[0-9a-f]{64}\.bin$/.test(n.name),
-      ),
-    "请使用独立的分片目录",
-  );
-  const buffer = Buffer.allocUnsafe(partBytes);
-  let received = 0,
-    reused = 0,
-    objects = 0;
-  for (const entry of release.files) {
-    const path = join(root, sources.get(entry.hash));
-    // Publish just the existing, authenticated 960px thumbnail. Never expose
-    // the base photo, other textures, or the full package for browsing.
-    if (entry.id !== "alpine") {
-      const scene = await openSealed({ file: path, publicKey: verifier });
-      try {
-        const row = scene.catalog.wallpapers[0];
-        const url = row.thumbnail;
-        if (url) {
-          check(
-            /^\/runtime\/thumb\/[0-9a-f]{64}\.(jpg|webp|png|gif)\/960\.webp$/.test(
-              url,
-            ),
-            "缩略图路径错误",
-          );
-          const info = scene.files.get(url);
-          const cover = { bytes: info?.bytes, hash: info?.sha256 };
-          validCover(cover);
-          const data = verifiedCover(await scene.read(url), cover);
-          await atomic(join(out, partName(cover.hash)), data);
-          entry.cover = cover;
-        }
-      } finally {
-        await scene.close();
-      }
-    }
-    const file = await open(path, "r");
-    const full = createHash("sha256");
-    entry.parts = [];
-    try {
-      for (let offset = 0; offset < entry.bytes; offset += partBytes) {
-        const part = buffer.subarray(
-          0,
-          Math.min(partBytes, entry.bytes - offset),
-        );
-        let done = 0;
-        while (done < part.length) {
-          const { bytesRead } = await file.read(
-            part,
-            done,
-            part.length - done,
-            offset + done,
-          );
-          check(bytesRead > 0, "分片时输入包发生变化");
-          done += bytesRead;
-        }
-        full.update(part);
-        const hash = sha(part),
-          target = join(out, partName(hash));
-        const stat = await infoOrNull(target);
-        if (
-          stat?.isFile() &&
-          stat.size === part.length &&
-          (await digest(target, part.length)).hash === hash
-        )
-          reused += part.length;
-        else {
-          await atomic(target, part);
-          received += part.length;
-        }
-        objects++;
-        entry.parts.push(hash);
-      }
-      check(
-        (await file.stat()).size === entry.bytes &&
-          full.digest("hex") === entry.hash,
-        "分片时输入包发生变化",
-      );
-      validateParts(entry);
-    } finally {
-      await file.close();
-    }
-  }
-  return { received, reused, objects };
-}
-
-// Build only from a verified manifest. Never include adjacent files or stale
-// objects left over from a previous revision in a publishing plan.
-async function deliveryPlan(root, pub, preview) {
-  const raw = await regularBytes(join(root, "release.json"), maxManifest);
-  const { verifier } = await trust({}, pub);
-  const release = verifyManifest(raw, verifier);
-  check((release.localPreview ?? false) === preview, "试用与正式清单不可混用");
-  galleryEntries(release);
-  check((await infoOrNull(join(root, "parts")))?.isDirectory(), "缺少分片目录");
-  const objects = new Map();
-  for (const entry of release.files) {
-    validateParts(entry);
-    if (entry.cover) {
-      await fetchCover(root, entry.cover);
-      const { hash, bytes } = entry.cover;
-      objects.set(hash, {
-        key: partName(hash),
-        bytes,
-        sha256: hash,
-        contentType: "image/webp",
-        cacheControl: "public, max-age=31536000, immutable",
-      });
-    }
-    const full = createHash("sha256");
-    for (const [i, hash] of entry.parts.entries()) {
-      const key = partName(hash);
-      const bytes = Math.min(partBytes, entry.bytes - i * partBytes);
-      const part = await regularBytes(join(root, key), bytes);
-      check(part.length === bytes && sha(part) === hash, "分片内容与清单不符");
-      full.update(part);
-      objects.set(hash, {
-        key,
-        bytes,
-        sha256: hash,
-        contentType: "application/octet-stream",
-        cacheControl: "public, max-age=31536000, immutable",
-      });
-    }
-    check(full.digest("hex") === entry.hash, "重组文件与清单不符");
-  }
-  return {
-    localPreview: preview,
-    revision: release.revision,
-    parts: [...objects.values()],
-    activateLast: {
-      key: "release.json",
-      bytes: raw.length,
-      sha256: sha(raw),
-      contentType: "application/json",
-      cacheControl: "no-cache, must-revalidate",
-    },
-  };
-}
-
-async function publish(
-  input,
-  dest,
-  keyFile,
-  revision,
-  split = false,
-  localPreview = false,
-) {
-  const root = await realpath(input);
-  const key = createPrivateKey(await regularBytes(keyFile, 8192));
-  check(key.asymmetricKeyType === "ed25519", "需要 Ed25519 发行私钥");
-  const verifier = createPublicKey(key);
-  const files = [],
-    sources = new Map();
-  const names = (await readdir(root)).sort();
-  check(
-    names.length > 0 && names.length <= limit,
-    "请单独准备一至 128 套可分发的壁纸",
-  );
-  for (const name of names) {
-    const file = join(root, name);
-    const entry = await describe(file);
-    const { portable } = await inspectSealed(file, verifier);
-    check(portable, "公开订阅仅接受免凭证单文件壁纸");
-    files.push({ ...entry, ...(await identity(file, verifier)) });
-    sources.set(entry.hash, name);
-  }
-  const release = validSet({ schema: "cuesky-channel-v1", revision, files });
-  galleryEntries(release);
-  return exclusive(dest, async () => {
-    const out = await realpath(dest);
-    check(
-      out !== root &&
-        !out.startsWith(root + sep) &&
-        !root.startsWith(out + sep) &&
-        !(await realpath(keyFile)).startsWith(out + sep),
-      "签名私钥、输入和分发目录须分开",
-    );
-    check(
-      (await readdir(out)).every((n) =>
-        [
-          "objects",
-          "release.json",
-          ".updating",
-          ...(split ? ["parts"] : []),
-        ].includes(n),
-      ) &&
-        (await readdir(join(out, "objects"))).every((n) =>
-          /^[a-f0-9]{64}\.cuesky$/.test(n),
-        ),
-      "请使用独立的壁纸分发目录",
-    );
-    const manifest = join(out, "release.json");
-    if (await infoOrNull(manifest)) {
-      const previous = verifyManifest(
-        await regularBytes(manifest, maxManifest),
-        verifier,
-      );
-      check(
-        !!previous.localPreview === localPreview &&
-          previous.files.every((row) => !!row.parts === split),
-        "试用、整包与分片渠道请分别使用独立目录",
-      );
-      check(revision > previous.revision, "请递增发行版本");
-      if (split) {
-        for (const item of files) {
-          const old = previous.files.find((p) => p.id === item.id);
-          check(
-            !old || old.hash === item.hash || item.revision > old.revision,
-            "内容变化时请递增该套壁纸的版本",
-          );
-        }
-      }
-    }
-    if (localPreview) release.localPreview = true;
-    const counts = split
-      ? await splitPackages(root, out, release, sources, verifier)
-      : await transfer(out, release, ({ hash, bytes }) =>
-          streamSource(root, sources.get(hash), bytes),
-        );
-    const raw = JSON.stringify({
-      release,
-      signature: sign(null, signed(release), key).toString("hex"),
-    });
-    check(Buffer.byteLength(raw) <= maxManifest, "订阅清单过大");
-    await atomic(manifest, raw);
-    return { revision, ...counts };
-  });
-}
-
 async function identity(file, pub) {
   const pack = await openSealed({ file, publicKey: pub });
   try {
@@ -909,10 +665,6 @@ export async function pickChannel({
 }
 
 const arity = {
-  keygen: 1,
-  publish: 5,
-  "publish-parts": 5,
-  "plan-parts": 2,
   subscribe: 1,
   status: 0,
   check: 0,
@@ -935,30 +687,6 @@ export async function runChannel(
       : Object.hasOwn(arity, command) && args.length === arity[command],
     "请查阅 community/gallery/README.md 中的单文件命令",
   );
-  if (command === "plan-parts") {
-    check(
-      ["--local-preview", "--allow-distribution"].includes(args[1]),
-      "请明确试用或正式分发",
-    );
-    return deliveryPlan(resolve(args[0]), pub, args[1] === "--local-preview");
-  }
-  if (command === "keygen") return keygen(args[0]);
-  if (command === "publish" || command === "publish-parts") {
-    const split = command === "publish-parts";
-    const localPreview = split && args[4] === "--local-preview";
-    check(
-      localPreview || args[4] === "--allow-distribution",
-      "请先确认分发许可",
-    );
-    return publish(
-      args[0],
-      resolve(args[1]),
-      args[2],
-      Number(args[3]),
-      split,
-      localPreview,
-    );
-  }
   const folder = folderOf(dataDir);
   const perform = () =>
     client(command, args, folder, validatePacks, pub, hasBuiltin);

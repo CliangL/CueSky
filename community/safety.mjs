@@ -1,6 +1,7 @@
 // Offline release boundary. Keep the approved binary inventory independent
 // from the exporter's copy list. Never auto-approve a new export or emit
 // matched content. Requires a clean standalone staging directory.
+import { execFileSync } from "node:child_process";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -11,6 +12,8 @@ import { publicKey, sha } from "./gallery/store.mjs";
 const clientList =
   "def3003eea0b5dbfa7b41af4c5c88fd77ceba7eb337358b2680d9de31af1ec45";
 const pins = {
+  "community/gallery/samples.json":
+    "e8c2a266b00c6c7dff07a9972ac6388039f9ad39ec611d097272ccb496b63d3d",
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
   "docs/telegram.jpg":
@@ -150,6 +153,7 @@ const permitted = [
   /^community\/(?:accounts|profiles|music|metrics|broker|control|native|extensions|updates|system-update|update-host|version|build|mount|news|server|sessions|starter|validate|startup|safety)(?:\.test)?\.mjs$/,
   /^community\/(?:gateway-check|gateway-client\.test)\.mjs$/,
   /^community\/(?:assets|desktop|environment|first-frame|playback-cache|weather-edge)\.test\.mjs$/,
+  /^community\/gallery\/samples\.mjs$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
@@ -219,6 +223,22 @@ function scanText(text) {
       clean,
     ),
     "制作端、私有账户或部署路径",
+  );
+  // Keep verification and installation public. Reject the packaging and
+  // signing primitives even if copied into an otherwise permitted module.
+  check(
+    !/\b(?:generateKeyPairSync|generateKeyPair|createCipheriv|createPrivateKey|createSign|privateKey|keygen|splitPackages|deliveryPlan)\s*(?:[,(:=}.;]|as\b)|\bseal\s*\(|\bsign\s*\(\s*null\b|["'\x60]pkcs8["'\x60]/.test(
+      clean,
+    ),
+    "私有制包或签发实现",
+  );
+  // Match CLI invocations, dispatch tables and release examples, without
+  // confusing the HTML keygen element or unrelated publish callbacks.
+  check(
+    !/\b(?:publish|plan)-parts\b|\b(?:channel|cli)\.mjs\s+(?:publish|keygen)\b|[(=\[,:]\s*["'\x60](?:publish|keygen)["'\x60]|\bpublish\s*:\s*\d|--(?:allow-distribution|local-preview)\b/.test(
+      clean,
+    ),
+    "私有发行命令",
   );
   for (const match of clean.matchAll(
     /(?:https?|wss?|ssh|ftp):\/\/([^\s\x22\x27\x60\\/<>?#]+)/gi,
@@ -295,7 +315,57 @@ async function scanFile(name, absolute, info, frontend) {
   } else scanText(text);
 }
 
-export async function checkSafety(root, { sourceOnly = false } = {}) {
+// The last reviewed public tip. Never infer the boundary from a mutable
+// tracking ref, checkout depth, the candidate itself or a local mailmap.
+const reviewed = "f2f2cf522b6c11fedd83f7648fe0cc6200e4dc97";
+const privacyEmail =
+  /^(?:(?:\d+\+)?[a-z\d]+(?:-[a-z\d]+)*(?:\[bot\])?@users\.noreply\.github\.com|noreply@github\.com)$/i;
+
+export function checkCommitIdentities(log) {
+  const records = log ? log.split("\n") : [];
+  for (const record of records) {
+    const fields = record.split("\0");
+    const [hash, author, authorEmail, committer, committerEmail] = fields;
+    check(fields.length === 5 && /^[a-f0-9]{40}$/.test(hash), "提交身份记录无效");
+    for (const [role, name, email] of [
+      ["作者", author, authorEmail],
+      ["提交者", committer, committerEmail],
+    ]) {
+      check(
+        name.trim() && !/[@/\\\x00-\x1f]|\.(?:local|lan|internal)\b/i.test(name) &&
+          privacyEmail.test(email),
+        "新增提交 " + hash.slice(0, 12) + " 的" + role + "身份不符合公开要求",
+      );
+    }
+  }
+  return records.length;
+}
+
+function checkHistory(root) {
+  const git = (...args) =>
+    execFileSync("git", ["--no-replace-objects", ...args], {
+      cwd: root,
+      env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trimEnd();
+  let log;
+  try {
+    check(git("rev-parse", "--is-shallow-repository") === "false");
+    git("merge-base", "--is-ancestor", reviewed, "HEAD");
+    log = git("log", "--no-show-signature", "--no-use-mailmap",
+      "--format=%H%x00%an%x00%ae%x00%cn%x00%ce", reviewed + "..HEAD", "--");
+  } catch {
+    throw Error("新增提交身份检查需要完整 Git 历史和已审基线");
+  }
+  return checkCommitIdentities(log);
+}
+
+export async function checkSafety(
+  root,
+  { sourceOnly = false, requireHistory = false } = {},
+) {
+  let commits = null;
   const base = resolve(root),
     frontend = [],
     seen = new Set();
@@ -314,11 +384,11 @@ export async function checkSafety(root, { sourceOnly = false } = {}) {
       const info = await lstat(file);
       check(!info.isSymbolicLink(), "禁止符号链接");
       if (info.isDirectory()) {
-        if (
-          [".git", "node_modules"].includes(name) ||
-          (sourceOnly && name === "dist")
-        )
+        if (name === ".git") {
+          commits = checkHistory(base);
           continue;
+        }
+        if (name === "node_modules" || (sourceOnly && name === "dist")) continue;
         check(folders.has(name), "禁止非交付目录");
         await visit(file, name + "/");
       } else {
@@ -339,6 +409,7 @@ export async function checkSafety(root, { sourceOnly = false } = {}) {
     }
   }
   await visit(base, "");
+  check(!requireHistory || commits !== null, "缺少公开仓库的 Git 历史");
   check(
     sha(frontend.sort().join("\n")) === clientList,
     "前端模块清单已改变，请先复核",
@@ -353,6 +424,7 @@ export async function checkSafety(root, { sourceOnly = false } = {}) {
     "community/server.mjs",
     "community/starter.mjs",
     "community/gallery/manager.mjs",
+    "community/gallery/samples.mjs",
     "community/gallery/transfer.mjs",
     "community/gallery/notices.mjs",
     "community/gallery/channel.mjs",
@@ -386,6 +458,7 @@ export async function checkSafety(root, { sourceOnly = false } = {}) {
     );
   }
   return {
+    commits,
     files: seen.size,
     client: frontend.length,
     pinned: Object.keys(pins).length,

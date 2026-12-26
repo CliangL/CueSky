@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   mkdir,
@@ -10,8 +10,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { infoOrNull, requireValue as check, sha } from "./store.mjs";
-export { pem, atomic, exclusive, keygen, sourceRoot, get };
+import { infoOrNull, requireValue as check } from "./store.mjs";
+export { pem, atomic, exclusive, sourceRoot, get };
 
 const pem = { type: "spki", format: "pem" };
 async function atomic(path, data) {
@@ -36,17 +36,6 @@ async function exclusive(folder, fn) {
   } finally {
     await rmdir(lock);
   }
-}
-
-async function keygen(folder) {
-  await mkdir(folder, { mode: 0o700 });
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  await atomic(
-    join(folder, "private.pem"),
-    privateKey.export({ type: "pkcs8", format: "pem" }),
-  );
-  await atomic(join(folder, "public.pem"), publicKey.export(pem));
-  return { fingerprint: sha(publicKey.export(pem)) };
 }
 
 export const officialCenter = "https://cueskyupdates.cliang.fun/";
