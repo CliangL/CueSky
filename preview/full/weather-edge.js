@@ -53,11 +53,12 @@ function upstream() {
       if (response.status === 304 || response.ok) return response;
       await response.body?.cancel();
       if ([301, 302, 303, 307, 308].includes(response.status)) return response;
+      const retry = retryAt(response);
       const until = Math.max(
         Date.now() + (response.status === 403 ? minInterval : 60000),
-        retryAt(response),
+        retry,
       );
-      const issue = { reason: "upstream-" + response.status, until };
+      const issue = { reason: "upstream-" + response.status, until, retry };
       if ([429, 403].includes(response.status) && !(pause?.until > until))
         pause = issue;
       throw issue;
@@ -86,8 +87,7 @@ function shared(load) {
   };
 }
 
-// Explicit self-host opt-in only. A request never switches providers, not
-// even on a timeout or rate limit. Cache a complete sample, not field patches.
+// Cache one complete forecast per grid. Never switch providers on errors.
 function openProvider(agent) {
   const request = upstream(),
     cache = new Map();
@@ -112,13 +112,14 @@ function openProvider(agent) {
         } catch (error) {
           if (
             fields !== "basic" &&
+            !(error.retry > Date.now()) &&
             ["upstream-400", "upstream-422"].includes(error.reason)
           )
             continue;
           throw error;
         }
         if (!response.ok) throw Error("天气服务返回异常");
-        const data = openForecast(await response.json());
+        const data = openForecast(await response.json(), fields);
         const now = Date.now();
         if (!Number.isFinite(data.validAtMs) || weatherExpiry(data, now) <= now)
           throw Error("天气预报暂未更新");
@@ -147,10 +148,14 @@ function openProvider(agent) {
 export function weatherEdge(
   allowed,
   defaultAgent = "",
-  source = process.env.CUESKY_WEATHER_SOURCE || "met-norway",
+  source = globalThis.process?.env?.CUESKY_WEATHER_SOURCE || "open-meteo",
 ) {
-  const agent = process.env.CUESKY_USER_AGENT?.trim() || defaultAgent;
-  const enabled = /^[\x20-\x7e]+$/.test(agent);
+  // Only official packages carry the project contact. MET requires a contact
+  // even for a source build. Open-Meteo also accepts an application name.
+  const agent = globalThis.process?.env?.CUESKY_USER_AGENT?.trim() || defaultAgent ||
+    (source === "open-meteo" ? "CueSky (self-hosted)" : "");
+  const validSource = source === "met-norway" || source === "open-meteo";
+  const enabled = validSource && /^[\x20-\x7e]+$/.test(agent);
   const open = source === "open-meteo" ? openProvider(agent) : null;
   const met = upstream(),
     power = upstream();
@@ -195,6 +200,7 @@ export function weatherEdge(
         if (response.status !== 304 && !response.ok)
           throw Error("天气服务重定向次数过多");
       }
+      // Even a malformed 200 counts as a forecast request for this grid.
       until = Math.max(
         Date.now() + minInterval,
         Date.parse(response.headers.get("Expires")) || 0,
@@ -257,6 +263,7 @@ export function weatherEdge(
       if (url.pathname !== "/api/weather") return env.ASSETS.fetch(request);
       if (request.method !== "GET")
         return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      if (!validSource) return unavailable("invalid-source");
       if (!enabled)
         return unavailable(agent ? "invalid-contact" : "missing-contact");
       const grid = cityGrid(url.searchParams);
@@ -271,7 +278,6 @@ export function weatherEdge(
             headers: { "Cache-Control": "no-store" },
           });
         }
-        if (source !== "met-norway") return unavailable("invalid-source");
         const { body, stale } = await forecast(grid);
         // Re-select the current hour and enforce forecast age on every hit.
         const current = modelWeather(body);

@@ -1,7 +1,20 @@
 name: CueSky release images
 
-# Manual release from a reviewed commit. Preserve the original, signed Alpine package.
-on: workflow_dispatch
+# Manual release from a reviewed commit. Verify the approved signed Alpine package.
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Reviewed release batch (64 lowercase hex characters)
+        required: true
+        type: string
+      promote:
+        description: Leave empty to build candidates. Only after acceptance, enter the four reviewed image digests as JSON to promote without rebuilding.
+        required: false
+        type: string
+concurrency:
+  group: cuesky-image-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -20,9 +33,14 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --include=optional --no-fund --no-audit
+      - name: Check batch identity
+        env:
+          BATCH: ${{ inputs.batch }}
+        run: '[[ "$BATCH" =~ ^[0-9a-f]{64}$ ]]'
       - run: node community/version.mjs --release
       - run: mkdir -p wallpapers && npm run verify:fnos
   build:
+    if: inputs.promote == ''
     needs: verify
     strategy:
       fail-fast: false
@@ -34,8 +52,6 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    outputs:
-      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,13 +64,24 @@ jobs:
         run: |
           node community/version.mjs --release
           echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
-      - name: Extract bundled wallpaper from the matching official image
+      - name: Fetch the signed Alpine build input
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          docker pull ghcr.io/cliangl/cuesky@sha256:1bf5bb1f08837ada88411a40b3226565e3a120ab45a9f8bc60e74e7a2c226fe7
-          cid=$(docker create ghcr.io/cliangl/cuesky@sha256:1bf5bb1f08837ada88411a40b3226565e3a120ab45a9f8bc60e74e7a2c226fe7)
-          docker cp "$cid:/app/bundled" ./bundled
-          docker rm "$cid"
-          echo "a0dc1d2cc037fbc0efdc491277e00b09e361ac637df4a833f725b4b2fe097f96  bundled/alpine.cuesky" | sha256sum --check -
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = CliangL/CueSky
+          dest=bundled
+          mkdir "$dest"
+          pack="$dest/alpine.cuesky"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/944202520" -H 'Accept: application/octet-stream' > "$pack"
+          test "$(wc -c < "$pack")" -eq 55998905
+          echo 'f2b34ea08e42178cca06273cb4596fe2823ba150310fade248b218bf1777275a  bundled/alpine.cuesky' | sha256sum -c -
+      - name: Verify the unchanged gallery address
+        run: |
+          set -euo pipefail
+          node --input-type=module -e 'import {officialCenter,releaseAddress} from "./community/gallery/sources.mjs"; console.log(JSON.stringify({url:releaseAddress(officialCenter+"wallpapers/")}))' > bundled/feed.json
+          test "$(wc -c < bundled/feed.json)" -eq 55
+          echo '53b1040106e5b9b78df3a800b43d390c9617e1df3187ffa985787a3b1dd2be59  bundled/feed.json' | sha256sum -c -
 
       - uses: docker/setup-buildx-action@v3
 
@@ -64,40 +91,81 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: community/Dockerfile
-          platforms: linux/${{ matrix.arch }}
-          build-args: CUESKY_PUBLIC_RELEASE=1
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          tags: ghcr.io/cliangl/cuesky:${{ steps.release.outputs.version }}-${{ matrix.arch }}
-          provenance: false
-          push: true
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: fnos/Dockerfile
-          platforms: linux/${{ matrix.arch }}
-          build-args: CUESKY_PUBLIC_RELEASE=1
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          tags: ghcr.io/cliangl/cuesky-fnos:${{ steps.release.outputs.version }}-${{ matrix.arch }}
-          provenance: false
-          push: true
-  publish:
-    needs: build
+      - name: Build candidates, test locally, then push only batch tags
+        env:
+          BATCH: ${{ inputs.batch }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          for target in community fnos; do
+            repo=ghcr.io/cliangl/cuesky
+            if [ "$target" = fnos ]; then repo="$repo-fnos"; fi
+            tag="$repo:candidate-$BATCH-$ARCH"
+            docker buildx build --load --provenance=false --platform "linux/$ARCH" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.cliang.batch=$BATCH" \
+              --build-arg CUESKY_PUBLIC_RELEASE=1 -f "$target/Dockerfile" -t "$tag" .
+            test "$(docker image inspect -f '{{.Architecture}}' "$tag")" = "$ARCH"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$tag")" = "$VERSION"
+            cid=$(docker run -d --network none --read-only --tmpfs /tmp --tmpfs /data:uid=1000,gid=1000,mode=700 -e CUESKY_MODE=preview -e CUESKY_CENTER_URL=off -e CUESKY_FEED=off -e CUESKY_WEATHER=off "$tag")
+            trap 'docker rm -fv "$cid"' EXIT
+            for attempt in $(seq 1 30); do
+              if docker exec "$cid" node -e 'fetch("http://127.0.0.1:8080/healthz").then(r=>process.exit(r.status===204?0:1))' 2>/dev/null; then break; fi
+              sleep 1
+            done
+            docker exec "$cid" node -e 'const a=require("node:assert/strict"); (async()=>{const base="http://127.0.0.1:8080";a.equal((await fetch(base+"/healthz")).status,204);a.deepEqual(await (await fetch(base+"/api/runtime")).json(),{version:process.argv[1],previewOnly:true,accounts:false})})()' "$VERSION"
+            docker rm -fv "$cid"
+            trap - EXIT
+            docker push "$tag"
+            ref=$(docker image inspect -f '{{index .RepoDigests 0}}' "$tag")
+            [[ "$ref" =~ ^${repo}@sha256:[a-f0-9]{64}$ ]]
+            printf 'CUESKY_IMAGE %s %s %s %s %s %s %s\n' "$GITHUB_RUN_ID" "$BATCH" "$GITHUB_SHA" "$VERSION" "$target" "$ARCH" "$ref"
+          done
+  promote:
+    if: inputs.promote != ''
+    needs: verify
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - env:
-          VERSION: ${{ needs.build.outputs.version }}
+      - name: Validate all immutable candidates before changing any stable tag
+        env:
+          BATCH: ${{ inputs.batch }}
+          REVIEWED: ${{ inputs.promote }}
         run: |
-          set -eu
-          for image in ghcr.io/cliangl/cuesky ghcr.io/cliangl/cuesky-fnos; do
-            docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
-          done
+          python3 - <<'PY'
+          import json,os,re,subprocess as sp
+          version=json.load(open('package.json'))['version']
+          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version): raise SystemExit('Stable version required')
+          reviewed=json.loads(os.environ['REVIEWED'])
+          if not isinstance(reviewed,dict) or len(reviewed)!=4 or len(set(reviewed.values()))!=4: raise SystemExit('Need four distinct reviewed images')
+          groups={}
+          for target,suffix in [('community',''),('fnos','-fnos')]:
+              repo='ghcr.io/cliangl/cuesky'+suffix
+              groups[repo]=[]
+              for arch in ('amd64','arm64'):
+                  digest=reviewed[target+'-'+arch]
+                  if not re.fullmatch(r'sha256:[a-f0-9]{64}',digest): raise SystemExit('Invalid digest')
+                  ref=repo+'@'+digest
+                  sp.run(['docker','pull','--platform','linux/'+arch,ref],check=True)
+                  info=json.loads(sp.check_output(['docker','image','inspect',ref]))[0]
+                  labels=info['Config']['Labels']
+                  if (info['Os'],info['Architecture'],labels['org.opencontainers.image.version'],labels['org.opencontainers.image.revision'],labels['com.cliang.batch'],labels.get('org.opencontainers.image.title')=='cuesky-fnos')!=('linux',arch,version,os.environ['GITHUB_SHA'],os.environ['BATCH'],target=='fnos'): raise SystemExit('Wrong candidate')
+                  groups[repo].append(ref)
+          for repo,refs in groups.items():
+              current=sp.run(['docker','buildx','imagetools','inspect','--raw',repo+':'+version],capture_output=True,text=True)
+              if current.returncode:
+                  if not re.search(r'(manifest unknown|: not found)',current.stderr,re.I): raise SystemExit('Cannot establish tag availability')
+              else:
+                  old=json.loads(current.stdout)['manifests']
+                  if sorted(m['digest'] for m in old)!=sorted(r.split('@')[1] for r in refs): raise SystemExit('Version already in use')
+          for repo,refs in groups.items():
+              sp.run(['docker','buildx','imagetools','create','-t',repo+':'+version,'-t',repo+':latest',*refs],check=True)
+          PY

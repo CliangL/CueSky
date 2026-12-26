@@ -35,47 +35,8 @@ export function localId() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const bbcChinese = "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml";
-// Known legacy BBC links redirect twice. Keep saved widget IDs intact and
-// request the final public URL without enabling redirects for arbitrary feeds.
-export function feedAddress(url) {
-  return url === "https://www.bbc.com/zhongwen/simp/index.xml" ||
-    url === "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml" ? bbcChinese : url;
-}
-
-const starterFeeds = [
-  { title: "Solidot", url: "https://www.solidot.org/index.rss" },
-  { title: "少数派", url: "https://sspai.com/feed" },
-  { title: "BBC", url: bbcChinese },
-];
-
-export function missingStarterFeeds(feeds) {
-  const existing = new Set(feeds.map((f) => feedAddress(f.url)));
-  return structuredClone(starterFeeds.filter((f) => !existing.has(f.url)));
-}
-
-// Include unsubscribed sources as suggestions only. A saved empty list must
-// stay empty until the user explicitly subscribes again.
-export function subscriptionRows(feeds) {
-  const builtin = [], custom = [];
-  for (const feed of feeds) {
-    const source = starterFeeds.find((s) => s.url === feedAddress(feed.url));
-    (source ? builtin : custom).push({ feed, source });
-  }
-  const missing = missingStarterFeeds(feeds);
-  for (const source of missing) builtin.push({ source });
-  const order = (row) => starterFeeds.findIndex((s) => s.url === row.source.url);
-  builtin.sort((a, b) => order(a) - order(b));
-  return { builtin, custom, missing };
-}
-
-export function unsubscribe({ feeds, widgets }, feed) {
-  return {
-    feeds: feeds.filter((row) => row !== feed),
-    widgets: widgets.map((w) => w.kind === "资讯聚合" && w.feed === feed.url
-      ? { ...w, feed: "" } : w),
-  };
-}
+import { starterFeeds, feedAddress } from "../../web/subscriptions.js";
+export { feedAddress, missingStarterFeeds, subscriptionRows, unsubscribe } from "../../web/subscriptions.js";
 
 const defaults = {
   version: 1,
@@ -185,7 +146,7 @@ function legacyState() {
   const result = structuredClone(defaults);
   try {
     const old = JSON.parse(localStorage.getItem(oldKey));
-    if (!Array.isArray(old?.groups) || !Array.isArray(old.items)) return result;
+    if (old?.profileId || old?.ownerDesktop || !Array.isArray(old?.groups) || !Array.isArray(old.items)) return result;
     result.groups = [
       ...new Set(
         old.groups.filter(
@@ -210,13 +171,13 @@ function legacyState() {
 }
 
 function savedState() {
-  try {
-    return (
-      JSON.parse(localStorage.getItem(stateKey)) ?? temporary ?? (stateKey === "cuesky.desktop.v1" ? legacyState() : structuredClone(defaults))
-    );
-  } catch {
-    return temporary ?? (stateKey === "cuesky.desktop.v1" ? legacyState() : structuredClone(defaults));
-  }
+  let cached;
+  try { cached = JSON.parse(localStorage.getItem(stateKey)); } catch {}
+  const state = cached ?? temporary ?? (stateKey === "cuesky.desktop.v1" ? legacyState() : structuredClone(defaults));
+  // Never adopt or overwrite a private desktop saved under the wrong key.
+  if (state.profileId || (!ownerSession() && (state.ownerDesktop || state._sync)))
+    throw Error("本机桌面与当前登录状态不符，请刷新");
+  return state;
 }
 
 function openMedia(name) {
@@ -238,32 +199,11 @@ function mediaFile(db, ref, value) {
   });
 }
 
-// Earlier builds kept blobs in one database. Only migrate references already
-// attached to this member's local desktop, before merging any remote content.
-let legacyMedia;
-const previousRefs = new Set();
-function rememberFiles(state) {
-  for (const track of state.tracks || []) {
-    previousRefs.add(track.src);
-    previousRefs.add(track.cover);
-  }
-  for (const item of state.items || []) previousRefs.add(item.icon);
-  for (const widget of state.widgets || []) {
-    for (const photo of widget.photos || []) previousRefs.add(photo.src || photo);
-  }
-  previousRefs.add(state.config?.wall);
-  previousRefs.add(state.config?.mobileWall);
-}
 async function getMedia(ref, value) {
   if (slots.has(ref)) return slots.get(ref);
   const pending = (async () => {
     const db = await mediaStore();
-    let blob = await mediaFile(db, ref, value);
-    if (!blob && accountId && accountId !== "owner" && previousRefs.has(ref)) {
-      const old = await (legacyMedia ??= openMedia("cuesky.media"));
-      blob = await mediaFile(old, ref);
-      if (blob) await mediaFile(db, ref, blob).catch(()=>{});
-    }
+    const blob = await mediaFile(db, ref, value);
     // A missing local thumbnail may be refilled from this account below.
     // Only cache a successful read, never the empty result of an evicted file.
     if (!blob) { slots.delete(ref); return ""; }
@@ -372,8 +312,8 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
       if (method === "GET") return loadDesktop();
       if (savedState().version !== body.version)
         throw Error("布局已在另一个标签页保存，请刷新");
-      if (accountId) {
-        if(!matchesState(body)) throw Error("账号已切换，请刷新");
+      if (!matchesState(body)) throw Error("登录状态已改变，请刷新");
+      if (ownerSession()) {
         if (!body._sync) throw Error("请重新打开账号桌面");
         accountProfile(body);
         return storeProfile(body,{...body._sync,dirty:true});
@@ -426,29 +366,29 @@ export async function demoApi(route, body, method=body===undefined?"GET":"POST",
 }
 
 import { accountProfile, publicLink as portableLink, restoreDesktop, validateProfile, mergeProfile,
-  userDocument, userFormat, legacyFormat, validateRoster, parseUserDocument, decodeFile, backupLimit, userLimit } from "../../web/desktopBackup.js";
+  userDocument, userFormat, legacyFormat, parseUserDocument, decodeFile, backupLimit, userLimit } from "../../web/desktopBackup.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { clearLegacyDesktop } from "../../web/clearLegacyDesktop.js";
 
 const fingerprint = str => Array.from(sha256(new TextEncoder().encode(str)),
   byte => byte.toString(16).padStart(2, "0")).join("");
-const actor = remote => remote?.user?.id ||
-  (remote?.owner && Number.isSafeInteger(remote.revision) ? "owner" : "");
-const matchesState = d => accountId === "owner" ? d.ownerDesktop && !d.profileId : d.profileId === accountId;
+// Also runs on the login page. Use the existing digest on HTTP LAN installs.
+const cleanup = clearLegacyDesktop(fingerprint).catch(() => {});
+const isOwner = remote => remote?.owner === true && !remote.user && Number.isSafeInteger(remote.revision);
+const ownerSession = () => stateKey === "cuesky.owner.v1";
+const matchesState = d => !d.profileId && !!d.ownerDesktop === ownerSession();
 function mediaStore() {
-  const scope = accountId || (stateKey === "cuesky.owner.v1" ? "owner" : "");
-  return storage ??= openMedia("cuesky.media" + (scope ? "." + scope : ""));
+  return storage ??= openMedia(ownerSession() ? "cuesky.media.owner" : "cuesky.media");
 }
 
-
-let accountId = "";
 const desktopPath = "/api/profile/desktop";
-const canSync = state => !!accountId && matchesState(state);
+const canSync = state => ownerSession() && matchesState(state);
 async function remoteDesktop(sync, body, beforeSend) {
   const signal = AbortSignal.timeout(15000);
   const response = body ? await postApi(desktopPath, body, { signal, beforeSend })
     : await fetch(appPath(desktopPath), {
       cache: "no-store", redirect: "error", signal,
-      headers: sync ? {"X-CueSky-Version": accountId + "." + sync.revision} : {},
+      headers: sync ? {"X-CueSky-Version": "owner." + sync.revision} : {},
     });
   if (!response.ok) throw Object.assign(Error("同步未完成"),{status:response.status});
   if (!body && !sync && response.status === 204) return null;
@@ -573,22 +513,20 @@ async function loadDesktop() {
     if (!host && error.status === 404) return null; // account-free static export
     throw error;
   });
-  if (host?.accounts && !previewOnly && (!remote || !("user" in remote) ||
-      ((remote.owner || remote.user) && (!actor(remote) || !Number.isSafeInteger(remote.revision)))))
+  if ((host?.accounts && !previewOnly && remote?.user !== null) || remote?.user ||
+      (remote?.owner && !isOwner(remote)))
     throw Error("无法确认当前账号，请刷新");
-  const key = previewOnly ? "cuesky.demo.v1" : remote?.user?.id ? "cuesky.profile.v1." + remote.user.id :
-    remote?.owner ? "cuesky.owner.v1" : "cuesky.desktop.v1";
+  const key = previewOnly ? "cuesky.demo.v1" : isOwner(remote) ? "cuesky.owner.v1" : "cuesky.desktop.v1";
   if (key !== stateKey) {
     stateKey = key;
     temporary = storage = undefined;
-    previousRefs.clear(); slots.clear(); reverse.clear(); thumbnails.clear();
+    slots.clear(); reverse.clear(); thumbnails.clear();
   }
-  accountId = actor(remote);
   const stored=savedState();
-  if (stored.profileId && stored.profileId === accountId) rememberFiles(stored);
   // An explicit empty list may be intentional, even on a synced desktop.
   stored.feeds ??= structuredClone(starterFeeds);
-  const state=await restoreMedia(stored.profileId || stored.ownerDesktop ? stored : withStarter(stored,items));
+  const state=await restoreMedia(stored.ownerDesktop ? stored : withStarter(stored,items));
+  if (key !== stateKey) throw Error("登录状态已改变，请刷新");
   // Use the approved Pages default only for a fresh or withdrawn selection.
   // An explicit empty wall is a visitor's choice of the built-in scene.
   state.config=publicConfig(state.config,catalog);
@@ -596,13 +534,12 @@ async function loadDesktop() {
     state.config=publicConfig({...state.config,wall:previews.home},catalog);
   if (remote?.owner) state.ownerDesktop=true;
   delete state.syncMode;
-  if (!accountId) { delete state._sync; return state; }
-  if (remote.user) state.profileId = accountId;
+  if (!ownerSession()) { delete state._sync; return state; }
   if (state._sync?.dirty) {
     if (!state._sync.base) state._sync.base = accountProfile(state);
     return state;
   }
-  const legacyOwner = accountId === "owner" && !stored._sync && (stored.ownerDesktop || stored.version > 1);
+  const legacyOwner = !stored._sync && (stored.ownerDesktop || stored.version > 1);
   const oldIcons = !stored._sync?.hashes && state.items.some(i => i.icon?.startsWith("blob:"));
   const oldRoutes = stored._sync && !stored._sync.base?.routes && !remote.doc?.routes &&
     (state.items.some(i => i.lan || (i.url && !portableLink(i.url))) ||
@@ -631,14 +568,14 @@ async function loadDesktop() {
 
 let checking = false;
 export async function syncDesktop(state, choice, ready = () => true) {
-  if (!accountId || !canSync(state) || !state._sync || checking) return;
+  if (!canSync(state) || !state._sync || checking) return;
   checking = true;
   const stale = () => !canSync(state) || savedState().version !== state.version;
   try {
     if (stale()) return { notice: "此浏览器的其他标签页已保存修改，请刷新" };
     const sync = state._sync;
     if (sync.checkpoint) {
-      const json = await exportUserBackup(state, { snapshot: true });
+      const json = await exportUserBackup(state);
       if (stale() || !ready()) return;
       await saveVersion("首次同步前 · 本机桌面与图标", json);
       if (stale() || !ready()) return;
@@ -647,7 +584,7 @@ export async function syncDesktop(state, choice, ready = () => true) {
       return {state: storeProfile(state, { ...sync, checkpoint: false }), notice: ""};
     }
     const remote = await remoteDesktop(sync.compare ? null : sync);
-    if (actor(remote) !== accountId) { location.reload(); return; }
+    if (!isOwner(remote)) { location.reload(); return; }
     if (stale() || !ready()) return;
     let updated = state, revision = remote.revision, base = remote.doc;
     let write = sync.dirty, merged;
@@ -666,8 +603,8 @@ export async function syncDesktop(state, choice, ready = () => true) {
           if (!choice || choice.revision !== revision)
             return { notice: "本机与账号桌面不同。两份均已保留，请选择。", conflict: revision };
           const json = choice.local ? encodeBackup({ format: userFormat, desktop: remote.doc.desktop,
-            scene: remote.doc.scene, icons: remote.doc.icons ?? {}, members: [] }) :
-            await exportUserBackup(state, { snapshot: true });
+            scene: remote.doc.scene, icons: remote.doc.icons ?? {} }) :
+            await exportUserBackup(state);
           await saveVersion("同步冲突前 · " + (choice.local ? "账号" : "本机"), json);
           merged = choice.local ? local : remote.doc;
         }
@@ -678,10 +615,10 @@ export async function syncDesktop(state, choice, ready = () => true) {
     if (write) {
       base = merged ?? await accountDocument(updated);
       if (stale() || !ready()) return;
-      const ack = await remoteDesktop(null, { id: accountId, revision, doc: base }, () => !stale() && ready());
+      const ack = await remoteDesktop(null, { id: "owner", revision, doc: base }, () => !stale() && ready());
       if (stale()) return;
       const read = await remoteDesktop();
-      if (actor(read) !== accountId || ack.revision !== revision + 1 || read.revision !== ack.revision ||
+      if (!isOwner(read) || ack.revision !== revision + 1 || read.revision !== ack.revision ||
           JSON.stringify(read.doc) !== JSON.stringify(base))
         return { notice: "账号回读未确认，已保留本机修改" };
       revision = read.revision;
@@ -711,33 +648,12 @@ export function readUserBackup(json) {
   if (fingerprint(text) !== checksum) throw Error("备份校验失败");
   return parseUserDocument(text);
 }
-const rosterPath = "/api/profile/roster";
-async function readRoster() {
-  const res = await fetch(appPath(rosterPath), { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw Error("无法读取子账号");
-  return validateRoster((await res.json()).members);
-}
-export async function restoreRoster(members) {
-  if (accountId !== "owner") throw Error("请使用主管理员恢复");
-  const res = await postApi(rosterPath, { members: validateRoster(members) }, {
-    signal: AbortSignal.timeout(15000), beforeSend: () => accountId === "owner",
-  });
-  if (!res.ok) throw Error("子账号恢复失败");
-  const { added, kept } = await res.json();
-  const rows = await readRoster();
-  if (added.length + kept !== members.length || members.some(m => !rows.some(r =>
-    r.name === m.name && (!added.includes(m.name) || (r.disabled && r.role === m.role)))))
-    throw Error("请核对子账号");
-  return { added: added.length, kept };
-}
 export function cleanVersion(json) {
-  const { desktop, scene, icons, members = [] } = readUserBackup(json);
-  return encodeBackup({ format: userFormat, desktop, scene, icons, members });
+  const { desktop, scene, icons } = readUserBackup(json);
+  return encodeBackup({ format: userFormat, desktop, scene, icons });
 }
-export async function exportUserBackup(d, { snapshot = false } = {}) {
-  const owner = !snapshot && d.ownerDesktop && !d.profileId;
-  if (owner && accountId !== "owner") throw Error("账号已改变");
-  const members = owner ? await readRoster() : [];
+export async function exportUserBackup(d) {
+  if (!matchesState(d)) throw Error("登录状态已改变，请刷新");
   let remaining = userLimit;
   async function embedded(url) {
     const ref = reverse.get(url);
@@ -756,14 +672,15 @@ export async function exportUserBackup(d, { snapshot = false } = {}) {
   const icons = {};
   for (const item of d.items)
     if (item.icon?.startsWith("blob:")) icons[item.id] = await embedded(item.icon);
-  if (owner && accountId !== "owner") throw Error("账号已改变");
-  const doc = preserveSelection(d, userDocument(d, { icons, members }));
+  if (!matchesState(d)) throw Error("登录状态已改变，请刷新");
+  const doc = preserveSelection(d, userDocument(d, { icons }));
   // An unreadable export must never be reported as a successful checkpoint.
   parseUserDocument(JSON.stringify(doc));
   return encodeBackup(doc);
 }
 export const missingScene = scene => !!scene && !catalog.wallpapers.some(w => w.wall === scene);
 export async function restoreUserBackup({ desktop, scene, icons, media }, current) {
+  if (!matchesState(current)) throw Error("登录状态已改变，请刷新");
   const next = restoreDesktop(desktop, current);
   for (const item of next.items) {
     const old = current.items.find(i => i.id === item.id);
@@ -799,9 +716,10 @@ export async function restoreUserBackup({ desktop, scene, icons, media }, curren
 
 // Named versions are local checkpoints, not off-device backups. Store their
 // bytes outside localStorage so they cannot crowd out the live desktop.
-const versionScope = () => accountId || (stateKey === "cuesky.owner.v1" ? "owner" : previewOnly ? "demo" : "local");
+const versionScope = () => ownerSession() ? "owner" : previewOnly ? "demo" : "local";
 async function versions(change) {
   const scope = versionScope();
+  await cleanup;
   const db = await openMedia("cuesky.versions.v2." + scope);
   try {
     return await new Promise((resolve, reject) => {
@@ -818,7 +736,8 @@ async function versions(change) {
             const legacy = JSON.parse(localStorage.getItem("cuesky.versions.v1." + (scope === "demo" ? "local" : scope)) || "[]");
             rows = legacy.slice(0, 10).map(({ at, name, json }) => {
               const key = localId();
-              store.put(json, key);
+              const legacyList = json.includes('"members"') && Object.hasOwn(JSON.parse(json), "members");
+              store.put(legacyList ? cleanVersion(json) : json, key);
               return { at, name, key };
             });
           }
@@ -831,13 +750,16 @@ async function versions(change) {
 }
 export const listVersions = () => versions();
 export async function versionFile(key) {
-  const db = await openMedia("cuesky.versions.v2." + versionScope());
+  const scope = versionScope();
+  await cleanup;
+  const db = await openMedia("cuesky.versions.v2." + scope);
   try { return await mediaFile(db, key); } finally { db.close(); }
 }
 export function saveVersion(name, json) {
+  const file = cleanVersion(json);
   return versions((rows, store) => {
     const key = localId();
-    store.put(json, key);
+    store.put(file, key);
     rows.unshift({ key, name, at: Date.now() });
     while (rows.length > 10) store.delete(rows.pop().key);
     return rows;

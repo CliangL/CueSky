@@ -398,16 +398,24 @@ export function applyLayout(d,snapshot) {
     items:d.items.map(item=>({...item,...snapshot.folders.get(item.id)}))};
 }
 
-// Rules are evaluated against installed artwork, never an online listing.
-export function activeScene(config,installed,live,hour) {
-  if (!config.autoScenes) return config;
-  for (const rule of config.sceneRules || []) {
-    if (rule.mode && (!live || live.stale || live.mode!==rule.mode)) continue;
-    if (rule.start!==rule.end && !(rule.start<rule.end ?
-      hour>=rule.start && hour<rule.end : hour>=rule.start || hour<rule.end)) continue;
-    if (!rule.wall) return {...config,wall:"",wallSky:undefined,wallSize:undefined};
-    const entry=installed?.find(w=>w.wall===rule.wall && w.wallSky?.path===rule.wall);
-    if (entry) return {...config,wall:entry.wall,wallSky:entry.wallSky,wallSize:entry.wallSize};
+// Rules are evaluated against installed artwork, never an online listing or
+// metadata from a restored desktop. Ignore incomplete legacy rules.
+export function activeScene(config, installed, live, hour) {
+  if (config.autoScenes !== true || !Array.isArray(config.sceneRules)) return config;
+  for (const rule of config.sceneRules.slice(0, 8)) {
+    if (typeof rule?.wall !== "string" || ![rule.start, rule.end].every(
+      n => Number.isInteger(n) && n >= 0 && n <= 23)) continue;
+    if (rule.mode && (!live || live.stale || live.mode !== rule.mode)) continue;
+    if (rule.start !== rule.end && !(rule.start < rule.end ?
+      hour >= rule.start && hour < rule.end : hour >= rule.start || hour < rule.end)) continue;
+    if (!rule.wall) return { ...config, wall: "", wallSky: undefined, wallSize: undefined };
+    const entry = Array.isArray(installed) && installed.find(w =>
+      w?.wall === rule.wall && w.wallSky?.path === rule.wall && !w.wallSky.sceneIssue);
+    if (entry) return { ...config, wall: entry.wall, wallSky: entry.wallSky, wallSize: entry.wallSize };
   }
   return config;
+}
+
+export function wallpaperSettings(config, change) {
+  return { ...config, ...change, ...(Object.hasOwn(change, "wall") && { autoScenes: false }) };
 }

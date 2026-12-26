@@ -67,6 +67,10 @@ export async function buildAll(relative = process.env.CUESKY_RELATIVE_ASSETS ===
   for (const dir of ["public", "sample"])
     await cp(join(root, "web", dir), out, { recursive: true });
   writeCredits(root, out);
+  await writeFile(join(out, "_worker.js"), await buildWorker());
+}
+
+export async function buildWorker() {
   const cities = await json(join(root, "cities-cn.json"));
   const coords = new Set([
     "30.27,120.16",
@@ -96,8 +100,8 @@ export async function buildAll(relative = process.env.CUESKY_RELATIVE_ASSETS ===
     JSON.stringify(releaseAgent) +
     ");\n" +
     "const feeds = (" + newsEdge.toString() + ")(" + feedService.toString() + ");\n" +
-    "export default {fetch(req, env, ctx) {return new URL(req.url).pathname === '/api/news' ? feeds(req) : weather.fetch(req, env, ctx)}};\n";
-  await writeFile(join(out, "_worker.js"), worker);
+    "export default {enabled: weather.enabled, fetch(req, env, ctx) {return new URL(req.url).pathname === '/api/news' ? feeds(req) : weather.fetch(req, env, ctx)}};\n";
+  return worker;
 }
 
 if (import.meta.main) await buildAll();

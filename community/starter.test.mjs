@@ -150,14 +150,14 @@ test("RSS defaults survive backup and never replace a saved empty or custom list
   await guest.demoApi("news?source=" + encodeURIComponent(saved[0].url));
   assert.equal(source, desktop.feeds[2].url);
   assert.equal(source, "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml");
-  remote = { user: { id: "new" }, revision: 0 };
-  const member = await import("../preview/full/runtime.js?member");
-  const pending = await member.demoApi("state");
+  remote = { user: null, owner: true, revision: 0 };
+  const owner = await import("../preview/full/runtime.js?owner");
+  const pending = await owner.demoApi("state");
   assert.deepEqual(pending.feeds, desktop.feeds);
   assert.equal(pending._sync.revision, 0);
   for (const feeds of [saved, []]) {
     remote = { ...remote, revision: 1, doc: { desktop: parseDesktop(exportDesktop({ ...desktop, feeds })), scene: "" } };
-    assert.deepEqual((await member.demoApi("state")).feeds, feeds);
+    assert.deepEqual((await owner.demoApi("state")).feeds, feeds);
   }
 });
 

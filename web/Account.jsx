@@ -1,4 +1,3 @@
-import { desktopStatus } from "./desktopBackup.js";
 import React, {
   useEffect,
   useId,
@@ -8,7 +7,6 @@ import React, {
 } from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
   ChevronRight,
   Eye,
   EyeOff,
@@ -22,51 +20,10 @@ import {
 import "./account.css";
 import { readAccount, sessionChanges } from "./lib";
 import { accessUrls } from "./lanTarget.js";
-import { postApi, appPath, appPrefix, appRoute } from "./appPath.js";
+import { postApi, appPath, appPrefix, appRoute, gatewayLabels } from "./appPath.js";
 
-const repository = "https://github.com/CliangL/CueSky";
-const qqGroup = "1141538275";
-
-export function ProjectContacts() {
-  const number = useRef(null);
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    if (!status) return;
-    const timer = setTimeout(() => setStatus(""), 3000);
-    return () => clearTimeout(timer);
-  }, [status]);
-
-  async function copyGroup() {
-    try {
-      await navigator.clipboard.writeText(qqGroup);
-      setStatus("已复制");
-    } catch {
-      // LAN HTTP may not expose the Clipboard API. Keep the number selectable.
-      if (!number.current) return;
-      const selection = window.getSelection();
-      selection?.selectAllChildren(number.current);
-      try {
-        if (selection?.toString() === qqGroup && document.execCommand("copy")) {
-          selection.removeAllRanges();
-          setStatus("已复制");
-          return;
-        }
-      } catch { /* Browser denied copying; leave the number selected. */ }
-      setStatus("请手动复制");
-    }
-  }
-
-  return <>
-    <a className="prefRow cueContact" href={repository} target="_blank" rel="noopener noreferrer">
-      GitHub 项目仓库 <span><span className="cueRepoURL">{repository}</span> <ArrowUpRight size={16} aria-hidden="true" /></span>
-    </a>
-    <div className="prefRow cueContact">
-      QQ 交流群 <span><span className="cueGroupNumber" ref={number}>{qqGroup}</span>
-        <button type="button" className="pill" onClick={copyGroup} aria-live="polite">{status || "复制群号"}</button>
-      </span>
-    </div>
-  </>;
-}
+import { ProjectContacts, repository } from "./DesktopControls.jsx";
+export { ProjectContacts };
 
 // The same disclosure is available before sign-in and in every desktop,
 // including browser-only previews. It does not embed third-party resources.
@@ -79,7 +36,7 @@ export function AboutPrivacy({ agreementOnly = false }) {
     <h3>用户协议</h3>
     <p>CueSky 免费使用，程序采用 MPL 2.0 许可，壁纸和第三方素材另有许可。请只添加有权使用的内容。</p>
     <h3>隐私政策</h3>
-    <p>登录后，账号和桌面保存在你的 NAS 上，同一账号自动同步。访客桌面只存本机。浏览器保留本地副本。</p>
+    <p>登录后，默认桌面自动同步到你的服务器。访客桌面只存本机。浏览器保留本地副本。</p>
     <p>天气服务使用所选城市的坐标。资讯和壁纸按需联网，服务方可见请求和 IP 地址。</p>
     <p>可在设置中修改或删除内容，清除网站数据可移除本机副本。删除账号数据请联系站点管理员。<a href={repository + "/issues"} target="_blank" rel="noopener noreferrer">反馈问题</a></p>
   </article>;
@@ -516,6 +473,7 @@ export function Management({ page, push, busy }) {
   const [account, update] = useSettingsAccount();
   const operation = useAction();
   const system = useSystem(account?.admin && page !== "permissions");
+  const gateway = gatewayLabels(system?.scope);
   if (!account) return <p role="status">正在加载…</p>;
   if (!account.admin) return account.initialized ? (
     <div className="settingsGroup ca-ui ca-inline">
@@ -530,7 +488,7 @@ export function Management({ page, push, busy }) {
     {system ? <div className="settingsGroup">
       {[["当前连接", location.protocol === "https:" ? "HTTPS" : "HTTP"],
         ["服务版本", system.version],
-        ["访问方式", system.scope === "fnos" ? "飞牛统一网关" : system.scope === "lan" ? "局域网 HTTPS" : "本机 HTTP"],
+        ["访问方式", gateway?.network ?? (system.scope === "lan" ? "局域网 HTTPS" : "本机 HTTP")],
         ["城市天气", system.weather ? "已启用" : "已停用"]].map(([label, value]) =>
         <div className="prefRow" key={label}>{label}<small>{value}</small></div>)}
     </div> : <p role="status">{system === false ? "无法读取服务信息" : "正在加载…"}</p>}
@@ -539,7 +497,7 @@ export function Management({ page, push, busy }) {
     <div className="settingsGroup">
       {[["permissions", "访问权限", ShieldCheck, account.publicHome ? "公开访问" : "密码访问"],
         ["look", "管理壁纸", Images, system ? `已安装 ${system.installed.length} 套` : ""],
-        ["network", "服务与网络", Network, system?.scope === "fnos" ? "飞牛统一网关" : ""]
+        ["network", "服务与网络", Network, gateway?.network ?? ""]
       ].map(([id, title, Icon, detail]) => (
         <button type="button" className="prefRow cueSubpage" key={id} disabled={busy} onClick={() => push(id)}>
           <Icon size={18} />{title}<small>{detail}</small><ChevronRight size={17} />
@@ -624,30 +582,7 @@ function Landscape() {
   );
 }
 
-function MemberLogin() {
-  const [error, warn] = useState("");
-  const [pending, wait] = useState(false);
-  async function login(event) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    wait(true);
-    try {
-      await request("profile/login", {name: fields.get("name"), password: fields.get("password"), remember: fields.has("remember")});
-      sessionChanges?.postMessage("profile");
-      location.replace(appPath("/"));
-    } catch (e) { warn(e.message); wait(false); }
-  }
-  return <form className="ca-password" method="post" onSubmit={login}>
-    <label>子账号<input name="name" autoComplete="username" maxLength={32} required /></label>
-    <Secret name="password" label="密码" />
-    <label><input type="checkbox" name="remember" /> 记住登录</label>
-    {error && <p role="alert">{error}</p>}
-    <button className="ca-primary" disabled={pending}>登录子账号</button>
-  </form>;
-}
-
 function Entry({ account }) {
-  const [member, choose] = useState(false);
   const operation = useAction();
   const admin =
     /^\/admin\/?$/.test(appRoute()) ||
@@ -664,15 +599,14 @@ function Entry({ account }) {
   }
   return (
     <div className="ca-entry">
-      <h1>{admin ? "登录管理后台" : member ? "子账号登录" : "密码登录"}</h1>
-      {!admin && member ? <MemberLogin /> : <PasswordForm
+      <h1>{admin ? "登录管理后台" : "密码登录"}</h1>
+      <PasswordForm
         action="login"
         operation={operation}
         onSuccess={(data) =>
           location.replace(admin && data.admin ? managePath : appPath("/"))
         }
-      />}
-      {!admin && <button className="ca-guest" onClick={() => choose(!member)}>{member ? "使用管理密码登录" : "使用子账号登录"}</button>}
+      />
       <PrivacySummary />
       {account.publicHome && (
         <a className="ca-guest" href={appPath("/")}>
@@ -719,351 +653,5 @@ export default function Account() {
         )}
       </div>
     </main>
-  );
-}
-
-function MemberPassword({ user, self, run, pending, close }) {
-  const [error, warn] = useState("");
-  function submit(event) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const password = fields.get("password");
-    if (password !== fields.get("repeat")) return warn("两次输入的密码不一致");
-    warn("");
-    run(self ? "password" : "reset", { id:user.id, password, currentPassword: fields.get("currentPassword") });
-  }
-  return <form className="settingsGroup accountEditor" method="post" onSubmit={submit}>
-    <div className="prefRow"><b>{self ? "修改" : "重置"} {user.name} 的密码</b><button type="button" className="pill" onClick={close}>取消</button></div>
-    {self && <label className="prefRow">原密码<input type="password" name="currentPassword" required autoComplete="current-password" /></label>}
-    {["password", "repeat"].map((field,i) => <label className="prefRow" key={field}>{i ? "确认密码" : "新密码"}
-      <input type="password" name={field} required placeholder="请输入密码" autoComplete="new-password" /></label>)}
-    <div className="prefRow"><small>{error || "保存后须在所有设备重新登录，桌面数据会保留。"}</small><button className="primary" disabled={pending}>保存密码</button></div>
-  </form>;
-}
-
-export function MemberSettings({ d }) {
-  const [role, setRole] = useState("user");
-  const [editing, edit] = useState(null);
-  const [creating, create] = useState(false);
-  const [info, setInfo] = useState(null);
-  const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
-  const [remember, setRemember] = useState(false);
-  const [group, setGroup] = useState("");
-  const [status, setStatus] = useState("");
-  const [pending, setPending] = useState(false);
-  useEffect(() => {
-    request("profile")
-      .then(setInfo)
-      .catch(() => setStatus("此服务未提供成员账号"));
-  }, []);
-  async function run(action, body) {
-    if (pending) return;
-    if (
-      (action === "logout" || action === "login") &&
-      d._sync?.dirty &&
-      !confirm(
-        "还有更改尚未同步。退出后需在本浏览器重新登录才能继续同步。确认退出？",
-      )
-    )
-      return;
-    setPending(true);
-    setStatus("");
-    try {
-      const result = await request("profile/" + action, body);
-      setInfo(result);
-      if (["login", "logout", "password"].includes(action)) {
-        sessionChanges?.postMessage("profile");
-        location.reload();
-      }
-      if (action === "create") { setStatus("子账号已创建"); create(false); setName(""); setRole("user"); }
-      if (action === "reset") setStatus("密码已重置，旧登录已失效");
-      if (action === "role") setStatus("账号类型已更新，需重新登录");
-      edit(null);
-      setPassword("");
-      setGroup("");
-    } catch (e) {
-      setStatus(e.message);
-    } finally {
-      setPending(false);
-    }
-  }
-  const links = d.items
-    .filter((i) => i.group === group)
-    .flatMap(({ name, url }) => {
-      try {
-        const u = new URL(url);
-        if (
-          u.protocol === "https:" &&
-          !u.username &&
-          !u.password &&
-          !u.hash &&
-          !u.search &&
-          /\.[a-z]{2,}$/i.test(u.hostname) &&
-          !/\.(?:local|lan|internal|home)$/i.test(u.hostname)
-        )
-          return [{ name, url: u.href }];
-      } catch {}
-      return [];
-    });
-  return (
-    <>
-      {status && <p role="status">{status}</p>}
-      {info && (
-        <>
-          <h3>我的桌面</h3>
-          <p>{desktopStatus(d)}</p>
-          {info.user && <div className="settingsGroup"><div className="prefRow memberRow">
-            <span><strong>{info.user.name} · {info.user.role === "admin" ? "管理员" : "普通账户"}</strong>
-              </span>
-            <button className="pill" onClick={() => edit(info.user)}>修改密码</button>
-            <button className="pill" disabled={pending} onClick={() => run("logout", {})}>退出子账号</button>
-          </div></div>}
-          {info.primary && !creating && <p>当前为主管理员。登录子账号将退出主管理员身份。</p>}
-          {info.admin && <div className="row spread">
-            <h3>子账号管理</h3>
-            <button className="pill" onClick={() => { create(!creating); edit(null); setName(""); setPassword(""); setStatus(""); }}>{creating ? "取消创建" : "添加子账号"}</button>
-          </div>}
-          {(!info.user || creating) && <form className="settingsGroup accountEditor" method="post" key={String(creating)} onSubmit={e => {
-            e.preventDefault(); run(creating ? "create" : "login", creating ? { name, password, role } : { name, password, remember });
-          }}>
-            <label className="prefRow">子账号<input required autoComplete="username" maxLength={32} value={name} onChange={e=>setName(e.target.value)}/></label>
-            <label className="prefRow">密码<input type="password" required autoComplete={creating ? "new-password" : "current-password"} placeholder="请输入密码" value={password} onChange={e=>setPassword(e.target.value)}/></label>
-            {creating && <label className="prefRow">账户类型<select disabled={!info.primary} value={role} onChange={e=>setRole(e.target.value)}>
-              <option value="user">普通账户</option>{info.primary && <option value="admin">管理员</option>}
-            </select></label>}
-            <div className="prefRow memberRow">
-              {creating ? <small>{role === "admin" ? "可管理普通子账号和共享壁纸，不能浏览其他人的桌面。" : "仅管理自己的桌面和获授权的曲库。"}</small> :
-                <label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> 记住登录</label>}
-              <button className="primary" disabled={pending}>{creating ? "创建子账号" : "登录子账号"}</button>
-            </div>
-          </form>}
-          {!info.admin && !info.user && <p>首次使用请在「访问与密码」设置管理密码并登录，然后添加子账号。</p>}
-          {info.admin && info.members.length > 0 && <div className="settingsGroup">
-            {info.members.map(m=><div className="prefRow memberRow" key={m.id}>
-              <strong>{m.name}{m.disabled ? " · 已停用" : ""}</strong>
-              {info.primary ? <select aria-label={m.name+" 的账户类型"} disabled={pending} value={m.role} onChange={e=>{
-                if (confirm("确认更改 "+m.name+" 的权限并结束该账号的所有登录？")) run("role", {id:m.id, role:e.target.value});
-              }}><option value="user">普通账户</option><option value="admin">管理员</option></select> : <small>{m.role === "admin" ? "管理员" : "普通账户"}</small>}
-              {(info.primary || m.role === "user") && <>
-                <button className="pill" disabled={pending} onClick={()=>{edit(m);create(false);setStatus("");}}>{m.disabled ? "重设并启用" : "重置密码"}</button>
-                {!m.disabled && <button className="pill" disabled={pending} onClick={()=>confirm("停用后将退出该账号并解除曲库授权，保留桌面数据。") && run("disable",{id:m.id})}>停用</button>}
-              </>}
-            </div>)}
-          </div>}
-          {editing && <MemberPassword key={editing.id} user={editing} self={editing.id===info.user?.id} run={run} pending={pending} close={()=>edit(null)}/>}
-          {info.inbox && info.user && <MemberInbox user={info.user} />}
-          <h3>访客可见的分组</h3>
-          {info.admin && info.user && (
-            <div className="settingsGroup">
-              <label className="prefRow">
-                选择分组
-                <select
-                  value={group}
-                  onChange={(e) => setGroup(e.target.value)}
-                >
-                  <option value="">不分享</option>
-                  {d.groups.map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
-              </label>
-              {group && (
-                <>
-                  <div className="prefRow">
-                    确认以下名称和网址可公开给所有主页访客。此次分享将替换之前的分组。
-                  </div>
-                  {links.map((l, i) => (
-                    <div className="prefRow" key={i}>
-                      {l.name}
-                      <small>{l.url}</small>
-                    </div>
-                  ))}
-                  <div className="prefRow">
-                    <button
-                      className="pill"
-                      disabled={!links.length || pending}
-                      onClick={() =>
-                        run("share", { group: { name: group, links } })
-                      }
-                    >
-                      发布只读分组
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-          {!info.shares.length && <p>暂无分享</p>}
-          {info.shares.map((s, i) => (
-            <div className="settingsGroup" key={i}>
-              <div className="prefRow">
-                <b>{s.name}</b>
-                {info.admin && (
-                  <button
-                    className="pill"
-                    onClick={() => run("unshare", { id: s.member })}
-                  >
-                    取消分享
-                  </button>
-                )}
-              </div>
-              {s.links.map((l, j) => (
-                <a
-                  className="prefRow"
-                  key={j}
-                  href={l.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {l.name}
-                </a>
-              ))}
-            </div>
-          ))}
-        </>
-      )}
-    </>
-  );
-}
-
-function MemberInbox({ user }) {
-  const [to, address] = useState(user.name);
-  const [text, edit] = useState("");
-  const [items, list] = useState([]);
-  const [preview, show] = useState(null);
-  const [error, warn] = useState("");
-  const [busy, wait] = useState(false);
-  const input = useRef(null);
-  async function action(op, data = {}) {
-    if (busy) return;
-    wait(true);
-    warn("");
-    show(null);
-    try {
-      if (op === "send" && !text && input.current.files.length) {
-        const file = input.current.files[0];
-        if (!file.size || file.size > 4 * 1024 ** 2)
-          throw Error("请选择 4 MiB 以内的非空文件");
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = "";
-        for (let i = 0; i < bytes.length; i += 8192)
-          binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        data = { to, name: file.name, kind: "file", value: btoa(binary) };
-      }
-      const result = await request("profile/inbox/" + op, {
-        ...data,
-        user: user.id,
-      });
-      if (op === "send") {
-        edit("");
-        input.current.value = "";
-      }
-      if (result.items) list(result.items);
-      else if (result.kind === "text") show(result.value);
-      else {
-        const bytes = Uint8Array.from(atob(result.value), (v) =>
-          v.charCodeAt(0),
-        );
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(
-          new Blob([bytes], { type: "application/octet-stream" }),
-        );
-        a.download = result.name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 15000);
-      }
-    } catch (e) {
-      warn(e.message);
-    } finally {
-      wait(false);
-    }
-  }
-  useEffect(() => {
-    action("list");
-  }, [user.id]);
-  return (
-    <>
-      <h3>家庭互传</h3>
-      <div className="settingsGroup">
-        <label className="prefRow">
-          收件成员
-          <input
-            value={to}
-            onChange={(e) => address(e.target.value)}
-            maxLength={32}
-          />
-        </label>
-        <label className="prefRow">
-          发送文本
-          <textarea
-            value={text}
-            onChange={(e) => edit(e.target.value)}
-            maxLength={65536}
-          />
-        </label>
-        <label className="prefRow">
-          或选择文件
-          <input ref={input} type="file" disabled={!!text || busy} />
-        </label>
-        <div className="prefRow">
-          <small>
-            文件最多 4 MiB，文本最多 64 KiB，15 分钟后或服务重启时清除。
-          </small>
-          <button
-            disabled={busy}
-            className="pill"
-            onClick={() => action("send", { to, kind: "text", value: text })}
-          >
-            发送
-          </button>
-          <button
-            disabled={busy}
-            className="pill"
-            onClick={() => action("list")}
-          >
-            刷新收件箱
-          </button>
-        </div>
-        {error && (
-          <div role="alert" className="prefRow">
-            {error}
-          </div>
-        )}
-        {preview !== null && (
-          <textarea
-            className="prefRow"
-            aria-label="收到的文本"
-            value={preview}
-            readOnly
-          />
-        )}
-        {items.map((row) => (
-          <div className="prefRow" key={row.id}>
-            <span>
-              {row.name}
-              <small>
-                {row.sender} → {row.receiver} · {Math.ceil(row.size / 1024)} KiB
-                · {new Date(row.expires).toLocaleTimeString()} 到期
-              </small>
-            </span>
-            <button
-              disabled={busy}
-              className="pill"
-              onClick={() => action("get", { id: row.id })}
-            >
-              {row.kind === "file" ? "下载文件" : "查看文本"}
-            </button>
-            <button
-              disabled={busy}
-              className="pill"
-              onClick={() => action("remove", { id: row.id })}
-            >
-              删除暂存
-            </button>
-          </div>
-        ))}
-      </div>
-    </>
   );
 }

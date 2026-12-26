@@ -128,6 +128,35 @@ test("remembered TLS session stores only a digest, survives restart and lasts ex
   assert.equal((await create()).get(req), false);
 });
 
+test("remembered fnOS sessions require the same administrator UID after restart", async t => {
+  const {create, file} = await fixture(t);
+  const service = await create();
+  const uid = "164382059471";
+  const gateway = (cookie, user = uid, role = "true", host = "fnos") => ({
+    ...request(cookie),
+    cueskyGateway: true, cueskyHost: host, cueskyPrefix: "/app/cuesky",
+    headers: {cookie, "x-trim-userid": user, "x-trim-isadmin": role},
+  });
+  // The old UID-independent digest is still used by site gateways.
+  const old = await issue(service, true, gateway("", uid, "true", "site"));
+  const {cookie} = await issue(service, true, gateway(""));
+  assert.ok(!(await readFile(file, "utf8")).includes(uid));
+  service.close();
+  const restarted = await create();
+  assert.equal(restarted.remember(gateway(cookie)), true);
+  assert.equal(restarted.get(gateway(cookie, uid, "false")), false);
+  assert.equal(restarted.get(gateway(cookie, "123")), false);
+  assert.equal(restarted.get(gateway(cookie, "")), false);
+  assert.equal(restarted.get(gateway(cookie, uid, "true", "site")), false);
+  assert.equal(restarted.get(gateway(old.cookie)), false);
+  assert.equal(restarted.get(gateway(old.cookie, uid, "true", "site")), true);
+  await assert.rejects(issue(restarted, true, gateway("", uid, "false")), /登录参数/);
+  await assert.rejects(issue(restarted, true, gateway("", "invalid")), /登录参数/);
+  await restarted.logout(gateway(cookie), response());
+  assert.equal(restarted.get(gateway(cookie)), false);
+  restarted.close();
+});
+
 test("rotation to an ordinary session and logout invalidate persistent tickets on disk", async (t) => {
   const { create } = await fixture(t);
   const service = await create();

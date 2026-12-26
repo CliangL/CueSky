@@ -543,22 +543,13 @@ export function mergeProfile(base, local, remote, account = false) {
 export function desktopStatus(d) {
   if (!d._sync) return "仅本机";
   if (d._sync.dirty) return "已存本机 · 等待同步";
-  return d._sync.revision ? "已同步到 NAS" : "自动同步到 NAS";
+  return d._sync.revision ? "已同步到服务器" : "自动同步到服务器";
 }
 
 // Project only user settings and icons. Read old files without copying media forward.
 export const userFormat = "CueSky.user.v3";
 export const legacyFormat = "CueSky.user.v2";
 
-// A roster carries neither reusable identifiers nor access to another desktop.
-export function validateRoster(rows) {
-  const result = array(100, row => {
-    check(record(row).length === 3 && typeof row.name === "string" && /^[\p{L}\p{N}._-]{1,32}$/u.test(row.name));
-    return { name: row.name, role: choice("user", "admin")(row.role), disabled: bool(row.disabled) };
-  })(rows);
-  unique(result.map(row => row.name));
-  return result;
-}
 export const userLimit = 160 * 1024 ** 2;
 const image = /^image\/(png|jpeg|webp|gif);base64,/;
 const audio = /^audio\/(mpeg|mp4|x-m4a|flac|x-flac|wav|x-wav|ogg|aac|webm);base64,/;
@@ -592,10 +583,10 @@ export function decodeFile(data, thumbnail = false, sound = false) {
   return bytes;
 }
 
-export function userDocument(d, { icons = {}, members = [] } = {}) {
+export function userDocument(d, { icons = {} } = {}) {
   const { desktop, scene } = accountProfile(d);
   return { format: userFormat, desktop, scene: d.config.wall?.startsWith("blob:") ? null : scene,
-    icons, members: validateRoster(members) };
+    icons };
 }
 
 export function parseUserDocument(json) {
@@ -603,9 +594,11 @@ export function parseUserDocument(json) {
   const file = JSON.parse(json);
   if (file?.format === format) return { desktop: parseDesktop(json), scene: null, icons: {}, media: {} };
   const current = file?.format === userFormat;
-  check(record(file).length === 5 && (current || file.format === legacyFormat));
+  // Older v3 files also stored a directory. Never restore it or copy it forward.
+  const count = record(file).length;
+  check(current ? count === 4 || (count === 5 && Array.isArray(file.members) && file.members.length <= 100)
+    : file.format === legacyFormat && count === 5);
   const { icons, scene } = file;
-  const members = current ? validateRoster(file.members) : [];
   const media = current ? {} : file.media;
   const desktop = parseDesktop(JSON.stringify({ format, desktop: file.desktop }));
   if (scene !== null) selectedScene(scene);
@@ -639,5 +632,5 @@ export function parseUserDocument(json) {
       })(value);
     } else check(false);
   }
-  return { desktop, scene, icons, media, members };
+  return { desktop, scene, icons, media };
 }

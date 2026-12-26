@@ -74,6 +74,7 @@ test("browser credits include adapted font and both Lucide licenses, verify the 
     "Lucide",
     "ISC License",
     "NASA POWER",
+    "Open-Meteo",
     "MET Norway",
     "Shota Matsuda",
     "three.js authors",

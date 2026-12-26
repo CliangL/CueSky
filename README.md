@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载正式版](https://github.com/CliangL/CueSky/releases/latest) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> `main` 为 CueSky 0.1.1 开发源码。安装包和镜像请以正式发行页为准。
+> CueSky 0.1.1。安装包和镜像请以正式发行页为准。
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -69,13 +69,13 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 
 双击空白处隐藏桌面，再双击恢复。想让壁纸在闲置时自动显露，可在「通用」设置等待时间，移动鼠标就能恢复桌面。
 
-### 同一账号，多台设备
+### 一个桌面，多台设备
 
-两台电脑连接同一个 CueSky，在 **设置 → 账号与同步** 登录同一成员账号，桌面自动同步。在书房调整收藏位置和卡片尺寸，回到客厅就能接着用。主管理员与各成员分别保存桌面和上传图标的缩略图。访客、在线预览仅存本机。[迁移个人桌面](community/SERVER.md#迁移个人桌面)时直接导出独立备份，不打包个人媒体。
+每个 CueSky 实例只有一个默认用户。两台电脑连接同一个实例，用管理密码登录后，桌面会自动同步。在书房调整收藏位置和卡片尺寸，回到客厅就能接着用。访客和在线预览只在当前浏览器保存。[迁移个人桌面](community/SERVER.md#迁移个人桌面)时可以导出独立备份，本机媒体文件需另存。
 
 - **整理桌面**　导入前预览书签目录，添加自定义搜索引擎，按分组调整间距。调整布局可以撤销，也可以恢复命名版本。
 - **自动选景**　按时段和天气切换已安装的壁纸，保存喜欢的预览组合，随时改回手动选择。
-- **家庭共享**　核对链接后分享只读分组。可选[家庭互传](community/SERVER.md#家庭互传)和[只读监控](community/SERVER.md#运行状态)，[容器管理](community/SERVER.md#独立-docker-管理扩展)需单独启用扩展。
+- **管理设备**　可选[只读监控](community/SERVER.md#运行状态)，[容器管理](community/SERVER.md#独立-docker-管理扩展)需单独启用扩展。
 
 ## 桌面小组件
 
@@ -107,7 +107,7 @@ flowchart TD
     render --> desktop["动态桌面"]
 ```
 
-[天气](preview/full/weather.js) · [四季](web/landscape/growth.js) · [日月和湖冰](web/landscape/climate.js) · [银河](web/landscape/galactic.js) · [MET Norway](https://api.met.no/)（CC BY 4.0） · [NASA POWER](https://power.larc.nasa.gov/)
+[天气](web/openForecast.js) · [四季](web/landscape/growth.js) · [日月和湖冰](web/landscape/climate.js) · [银河](web/landscape/galactic.js) · [Open-Meteo](https://open-meteo.com/)（CC BY 4.0） · [MET Norway](https://api.met.no/)（CC BY 4.0） · [NASA POWER](https://power.larc.nasa.gov/)
 
 [React 桌面](web/main.jsx) · [小组件](web/Widgets.jsx) · [浏览器存储](preview/full/runtime.js) · [Node.js 服务](community/server.mjs) · [壁纸中心](community/gallery/README.md)
 
@@ -115,10 +115,10 @@ flowchart TD
 
 [发行版 Compose](community/compose.release.yaml) · [源码构建](community/compose.yaml) · [配置目录挂载](community/compose.config.yaml) · [数据持久化](community/SERVER.md#桌面配置目录与账号数据库)
 
-以下命令安装已有的正式版（Linux `amd64` / `arm64`），不使用 CueSky 0.1.1 开发分支的镜像。
+以下命令安装 CueSky 0.1.1（Linux `amd64` / `arm64`）。
 
 ```sh
-release=v0.1.0
+release=v0.1.1
 git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
@@ -130,8 +130,8 @@ docker compose -f community/compose.release.yaml up -d
 
 ## 在 NAS 上使用
 
-1. **首次管理**　默认只允许安装主机连接。先[通过 SSH 打开桌面并设置密码](community/SERVER.md#在电脑上通过-ssh-打开-nas)，再开启[局域网 HTTPS](community/SERVER.md#局域网-https)。
-2. **给家人使用**　在「设置 → 访问与密码」选择[公开或密码访问](community/SERVER.md#访问与管理)。公开模式下家人可免密打开桌面。**持有密码的人拥有全部管理权限**，包括改密和删除共享壁纸。
+1. **首次管理**　Docker 和 Node 默认只允许安装主机连接。先[通过 SSH 打开桌面并设置密码](community/SERVER.md#在电脑上通过-ssh-打开-nas)，再开启[局域网 HTTPS](community/SERVER.md#局域网-https)。[飞牛原生版](fnos/README.md)从飞牛桌面打开，首次设密和登录均需飞牛管理员身份。
+2. **给家人使用**　在「设置 → 访问与密码」选择[公开或密码访问](community/SERVER.md#访问与管理)。公开模式下家人可免密打开桌面。**登录后即有全部管理权限**，包括改密和删除共享壁纸。
 3. **更换壁纸**　发行镜像内置雪山湖泊。管理员可在「壁纸与天气」下载江南田园、导入 `.cuesky` 文件或管理更新。选中壁纸，点「应用到桌面」。
 4. **接入设备**　在「监控与设备」分别填写自己的监控面板和网络拓扑地址。这两项默认关闭，连接设置仅保存在当前浏览器。
 
@@ -139,7 +139,7 @@ docker compose -f community/compose.release.yaml up -d
 
 **换一台电脑，收藏和布局会跟着过来吗？**
 
-设置站点管理密码后，在「账号与同步」创建成员。两台电脑连接同一服务，登录同一成员后，收藏、分组、组件、布局、城市和壁纸会自动同步。免登录桌面和 Beta 2 用户可通过「备份与恢复」迁移 JSON。迁移服务时还要单独备份数据卷。
+在「设置 → 访问与密码」设置管理密码。两台电脑登录同一服务后，收藏、分组、组件、布局、城市和壁纸选择会自动同步。免登录桌面和 Beta 2 用户可通过「备份与恢复」迁移 JSON。迁移服务时还要单独备份数据卷。
 
 **端口 8080 被占用怎么办？**
 
@@ -151,14 +151,22 @@ docker compose -f community/compose.release.yaml up -d
 
 ## 更新日志
 
+### 飞牛安装候选 1.0.17 · 2026 年 12 月 26 日
+
+本候选版仅保留一个默认用户，沿用原管理密码和原管理员桌面。**升级将永久删除旧子账户及其桌面、分享、会话和曲库授权。** 各浏览器在打开新版时清理对应的本机数据。飞牛版请以飞牛管理员身份重新登录。以下历史版本按当时的功能记录。
+
+程序版本沿用 0.1.1，统一桌面编辑、订阅管理和站点托管提示。飞牛打包前会逐件核对相同批次的网关镜像与相对路径前端。安装序号供新包使用，商店状态以应用中心为准。
+
+天气默认使用 [Open-Meteo](https://open-meteo.com/en/terms)，个人非商业使用无需填写密钥。部署范围和配额见[运行指南](community/SERVER.md)。
+
 ### CueSky 0.1.1 · 源码更新 · 2026 年 12 月 25 日
 
 本次同步对应飞牛安装候选 **1.0.16**。这是源码记录，不表示飞牛已上架或新镜像已发布。
 
-- **天气**：修正部分多云时段被显示为晴天的问题。桌面与壁纸共用云量和预报时刻；悬停天气可看来源。默认仍使用 MET Norway，符合服务条款的自托管实例可按[运行指南](community/SERVER.md)选用 Open-Meteo。
+- **天气**：修正部分多云时段被显示为晴天的问题。桌面与壁纸共用云量和预报时刻。该历史版本默认使用 MET Norway。
 - **下载壁纸**：按已传输字节显示进度。关闭设置后仍可查看，重新打开会接回原任务，不重复下载。修复已安装壁纸封面显示。
-- **多设备桌面**：同一服务、同一账号自动同步收藏、布局和图标。访客数据留在当前浏览器，不与其他成员混用。
-- **备份与恢复**：单独导出桌面、设置和图标。主管理员另带子账号名单，不导出密码、其他成员桌面、壁纸文件或音乐。
+- **多设备桌面**：同一服务、同一账号自动同步收藏、布局和图标。访客数据留在当前浏览器。
+- **备份与恢复**：单独导出桌面、设置和图标。新版仅备份默认桌面，不导出密码、壁纸文件或音乐。
 - **日常使用**：支持双击改分组名、管理收藏及内置 RSS，设置窗口可以拖动。应用介绍和设置显示完整 GitHub 链接及 QQ 交流群。
 - **动态壁纸**：雪山、江南和兼容的新场景共用程序化高空云。切换壁纸时保留天气演化进度。
 
@@ -198,7 +206,7 @@ docker compose -f community/compose.release.yaml up -d
 | 1.0.1 | 修复网关路径下动态资源加载失败、升级后入口失效等问题。支持卸载时选择保留或删除数据，程序更新交给飞牛应用中心。 |
 | 1.0.0 | 首个飞牛测试包。通过飞牛统一网关进入主页，首次设密由飞牛管理员操作，应用数据保存在 NAS。 |
 
-升级前请备份数据和配置。早期飞牛测试包 `cuesky` 与原生包 `com.cliang.cuesky` 使用不同包名，数据不会自动迁移。公网地址仅在识别到入口时显示，应用不会自动开启端口映射。
+升级前请备份默认用户桌面和配置。早期飞牛测试包 `cuesky` 与原生包 `com.cliang.cuesky` 使用不同包名，数据不会自动迁移。公网地址仅在识别到入口时显示，应用不会自动开启端口映射。
 
 [程序提交对照](https://github.com/CliangL/CueSky/compare/d08f8daa669a9923a813c476433d5bf630f036a7...f1361f1071ed8e9146908373b0ca6c2a3d990343) · [飞牛早期提交（至 1.0.1）](https://github.com/CliangL/CueSky/compare/f1361f1071ed8e9146908373b0ca6c2a3d990343...a925a74614a552b07566525390c5c9221f196ae0) · [全部预发布版](https://github.com/CliangL/CueSky/releases)
 

@@ -54,10 +54,13 @@ version=
 stopped=no
 # Keep the original data volume mounted only while the app is stopped.
 # No network, host path or Docker socket is available to these helper jobs.
+own_snapshot() {
+  [ "$(docker volume inspect --format '{{index .Labels "cuesky.backup"}}' "$snapshot")" = "$current" ]
+}
 cold_backup() {
   [ "$(docker ps -q --no-trunc --filter volume=cuesky_cuesky-data)" = "$container" ] || return 1
   snapshot=$(docker volume create --label cuesky.backup="$current") || return 1
-  hex "$snapshot" || return 1
+  hex "$snapshot" && own_snapshot || return 1
   stopped=yes
   docker stop "$container" >/dev/null || return 1
   docker run --rm --network none --read-only --user 0 \
@@ -74,7 +77,7 @@ recover_data() {
     hex "$failed" && docker stop "$failed" >/dev/null || return 1
   fi
   [ -z "$(docker ps -q --filter volume=cuesky_cuesky-data)" ] || return 1
-  docker volume inspect "$snapshot" >/dev/null || return 1
+  own_snapshot || return 1
   docker run --rm --network none --read-only --user 0 \
     -v cuesky_cuesky-data:/original -v "$snapshot:/snapshot:ro" \
     --entrypoint sh "cuesky-kept:$current" -ec '
@@ -310,6 +313,20 @@ if [ -n "${version:-}" ]; then
   [ "$(docker exec "$container" node -p 'require("./package.json").version')" = "$version" ] ||
     fail '实际运行版本不符。'
 fi
+# Earlier targets (including the five 0.2 previews) still use multiple
+# accounts. For a single-user target, sanitize only this run's verified
+# rollback volume after the new service passes all checks. Keep its schema.
+case "$version" in
+  0.1.0|0.1.0-beta.*|0.2.0-beta.[1-5]) ;;
+  *)
+    own_snapshot &&
+      docker run --rm --pull never --network none --read-only --cap-drop ALL \
+        --mount "type=volume,source=$snapshot,target=/snapshot,volume-nocopy" \
+        --entrypoint node "sha256:$next" --input-type=module -e '
+          import {purgeLegacyProfiles} from "./community/profiles.mjs";
+          purgeLegacyProfiles("/snapshot");
+        ' || fail '冷备清理失败，取消切换。' ;;
+esac
 stopped=no
 switching=no
 printf '已切换至 %s，健康检查通过。下次可用 sh community/upgrade.sh up 启动。\n' "$target"

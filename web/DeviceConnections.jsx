@@ -5,7 +5,7 @@ import { deviceURL } from "./deviceLinks";
 import { postApi, appPath } from "./appPath.js";
 import "./deviceConnections.css";
 
-const deviceKey = (id) => "cuesky.device-links.v1" + (id ? "." + id : "");
+const deviceKey = ownerDesktop => "cuesky.device-links.v1" + (ownerDesktop ? ".owner" : "");
 const changed = "cuesky-device-links";
 const services = [
   { id: "monitor", name: "VPS 监控", Icon: Server },
@@ -26,8 +26,8 @@ function readConnections(key) {
   });
 }
 
-export function useDeviceConnections(id) {
-  const key = deviceKey(id);
+export function useDeviceConnections(ownerDesktop) {
+  const key = deviceKey(ownerDesktop);
   const [connections, set] = useState(() => readConnections(key));
   useEffect(() => {
     function update(event) {
@@ -44,8 +44,8 @@ export function useDeviceConnections(id) {
   return connections;
 }
 
-function DeviceForm({ id, name, Icon, href, enabled, profileId }) {
-  const key = deviceKey(profileId);
+function DeviceForm({ id, name, Icon, href, enabled, ownerDesktop }) {
+  const key = deviceKey(ownerDesktop);
   const [address, input] = useState(href);
   const [error, warn] = useState("");
   function save(value, active) {
@@ -159,8 +159,8 @@ function OperatorLinks() {
   </> : null;
 }
 
-export function DeviceSettings({ profileId }) {
-  const connections = useDeviceConnections(profileId);
+export function DeviceSettings({ ownerDesktop }) {
+  const connections = useDeviceConnections(ownerDesktop);
   return (
     <>
       <OperatorLinks />
@@ -169,7 +169,7 @@ export function DeviceSettings({ profileId }) {
       <h3>主页导航 · 仅本浏览器</h3>
       {connections.map((service) => (
         <DeviceForm
-          profileId={profileId}
+          ownerDesktop={ownerDesktop}
           key={service.id + service.href}
           {...service}
         />

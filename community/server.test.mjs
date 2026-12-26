@@ -622,7 +622,7 @@ test("IP card shows only the direct connection and cannot be cached", async t =>
   assert.deepEqual(await r.json(), {ip:"127.0.0.1"});
 });
 
-test("preview serves the shared desktop without admin, member or gallery writes", async t => {
+test("preview serves the shared desktop without account or gallery writes", async t => {
   const server = await createCueServer({previewOnly:true,weather:false});
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
@@ -642,7 +642,6 @@ test("operator shortcuts are opt-in and never part of public settings",async t=>
   const folder=await mkdtemp(join(tmpdir(),"cuesky-config-"));
   t.after(()=>rm(folder,{recursive:true,force:true}));
   const file=join(folder,"services.json");
-  await writeFile(join(folder,"desktop.json"),"{}");
   assert.deepEqual(await extensions(folder),{});
   for (const data of [{unknown:"x"},{music:"https://example.invalid/?a=b"},{monitor:"javascript:alert()"}]){
     await writeFile(file,JSON.stringify(data));
@@ -795,12 +794,31 @@ test("fnOS unified gateway serves under the prefix and only trusts fnOS admins",
   assert.equal(JSON.parse(system.body).scope, "fnos");
 
   const ownerCookie = cookie.split(";")[0];
+  for (const headers of [
+    {}, user, { ...admin, "x-trim-isadmin": "false" },
+    { ...admin, "x-trim-userid": "1002" },
+  ]) {
+    const mixed = { ...headers, cookie: ownerCookie };
+    const current = JSON.parse((await via("/app/cuesky/api/account", {headers:mixed})).body);
+    assert.equal(current.authenticated, false);
+    assert.equal(current.admin, false);
+    for (const route of ["system", "music", "profile/desktop"])
+      assert.equal((await via("/app/cuesky/api/" + route, {headers:mixed})).status, 401, route);
+  }
+  const mixed = await via("/app/cuesky/api/account", {
+    headers: {...admin, cookie: ownerCookie + "; cue_member=stale", "x-forwarded-proto":"https"},
+  });
+  assert.equal(JSON.parse(mixed.body).authenticated, true);
+  assert.deepEqual(mixed.headers["set-cookie"],
+    ["cue_member=; Path=/app/cuesky; Max-Age=0; HttpOnly; SameSite=Strict; Secure"]);
+  const music = await via("/app/cuesky/api/music", {headers:{...admin,cookie:ownerCookie}});
+  assert.equal(JSON.parse(music.body).fnos, true);
   const host = "nas.home.arpa:9876";
   const local = new URL("https://example.com/app/cuesky/?ignored=yes");
   local.host = host;
-  await via("/app/cuesky/api/account", { headers: { host, cookie:ownerCookie, referer:local.href } });
-  await via("/app/cuesky/api/account", { headers: { host, cookie:ownerCookie, referer:"https://example.com/app/cuesky/" } });
-  const observed = await via("/app/cuesky/api/system", {headers:{cookie:ownerCookie}});
+  await via("/app/cuesky/api/account", { headers: { ...admin, host, cookie:ownerCookie, referer:local.href } });
+  await via("/app/cuesky/api/account", { headers: { ...admin, host, cookie:ownerCookie, referer:"https://example.com/app/cuesky/" } });
+  const observed = await via("/app/cuesky/api/system", {headers:{...admin,cookie:ownerCookie}});
   assert.equal(JSON.parse(observed.body).lanUrl, local.origin + "/app/cuesky/");
   assert.equal(JSON.parse(observed.body).publicUrl, null);
   assert.notEqual((await via("/app/cuesky/api/system", {headers:user})).status, 200);
@@ -1083,6 +1101,8 @@ test("fnOS: gateway without Origin uses a write proof and keeps role checks", as
   assert.equal((await send(await write(user),setup)).code,403);
   assert.equal((await send(await write(admin,"music"),setup)).code,403);
   assert.equal((await send(proof,setup)).code,200);
+  // Even a valid write proof and the correct CueSky password do not elevate a guest.
+  assert.equal((await send(await write(user),setup,"account/login")).code,403);
   assert.equal((await send(await write(admin),{},"account/logout")).code,200);
   assert.equal((await send(await write(admin),setup,"account/login")).code,200);
 });
@@ -1213,4 +1233,49 @@ test("only an authorized opening-enabled home hints the three existing bootstrap
   assert.equal((await get("", { headers: { Range: "bytes=0-1" } })).headers.get("link"), null);
   const legacy = await fixture(t);
   assert.equal((await legacy.get("")).headers.get("link"), null);
+});
+
+test("a site gateway keeps its own update owner and never enables program actions", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "cs-site-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const socketPath = join(dir,"app.sock");
+  const options = {root:dir, dataDir:join(dir,"data"), accountsEnabled:true,
+    fnosSocket:socketPath, fnosPrefix:"/desktop", gatewayHost:"site",
+    weather:false, loadLibrary:async()=>null};
+  const server = await createCueServer(options);
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => new Promise(ok => server.close(ok)));
+  await server.gatewayReady;
+  let cookie = "";
+  const call = (name, action, body) => new Promise((ok, fail) => {
+    const req = httpRequest({socketPath, path:"/desktop/api/"+name, method:action?"POST":"GET",
+      headers:{host:"invalid.example", origin:"https://invalid.example", cookie,
+        "x-trim-userid":"1000","x-trim-isadmin":"true", "Content-Type":"application/json",
+        ...(action?{"X-CueSky-Action":action}:{})}}, res=>{
+      let data=""; res.on("data",part=>{data+=part;});
+      res.on("end",()=>ok({status:res.statusCode,headers:res.headers,data}));
+    });
+    req.on("error",fail).end(body && JSON.stringify(body));
+  });
+  assert.equal((await call("system-update")).status,403);
+  const setup=await call("account/setup","account",{password:"001234"});
+  assert.equal(setup.status,200);
+  cookie=setup.headers["set-cookie"][0].split(";")[0];
+  const update=JSON.parse((await call("system-update")).data);
+  assert.equal(update.managed,"site");
+  assert.equal(update.enabled,false);
+  assert.equal(JSON.parse((await call("system")).data).scope,"site");
+  const music=JSON.parse((await call("music")).data);
+  assert.equal(music.fnos,false);
+  assert.equal(music.host,"site");
+  assert.equal(JSON.parse((await call("ip")).data).error,"站点网关不提供来源地址");
+  for (const action of ["check","install","resume"])
+    assert.equal((await call("system-update","system-update",{action})).status,409);
+  const {gatewayLabels}=await import("../web/appPath.js");
+  assert.match(gatewayLabels(update.managed).status,/站点/);
+  assert.match(gatewayLabels(music.host).music,/站点/);
+  assert.match(gatewayLabels("fnos").status,/飞牛/);
+  assert.equal(gatewayLabels("local"),null);
+  for(const invalid of [{fnosOnly:true},{fnosSocket:null},{gatewayHost:"other"}])
+    await assert.rejects(createCueServer({...options,...invalid}),/托管/);
 });

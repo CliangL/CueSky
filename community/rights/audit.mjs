@@ -73,6 +73,8 @@ function declarations(root) {
         "CC BY-SA 4.0",
         "NASA/Goddard",
         "GeoNames",
+        "Open-Meteo",
+        "https://open-meteo.com/",
         "MET Norway",
         "NASA POWER",
         "https://creativecommons.org/licenses/by/4.0/",

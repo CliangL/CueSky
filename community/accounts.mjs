@@ -1,5 +1,5 @@
 // New desktops are public. Only a trusted installation device can set the first password.
-import { createSessions } from "./sessions.mjs";
+import { canUseAccount, createSessions } from "./sessions.mjs";
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import {
   lstat,
@@ -256,7 +256,7 @@ export async function createAccounts({
     version: versionOf(account),
   });
   function canSetup(req) {
-    if (account) return false;
+    if (account || !canUseAccount(req)) return false;
     const url = originFor(req, isSecure(req));
     if (
       !url ||
@@ -325,6 +325,7 @@ export async function createAccounts({
       403,
       "请从当前站点操作",
     );
+    requireThat(canUseAccount(req), 403, "请从飞牛管理员账号登录");
     const body = await jsonBody(req);
     if (action === "logout") {
       await sessions.logout(req, res);
@@ -426,7 +427,6 @@ export async function createAccounts({
       if (req.method !== method) res.setHeader("Allow", method);
       requireThat(req.method === method, 405, "不支持的请求方式");
       const body = index ? status(req) : await change(req, res, action);
-      if (index && req.cueMember) body.memberId = req.cueMember.id;
       res.end(JSON.stringify(body));
     } catch (error) {
       req.resume();
@@ -446,7 +446,6 @@ export async function createAccounts({
   return {
     handle,
     session,
-    leaveOwner: (req, res) => sessions.logout(req, res),
     initialized: () => !!account,
     isPublic,
     close() {
@@ -456,4 +455,4 @@ export async function createAccounts({
   };
 }
 
-export { credentials, verifier, jsonBody, validName, validPassword, originFor, sameOrigin, requireThat, RequestError };
+export { jsonBody, originFor, sameOrigin, requireThat, RequestError };

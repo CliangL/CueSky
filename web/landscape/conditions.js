@@ -1,6 +1,6 @@
 // Rendering input only. The clock and forecast always read the original
 // observation store. It already handles same-city retries and expires at 1h.
-import { climate, siderealAngle, smooth } from "./climate.js";
+import { climate, siderealAngle, smooth, velocity } from "./climate.js";
 import { groundState } from "./plan.js";
 
 export function sceneObservation(live, map, config, now = Date.now()) {
@@ -75,6 +75,21 @@ export function observedWind(c) {
     peakEast: hasWindDirection ? windEast + c.gustEast : 0,
     peakNorth: hasWindDirection ? windNorth + c.gustNorth : 0,
     ambient: hasWindDirection ? 0 : Math.hypot(windEast, windNorth),
+  };
+}
+
+// A visual breeze for the lake only. Keep a direction so the existing
+// random gust fronts travel. Never write these values into the forecast.
+function lakeBreeze(live) {
+  const mean = 10; // km/h, as in the cloudy preview
+  const peak = Math.max(mean * 1.25, live?.wind_gusts_10m ?? 0);
+  const [east, north] = velocity(1, live?.wind_direction_10m ?? 255);
+  return {
+    east: east * mean,
+    north: north * mean,
+    peakEast: east * peak,
+    peakNorth: north * peak,
+    ambient: 0,
   };
 }
 
@@ -241,6 +256,8 @@ export function climateTrack() {
         snowing: +profile.snow,
         ground: groundState(live, rain),
       };
+      // Apply before blending. A normal wind reversal may pass through zero.
+      if (!(live?.wind_speed_10m > 0)) weather.observedWind = lakeBreeze(live);
       a = null;
     }
     if (!a || now < begin || now >= end) {

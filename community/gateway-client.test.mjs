@@ -8,7 +8,7 @@ import { smoke } from "../fnos/smoke.mjs";
 import { sha } from "./gallery/store.mjs";
 import { createCueServer } from "./server.mjs";
 
-test("fnOS: sync real member desktop through the socket with and without Origin, port omitted", async t => {
+test("fnOS: sync the default desktop through the socket with and without Origin, port omitted", async t => {
   const tmp = await mkdtemp(join(tmpdir(), "cue-sync-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const root = join(tmp, "public"), music = join(tmp, "music"), socketPath = join(tmp, "app.sock");
@@ -64,9 +64,9 @@ test("standalone: no proof fetch; uploads and gallery authorization stay in the 
   assert.equal(calls[0].headers["X-CueSky-Action"], "gallery");
   assert.equal(calls[0].redirect, "error");
   assert.equal(calls[0].mode, "same-origin");
-  for (const path of ["//example.invalid/api/profile", "https://example.invalid/api/profile", "/api/profile/../music", "/api/unknown", "/api/gallery/%2e%2e"])
+  for (const path of ["//example.invalid/api/profile", "https://example.invalid/api/profile", "/api/profile/../music", "/api/profile", "/api/profile/login", "/api/profile/roster", "/api/unknown", "/api/gallery/%2e%2e"])
     await assert.rejects(postApi(path, {}));
-  await assert.rejects(postApi("/api/profile/login", {}, {token: "test"}));
+  await assert.rejects(postApi("/api/profile/desktop", {}, {token: "test"}));
   assert.equal(calls.length, 1);
 });
 
@@ -86,7 +86,7 @@ test("fnOS: a rejected proof request never falls back to a direct POST", async t
     calls.push([path, options.method ?? "GET"]);
     return Response.json({}, { status: 403 });
   });
-  await assert.rejects(postApi("/api/profile/desktop", {}), /飞牛登录状态/);
+  await assert.rejects(postApi("/api/profile/desktop", {}), /网关登录状态/);
   assert.deepEqual(calls, [["/app/com-cliang-cuesky/api/gateway/write-token", "GET"]]);
   // Consent was revoked while the requester was waiting for a valid proof.
   let enabled = true;

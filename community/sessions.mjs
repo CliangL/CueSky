@@ -9,6 +9,23 @@ const maximum = 32;
 const ordinaryMs = 12 * 60 * 60 * 1000;
 const rememberMs = 30 * 24 * 60 * 60 * 1000;
 const digest = (text) => createHash("sha256").update(text).digest("hex");
+
+// Only the trusted fnOS socket supplies a UID and role. Do not restore an
+// earlier browser session after an OS account change or loss of admin rights.
+export function canUseAccount(req) {
+  return req.cueskyHost !== "fnos" || (
+    req.cueskyGateway === true &&
+    req.headers["x-trim-isadmin"] === "true" &&
+    /^\d{1,20}$/.test(req.headers["x-trim-userid"])
+  );
+}
+
+function ticketHash(req, cookie) {
+  return req.cueskyHost === "fnos"
+    ? digest("fnos:" + req.headers["x-trim-userid"] + ":" + cookie)
+    : digest(cookie);
+}
+
 function keyVersion(version) {
   if (typeof version !== "string") throw new TypeError("无效的凭据版本");
   return digest(version);
@@ -126,14 +143,14 @@ export async function createSessions({
     return (tls ? "__Host-" : "") + "CueSky_" + port + "=";
   }
   function key(req) {
-    if (!req.headers.cookie) return null;
+    if (!req.headers.cookie || !canUseAccount(req)) return null;
     const prefix = scope(req);
     const cookie = req.headers.cookie
       .split(";")
       .map((value) => value.trim())
       .find((value) => value.startsWith(prefix));
     return cookie && /^[\w-]{43}$/.test(cookie.slice(prefix.length))
-      ? digest(cookie)
+      ? ticketHash(req, cookie)
       : null;
   }
   function active(req) {
@@ -148,6 +165,7 @@ export async function createSessions({
         ? "; Max-Age=" + rememberMs / 1000
         : "";
     const tls = typeof secure === "function" ? secure(req) : secure;
+    const pending = res.getHeader?.("Set-Cookie");
     res.setHeader(
       "Set-Cookie",
       prefix +
@@ -163,6 +181,7 @@ export async function createSessions({
           ? "; Secure"
           : ""),
     );
+    if (pending) res.appendHeader("Set-Cookie", pending);
   }
 
   // Serialize mutations, including in-memory rotations that evict a remembered
@@ -205,14 +224,14 @@ export async function createSessions({
       return active(req)?.remember ?? false;
     },
     async issue(req, res, remember = false) {
-      if (typeof remember !== "boolean") throw new TypeError("登录参数无效");
+      if (!canUseAccount(req) || typeof remember !== "boolean") throw new TypeError("登录参数无效");
       const issuedFor = current;
       await change((next, at) => {
         if (issuedFor !== current) throw new Error("凭据已变更，请重新登录");
         next.delete(key(req));
         if (next.size >= maximum) next.delete(next.keys().next().value);
         const token = randomBytes(32).toString("base64url");
-        next.set(digest(scope(req) + token), { created: at, remember });
+        next.set(ticketHash(req, scope(req) + token), { created: at, remember });
         return () => set(req, res, token, remember);
       });
     },

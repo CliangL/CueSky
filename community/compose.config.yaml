@@ -3,7 +3,6 @@ services:
     environment:
       CUESKY_CONFIG: /config
       CUESKY_METRICS: "${CUESKY_METRICS:-off}"
-      CUESKY_INBOX: "${CUESKY_INBOX:-off}"
       CUESKY_CONTROL_SOCKET: "${CUESKY_CONTROL_SOCKET:-}"
     volumes:
       - type: bind

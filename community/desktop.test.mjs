@@ -221,7 +221,8 @@ test("bookmark removal preserves siblings, respects locks and cleans all layouts
 
 import { userDocument, parseUserDocument, exportDesktop, desktopStatus, accountProfile, legacyFormat } from '../web/desktopBackup.js';
 import { exportUserBackup, readUserBackup, restoreUserBackup, cleanVersion } from '../preview/full/runtime.js';
-import { createHash } from 'node:crypto';
+import { clearLegacyDesktop } from '../web/clearLegacyDesktop.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 // Generate a transparent test pixel; no embedded artwork in the release.
 function chunk(type, payload) {
@@ -250,7 +251,7 @@ test('external files carry a selection, including private bookmarks but never a 
   d.widgets[0].photos = ['blob:external'];
   d.tracks = [{src:'blob:external'}];
   const json = await exportUserBackup(d);
-  assert.doesNotMatch(json, /external|media|tracks|internal|session|wallSky|wallpapers|access|features|profileId|_sync/);
+  assert.doesNotMatch(json, /external|media|tracks|internal|session|wallSky|wallpapers|access|features|profileId|members|_sync/);
   assert.equal(readUserBackup(json).scene, d.config.wall);
   assert.equal(readUserBackup(json).desktop.items[0].lan, d.items[0].lan);
   assert.throws(() => readUserBackup(json.replace('Google','Bing')));
@@ -265,7 +266,7 @@ test('external files carry a selection, including private bookmarks but never a 
 });
 
 test('user media is scoped to a bookmark or photo widget, never an executable or device reference', () => {
-  const { members, ...settings } = userDocument(fixture(), { icons:{link:uploadPng} });
+  const settings = userDocument(fixture(), { icons:{link:uploadPng} });
   const doc = { ...settings, format:legacyFormat, media:{ albums:{album:{interval:5,photos:[uploadPng]}} } };
   const checksum = createHash('sha256').update(JSON.stringify(doc)).digest('hex');
   const clean = cleanVersion(JSON.stringify({...doc,checksum}));
@@ -294,7 +295,7 @@ test('account icon transport accepts bounded PNG only and rejects foreign keys a
 });
 
 test('a second read cannot invalidate an editor or replace a temporarily missing account scene', async t => {
-  const remote = { owner:true, revision:4, doc:{ ...portable(fixture()), icons:{} } };
+  const remote = { user:null, owner:true, revision:4, doc:{ ...portable(fixture()), icons:{} } };
   const cache = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
@@ -307,7 +308,6 @@ test('a second read cannot invalidate an editor or replace a temporarily missing
   t.mock.method(globalThis, 'fetch', async path => {
     if (path === '/catalog.json') return Response.json({wallpapers:[]});
     if (path === '/api/profile/desktop') return Response.json(remote);
-    if (path === '/api/profile/roster') return Response.json({members:[]});
     return new Response(null, {status:204});
   });
   const tab = await import('../preview/full/runtime.js?missing');
@@ -325,11 +325,13 @@ test('a second read cannot invalidate an editor or replace a temporarily missing
   await assert.rejects(tab.demoApi('state',first,'PUT'),/标签页/);
 });
 
-test('automatic accounts isolate pending edits, preserve earlier paused copies and reject stale writes', async t => {
+test('the default desktop isolates pending edits from guest sessions and rejects stale writes', async t => {
   const old = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   const cache = new Map();
-  let offline = false, id = 'a';
+  let offline = false, remote = {user:null, owner:true, revision:0, doc:null};
   Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+    get length() { return cache.size; }, key(i) { return [...cache.keys()][i]; },
+    removeItem(k) { cache.delete(k); },
     getItem(k) { if (offline) throw Error(); return cache.get(k) ?? null; },
     setItem(k,v) { if (offline) throw Error(); cache.set(k,v); },
   }});
@@ -340,18 +342,28 @@ test('automatic accounts isolate pending edits, preserve earlier paused copies a
   const requests=[];
   t.mock.method(globalThis,'fetch',async(path,options)=>{
     if (path === '/catalog.json') return Response.json({wallpapers:[]});
+    if (path === '/api/runtime') return Response.json({accounts:true});
     if (path !== '/api/profile/desktop') return new Response(null,{status:204});
     requests.push([options.method ?? 'GET', options.headers['X-CueSky-Version']]);
     assert.equal(options.method ?? 'GET', 'GET');
-    return Response.json({user:{id},revision:0,doc:null});
+    return Response.json(remote);
   });
+  const id = randomUUID();
+  const retired = JSON.stringify({profileId:id, groups:['private']});
+  const oldKey = 'cuesky.profile.v1.' + id;
+  cache.set(oldKey,retired);
   const rt=await import('../preview/full/runtime.js?auto-account');
+  assert.equal(cache.has(oldKey),false);
   const d=await rt.demoApi('state');
   assert.equal(d._sync.revision,0);
+  assert.equal(d.ownerDesktop,true);
+  assert.notDeepEqual(d.groups,['private']);
+  await assert.rejects(rt.demoApi('state',{...d, profileId:id},'PUT'));
+  await assert.rejects(rt.exportUserBackup({...d, profileId:id}));
   assert.equal(d.syncMode,undefined);
   const edited=await rt.demoApi('state',{...d,groups:['local'],items:[]},'PUT');
   assert.equal(edited._sync.dirty,true);
-  const key='cuesky.profile.v1.a';
+  const key='cuesky.owner.v1';
   const legacy=JSON.parse(cache.get(key));
   legacy._sync={revision:0, dirty:true, compare:true, checkpoint:true};
   cache.set(key,JSON.stringify(legacy));
@@ -360,15 +372,27 @@ test('automatic accounts isolate pending edits, preserve earlier paused copies a
   assert.equal(resumed._sync.checkpoint,true);
   assert.match(desktopStatus(resumed), /等待同步/);
   assert.doesNotMatch(await rt.exportUserBackup(resumed), /syncMode|checkpoint/);
-  id='b';
-  const other=await rt.demoApi('state');
-  assert.equal(other.profileId,'b');
-  assert.notDeepEqual(other.groups,['local']);
+  remote={user:null};
+  const guest=await rt.demoApi('state');
+  assert.equal(guest.ownerDesktop,undefined);
+  assert.equal(guest._sync,undefined);
+  assert.notDeepEqual(guest.groups,['local']);
+  assert.notDeepEqual(guest.groups,['private']);
   assert.equal(await rt.syncDesktop(resumed),undefined);
-  await assert.rejects(rt.demoApi('state',resumed,'PUT'));
+  await assert.rejects(rt.demoApi('state',{...resumed,version:guest.version},'PUT'));
+  await assert.rejects(rt.exportUserBackup(resumed));
   offline=true;
-  await assert.rejects(rt.demoApi('state',other,'PUT'));
-  assert.deepEqual(requests,Array(3).fill(['GET',undefined]));
+  await assert.rejects(rt.demoApi('state',guest,'PUT'));
+  offline=false;
+  remote={user:{id},revision:0,doc:null};
+  await assert.rejects(rt.demoApi('state'), /无法确认/);
+  remote={user:null,owner:true,revision:0,doc:null};
+  assert.deepEqual((await rt.demoApi('state')).groups,['local']);
+  cache.set(key,retired);
+  await assert.rejects(rt.demoApi('state'), /登录状态/);
+  assert.equal(cache.get(key),retired);
+  assert.equal(cache.has(oldKey),false);
+  assert.deepEqual(requests,Array(6).fill(['GET',undefined]));
 });
 
 test('private account links never enter the public projection or accept credentials', () => {
@@ -382,6 +406,73 @@ test('private account links never enter the public projection or accept credenti
     assert.throws(()=>validateProfile(doc,true));
     assert.equal(accountProfile(d).desktop.items[0].lan,'');
   }
-  for (const row of [{name:'A',role:'user',disabled:false,password:'123'}, {name:'A',role:'owner',disabled:false}])
-    assert.throws(()=>userDocument(d,{members:[row]}));
+});
+
+test('old v3 backups keep the desktop and icons but never restore or export the retired directory', () => {
+  const original = userDocument(fixture(), { icons:{link:uploadPng} });
+  const doc = {...original, members:[{name:'retired',role:'admin',disabled:false}]};
+  const checksum = createHash('sha256').update(JSON.stringify(doc)).digest('hex');
+  const json = JSON.stringify({...doc,checksum});
+  const data = readUserBackup(json);
+  assert.deepEqual(data.desktop, original.desktop);
+  assert.deepEqual(data.icons, original.icons);
+  assert.equal(Object.hasOwn(data,'members'),false);
+  const clean = cleanVersion(json);
+  assert.doesNotMatch(clean, /members|retired/);
+  assert.deepEqual(readUserBackup(clean),data);
+  assert.throws(() => readUserBackup(json.replace('retired','changed')), /校验失败/);
+  for (const extra of [{members:{}}, {members:[], access:[]}, {unknown:[]}, {members:Array(101).fill({})}])
+    assert.throws(() => parseUserDocument(JSON.stringify({...original,...extra})));
+});
+
+test('browser cleanup removes only retired storage keys and cleans default snapshots without reading retired data', async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  });
+  const id = randomUUID();
+  const retired = [
+    ...['profile.v1','versions.v1','read','history','favorites','device-links.v1'].map(k => 'cuesky.' + k + '.' + id),
+    ...['services','mode','target'].map(k => 'home.address.' + id + '.' + k),
+  ];
+  const kept = ['cuesky.desktop.v1','cuesky.owner.v1','cuesky.read.' + 'local','cuesky.history.guest',
+    'home.address.owner.services','home.address.mode','other.' + id,'home.address.' + id + '.unrelated'];
+  const cache = new Map([...retired,...kept].map(k => [k, 'fixture']));
+  const owner = 'cuesky.versions.v1.owner';
+  const doc = {...userDocument(fixture(), {icons:{link:uploadPng}}), members:[{name:'retired',role:'user',disabled:false}]};
+  const checksum = createHash('sha256').update(JSON.stringify(doc)).digest('hex');
+  const json = JSON.stringify({...doc, checksum});
+  cache.set(owner, JSON.stringify([{name:'saved',at:1,json}]));
+  const reads = [];
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    get length() { return cache.size; }, key(i) { return [...cache.keys()][i]; },
+    removeItem(k) { cache.delete(k); }, getItem(k) { reads.push(k); return cache.get(k); },
+    setItem(k,v) { cache.set(k,v); },
+  }});
+  await clearLegacyDesktop();
+  await clearLegacyDesktop();
+  assert.ok(reads.every(k => k === owner));
+  assert.deepEqual([...cache.keys()],[...kept,owner]);
+  assert.ok(kept.every(k => cache.get(k) === 'fixture'));
+  assert.deepEqual(JSON.parse(cache.get(owner)), [{name:'saved',at:1,json:cleanVersion(json)}]);
+});
+
+import { wallpaperSettings } from "../web/layout.js";
+test("manual desktop choices override rules; broken rules and expired scenes cannot take over", () => {
+  const rule = { start: 0, end: 0, mode: "", wall: "W" };
+  const config = { autoScenes: true, wall: "user", sceneRules: [rule] };
+  const scene = { wall: "W", wallSky: { path: "W" } };
+  const expired = { wall: "W", wallSky: { path: "W", sceneIssue: "season-expired" } };
+  assert.equal(activeScene(config, [expired], null, 12), config);
+  for (const sceneRules of [null, {}, [null], [{}], [{ ...rule, start: -1 }], [{ ...rule, end: 24 }]]) {
+    const invalid = { ...config, sceneRules };
+    assert.equal(activeScene(invalid, [scene], null, 12), invalid);
+  }
+  assert.equal(activeScene(config, [scene], null, 12).wallSky, scene.wallSky);
+  assert.equal(config.wall, "user");
+  assert.equal(wallpaperSettings(config, { city: "成都" }).autoScenes, true);
+  const manual = wallpaperSettings(config, { wall: "" });
+  assert.equal(activeScene(manual, [scene], null, 12), manual);
+  assert.equal(manual.autoScenes, false);
 });

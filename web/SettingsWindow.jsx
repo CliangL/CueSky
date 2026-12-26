@@ -1,5 +1,5 @@
-import { postApi, appPath } from "./appPath.js";
-import { Server, Users, ShieldCheck } from "lucide-react";
+import { postApi, appPath, gatewayLabels } from "./appPath.js";
+import { Server, ShieldCheck } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings, ProjectContacts } from "./Account";
 import { LanSettings } from "./LanSwitch";
@@ -80,9 +80,8 @@ const sections = [
       "#78818f",
       "设置密码 更改登录密码 后台",
     ],
-    ["profile", "账号与同步", Users, "#397dee", "家庭 成员 分享 登录 访客 桌面 子账号 管理员 重置密码"],
     ["systemUpdate", "系统更新", RefreshCw, "#1479e1", "版本 升级 查新 下载 GitHub 项目 仓库 QQ 交流群 群号 反馈"],
-    ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏"],
+    ["backup", "备份与恢复", HardDrive, "#31ad75", "导入 导出 桌面 收藏 同步"],
     ["privacy", "关于与隐私", ShieldCheck, "#377d89", "用户协议 隐私政策 数据 删除 联系 GitHub QQ 交流群"],
   ],
 ];
@@ -213,7 +212,7 @@ export default function SettingsWindow({
   const nested = !!parent && !blocked;
   const needle = query.trim().toLowerCase();
   const results = sections.map((group) =>
-    group.filter(([id]) => !previewOnly || !["devices","password","profile","systemUpdate"].includes(id))
+    group.filter(([id]) => !previewOnly || !["devices","password","systemUpdate"].includes(id))
       .filter(([id, label, , , terms]) =>
       (label + " " + terms).toLowerCase().includes(needle),
     ),
@@ -645,11 +644,12 @@ export function SystemUpdate() {
       setError(e instanceof TypeError ? "连接中断，请稍后核对版本。" : e.message);
     } finally { setPending(false); }
   }
+  const host = gatewayLabels(data?.managed);
   const state = data?.busy ? "正在更新，请稍候。服务会短暂重启。"
     : pending ? "正在检查…"
     : data?.login ? "请先设置访问密码并以管理员身份登录。"
     : !data ? "正在读取版本…"
-    : data.managed ? "由飞牛应用中心更新"
+    : data.managed ? host?.status ?? "由外部平台更新"
     : !data.enabled ? "更新中心已关闭"
     : data.failed ? "未能连接更新中心，稍后可以重试。"
     : data.latest ? "可更新至 v"+data.latest
@@ -672,7 +672,7 @@ export function SystemUpdate() {
           onChange={e=>run({action:e.target.checked?"resume":"pause"})}/></label>}
     </div>
     {error && <small role="alert">{error}</small>}
-    {data?.managed && <small>程序更新由飞牛应用中心负责，请在飞牛的应用管理中检查更新。壁纸中心的官方壁纸更新不受影响。</small>}
+    {host && <small>{host.detail}</small>}
     {manage && <>
       {data.checkedAt && <small>上次检查　{date(data.checkedAt)}</small>}
       {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}

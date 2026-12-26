@@ -705,22 +705,6 @@ body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
 .syncStatus button { background:#ffffff20;color:inherit;border-radius:10px;padding:7px 12px }
 .settingsGroup .sceneRule {flex-wrap:wrap;gap:8px}.sceneRule select:first-child {max-width:165px}
 
-.feedList .feedRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 34%) auto;
-  align-items: center;
-  gap: 10px;
-}
-.feedList .feedRow:last-child { border: 0; padding-bottom: 2px; }
-.feedRow > span { overflow-wrap: anywhere; }
-.feedRow small { display: block; font-size: 12px; opacity: 0.8; }
-.feedRow input { min-width: 0; width: 100%; }
-.feedRow button { grid-column: 3; min-height: 34px; gap: 4px; white-space: nowrap; }
-.feedList > button { justify-self: end; }
-@media (pointer: coarse) {
-  .feedList button { min-height: 44px; }
-}
-
 .systemUpdate, .updateConfirm, .updateVersion {
   display: grid;
   gap: 12px;
@@ -741,10 +725,9 @@ body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
   .backupEntry button { min-height:44px; }
 }
 
-.memberRow,.accountEditor .prefRow,.musicSources .row {flex-wrap:wrap;gap:9px}
-.memberRow strong,.memberRow>span,.musicSources .row>span {flex:1;min-width:90px;overflow-wrap:anywhere}
-.memberRow button,.musicSources .pill {white-space:nowrap}
-.accountEditor .prefRow input:not([type=checkbox]) {max-width:100%}
+.musicSources .row {flex-wrap:wrap;gap:9px}
+.musicSources .row>span {flex:1;min-width:90px;overflow-wrap:anywhere}
+.musicSources .pill {white-space:nowrap}
 .musicSources {margin:16px 0;padding:14px;display:grid;gap:13px;background:light-dark(#fff7,#ffffff0c);border:1px solid var(--line-soft);border-radius:13px;min-width:0}
 .musicSources small {display:block;color:var(--muted);line-height:1.55}
 .musicSources .trackBtn {width:100%;text-align:left}

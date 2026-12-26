@@ -11,7 +11,7 @@ import { control } from "./control.mjs";
 import { monitor } from "./metrics.mjs";
 import { createAccounts, gatewayProof, gatewayReferer } from "./accounts.mjs";
 import { musicLibrary } from "./music.mjs";
-import { openProfiles, memberApi } from "./profiles.mjs";
+import { openProfiles, desktopApi } from "./profiles.mjs";
 import { constants } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -397,7 +397,6 @@ export async function createCueServer({
   previewOnly = false,
   controlSocket = process.env.CUESKY_CONTROL_SOCKET,
   metricsEnabled = process.env.CUESKY_METRICS === "on",
-  inboxEnabled = process.env.CUESKY_INBOX === "on",
   configDir = process.env.CUESKY_CONFIG,
   localGateway,
   lan,
@@ -406,7 +405,12 @@ export async function createCueServer({
   fnosSocket,
   fnosPrefix = "/app/cuesky",
   fnosOnly = false,
+  // Set by the embedding application only. A prefix or request header never
+  // selects who owns updates, and neither host may enable program actions.
+  gatewayHost = fnosSocket ? "fnos" : undefined,
 } = {}) {
+  if (fnosSocket ? !(gatewayHost === "fnos" || (gatewayHost === "site" && !fnosOnly)) : gatewayHost !== undefined)
+    throw Error("无效的网关托管方式");
   if (fnosOnly && (!fnosSocket || lan))
     throw Error("飞牛原生模式必须且仅使用统一网关");
   if (fnosSocket && !accountsEnabled)
@@ -428,8 +432,7 @@ export async function createCueServer({
   const updates = createUpdates({
     base: previewOnly ? undefined : centerUrl,
     version, hours: updateHours, dataDir,
-    // The fnOS application centre owns the program. Wallpaper updates, which
-    // share the centre address, stay active.
+    // Managed installations can still receive official wallpaper updates.
     program: !fnosSocket,
   });
   const relayParts = !feed && !!updates.feed;
@@ -517,7 +520,7 @@ export async function createCueServer({
     feed,
     relayParts,
     managerToken: accounts ? "" : managerToken,
-    accountSession: accounts && ((req) => accounts.session(req) || members.manages(req)),
+    accountSession: accounts && accounts.session,
     library: () => current.library,
     activate,
   });
@@ -530,7 +533,7 @@ export async function createCueServer({
     }),
   );
   const updater = systemUpdate(accounts, updates, version, {
-    managed: fnosSocket ? "fnos" : undefined,
+    managed: gatewayHost,
   });
   // fnOS can expose the same app at different internal and external ports.
   // Remember only origins observed on this instance by a signed-in owner.
@@ -565,6 +568,12 @@ export async function createCueServer({
       if (accounts) {
         if (!validEndpoint(req, lan, localGateway))
           return res.writeHead(421).end();
+        // Retire the old HttpOnly cookie even on a guest's first page load.
+        if (/(?:^|;\s*)cue_member=/.test(req.headers.cookie || "")) {
+          res.setHeader("Set-Cookie", "cue_member=; Path=" + (base || "/") +
+            "; Max-Age=0; HttpOnly; SameSite=Strict" +
+            (req.socket.encrypted || req.cueskySecure ? "; Secure" : ""));
+        }
         if (req.cueskyGateway && raw === "/api/gateway/write-token") {
           if (req.method !== "GET") return res.writeHead(405).end();
           const token = proof.token(req);
@@ -580,22 +589,21 @@ export async function createCueServer({
           if (req.cueskyProofValid && req.headers["x-cuesky-origin"].startsWith("https://"))
             req.cueskySecure = true;
         }
-        req.cueMember = members.current(req);
         if (raw === "/api/account" && req.method === "GET") rememberGateway(req);
-        if (await accounts.handle(req, res, raw)) {
-          if (["/api/account/logout", "/api/account/login", "/api/account/setup"].includes(raw) && res.statusCode === 200)
-            members.revoke(req);
-          return;
-        }
+        if (await accounts.handle(req, res, raw)) return;
         const admin = accounts.session(req);
-        const canView = admin || accounts.isPublic() || !!req.cueMember;
+        const canView = admin || accounts.isPublic();
         if (raw === "/api/music" || raw.startsWith("/api/music/")) {
           if (!canView) return res.writeHead(401).end();
           return await music(req, res, raw);
         }
         if (raw === "/api/profile" || raw.startsWith("/api/profile/")) {
-          if (!canView && raw !== "/api/profile/login") return res.writeHead(401).end();
-          return await members.handle(req, res, raw.slice("/api/profile".length));
+          if (raw !== "/api/profile/desktop") {
+            req.resume();
+            return res.writeHead(404).end();
+          }
+          if (!canView) return res.writeHead(401).end();
+          return await desktop(req, res);
         }
         const management =
           /^\/admin\/?$/.test(raw) &&
@@ -646,7 +654,7 @@ export async function createCueServer({
                   "utf8",
                 ),
               ).version,
-              scope: req.cueskyGateway ? "fnos" : lan ? "lan" : "local",
+              scope: req.cueskyGateway ? gatewayHost : lan ? "lan" : "local",
               lanUrl: req.cueskyGateway ? observed(req, "lan") : lan?.url.origin ?? null,
               publicUrl: publicEntry(publicUrl) ?? observed(req, "public"),
               port: localPort || req.socket.localPort,
@@ -668,8 +676,7 @@ export async function createCueServer({
           !ui &&
           (!canView ||
             raw === "/api/system" ||
-            (!["GET", "HEAD"].includes(req.method) &&
-              !(raw.startsWith("/api/gallery/") && members.manages(req))))
+            !["GET", "HEAD"].includes(req.method))
         ) {
           if (
             (raw === "/" || raw === "/index.html") &&
@@ -720,7 +727,7 @@ export async function createCueServer({
           })
           .end(
             JSON.stringify(
-              ip ? { ip } : { error: "飞牛网关不提供来源地址" },
+              ip ? { ip } : { error: gatewayHost === "site" ? "站点网关不提供来源地址" : "飞牛网关不提供来源地址" },
             ),
           );
       }
@@ -829,15 +836,18 @@ export async function createCueServer({
       if (view.retired && !view.readers) retire(view);
     }
   };
-  const profiles = accounts ? openProfiles(dataDir, configDir) : null;
+  const profiles = accounts ? openProfiles(dataDir) : null;
   const sampleMetrics = accounts && metricsEnabled && monitor(dataDir);
-  const members = profiles && memberApi(profiles, accounts, inboxEnabled);
-  const music = profiles && musicLibrary({ db: profiles.db, members, paths: musicRoots });
+  // Local setup permission alone must not unlock saved data.
+  const signedIn = (req) => accounts.initialized() && accounts.session(req);
+  const desktop = profiles && desktopApi(profiles.db, signedIn);
+  const music = profiles && musicLibrary({ db: profiles.db, signedIn, paths: musicRoots });
   const server = createServer(handler);
   let gatewayServer;
   if (fnosSocket) {
     gatewayServer = createServer((req, res) => {
       req.cueskyGateway = true;
+      req.cueskyHost = gatewayHost;
       req.cueskyPrefix = fnosPrefix;
       // fnOS may be reached over HTTP or HTTPS; the socket itself cannot
       // tell. Trust the gateway's forwarded proto when present, otherwise
@@ -1017,7 +1027,6 @@ export async function createCueServer({
     updater.close();
     updates.stop();
     accounts?.close();
-    members?.close();
     profiles?.close();
     retire(current);
   });

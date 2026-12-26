@@ -62,7 +62,7 @@ export function openForecast({
   timezone,
   utc_offset_seconds,
   daily,
-}) {
+}, fields = "solar") {
   if (
     !Number.isFinite(current?.temperature_2m) ||
     !Number.isFinite(current.weather_code)
@@ -124,6 +124,7 @@ export function openForecast({
   return {
     ...result,
     source: "open-meteo",
+    ...((fields === "layers" || fields === "basic") && { detail: fields }),
     rawCode: current.weather_code,
     mode: weatherMode(current.weather_code),
     ...(typeof current.time === "string" && { time: current.time }),

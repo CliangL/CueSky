@@ -68,13 +68,12 @@ async function stream(req, res, file, authorized) {
   } finally { await handle.close(); }
 }
 
-export function musicLibrary({ db, members, paths }) {
+export function musicLibrary({ db, signedIn, paths }) {
   const roots = new Map(paths.filter(p=>isAbsolute(p) && resolve(p) !== sep)
     .map(p=>[key(resolve(p)), resolve(p)]));
   const cache = new Map();
-  const principal = req => members.owner(req) ? "owner" : members.current(req)?.id;
-  const linked = (who,id) => !!who && roots.has(id) &&
-    !!db.prepare("SELECT 1 FROM music_links WHERE principal=? AND folder=?").get(who,id);
+  const linked = id => roots.has(id) &&
+    !!db.prepare("SELECT 1 FROM music_links WHERE principal='owner' AND folder=?").get(id);
   function tracks(id, refresh = false) {
     const cached = cache.get(id);
     if (cached && (cached.busy || (!refresh && Date.now() < cached.expires))) return cached.result;
@@ -88,11 +87,10 @@ export function musicLibrary({ db, members, paths }) {
     res.setHeader("Cache-Control","private, no-store");
     const json = (code,value) => res.writeHead(code,{"Content-Type":"application/json; charset=utf-8"}).end(JSON.stringify(value));
     try {
-      const who = principal(req);
-      requireThat(who,401,"请先登录主管理员或子账号");
+      requireThat(signedIn(req),401,"请先登录");
       const file = /^\/api\/music\/file\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(raw);
       if (file && ["GET","HEAD"].includes(req.method)) {
-        const allowed = () => principal(req) === who && linked(who,file[1]);
+        const allowed = () => signedIn(req) && linked(file[1]);
         requireThat(allowed(),403,"未关联此目录");
         const audio = (await tracks(file[1])).files.get(file[2]);
         requireThat(audio,404,"找不到曲目，请重新扫描");
@@ -100,43 +98,38 @@ export function musicLibrary({ db, members, paths }) {
       }
       if (raw === "/api/music/link" && req.method === "POST") {
         requireThat(sameOrigin(req, !!req.socket.encrypted || !!req.cueskySecure) &&
-          req.headers["x-cuesky-action"] === "music",403,"请从当前站点操作");
-        const {id, target, enabled} = await jsonBody(req);
-        requireThat(members.owner(req) && who === "owner",403,"仅主管理员可以分配曲库");
-        requireThat(roots.has(id) && typeof enabled === "boolean" && typeof target === "string" &&
-          (target === "owner" || db.prepare("SELECT id FROM members WHERE id=? AND hash<>''").get(target)),400,"请选择已授权目录和有效账号");
+          req.headers["x-cuesky-action"] === "music" &&
+          (!req.headers["sec-fetch-site"] || req.headers["sec-fetch-site"] === "same-origin"),
+          403,"请从当前站点操作");
+        const {id, target = "owner", enabled} = await jsonBody(req);
+        requireThat(roots.has(id) && typeof enabled === "boolean" && target === "owner",
+          400,"请选择已授权目录");
+        requireThat(signedIn(req),401,"请重新登录");
         if (enabled) {
           await tracks(id,true);
-          requireThat(members.owner(req) && (target === "owner" || db.prepare("SELECT id FROM members WHERE id=? AND hash<>''").get(target)),403,"请重新登录并检查账号状态");
-          db.prepare("INSERT OR IGNORE INTO music_links VALUES (?,?)").run(target,id);
-        } else db.prepare("DELETE FROM music_links WHERE principal=? AND folder=?").run(target,id);
+          requireThat(signedIn(req),401,"请重新登录");
+          db.prepare("INSERT OR IGNORE INTO music_links VALUES ('owner',?)").run(id);
+        } else db.prepare("DELETE FROM music_links WHERE principal='owner' AND folder=?").run(id);
         return json(200,{ok:true});
       }
       requireThat(raw === "/api/music" && req.method === "GET",404,"找不到曲库");
       const params = new URL(req.url,"http://localhost").searchParams;
       const folders = [], songs = [];
-      const owner = who === "owner";
       for (const [id,path] of roots) {
-        const active = linked(who,id);
-        if (!owner && !active) continue;
-        const item = {id,name:basename(path),active};
-        if (owner) {
-          item.path = path;
-          item.assigned = db.prepare("SELECT principal FROM music_links WHERE folder=?").all(id).map(r=>r.principal);
-        }
+        const active = linked(id);
+        const item = {id,name:basename(path),active,path};
         if (active && params.get("folders") !== "1") {
           try {
             const list = await tracks(id,params.get("refresh") === "1");
-            requireThat(linked(who,id),403,"已取消关联");
+            requireThat(linked(id),403,"已取消关联");
             item.truncated = list.truncated;
             for (const {track} of list.files.values()) songs.push(track);
           } catch { item.failed=true; }
         }
         folders.push(item);
       }
-      requireThat(principal(req)===who,401,"请重新登录");
-      const users = owner ? db.prepare("SELECT id,name FROM members WHERE hash<>'' ORDER BY name").all() : [];
-      json(200,{owner, folders, users, songs, fnos:!!req.cueskyGateway});
+      requireThat(signedIn(req),401,"请重新登录");
+      json(200,{owner:true, folders, songs, host:req.cueskyHost, fnos:req.cueskyHost === "fnos"});
     } catch(e) {
       if (res.headersSent || res.destroyed) return res.destroy();
       req.resume();

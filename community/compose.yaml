@@ -13,7 +13,7 @@ services:
       CUESKY_PUBLIC_URL: "${CUESKY_PUBLIC_URL:-}"
       CUESKY_PORT: "${CUESKY_PORT:-8080}"
       CUESKY_WEATHER: "${CUESKY_WEATHER:-on}"
-      CUESKY_WEATHER_SOURCE: "${CUESKY_WEATHER_SOURCE:-met-norway}"
+      CUESKY_WEATHER_SOURCE: "${CUESKY_WEATHER_SOURCE:-}"
       CUESKY_USER_AGENT: "${CUESKY_USER_AGENT:-}"
     volumes:
       - "cuesky-data:/data"

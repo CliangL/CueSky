@@ -1,4 +1,4 @@
-import { normalizeWeather, weatherExpiry } from "./weatherInput.js";
+import { normalizeWeather, observationUnits, weatherExpiry, weatherReading } from "./weatherInput.js";
 // One request and one refresh timer per coordinate pair. A committed widget
 // reuses its preview even if React unmounts the picker before mounting it.
 const minute = 60_000;
@@ -28,7 +28,7 @@ function permanentIssue(error) {
   if (error?.status === 400)
     return { label: "城市无效", detail: "请重新选择天气城市" };
   if ([401, 403].includes(error?.status))
-    return { label: "请登录", detail: "请重新登录后查看天气" };
+    return { label: "请登录", detail: "请重新登录后查看天气", reauth: true };
 }
 
 export function weatherStore(load, page, now = Date.now) {
@@ -90,6 +90,9 @@ export function weatherStore(load, page, now = Date.now) {
       const expires = weatherExpiry(data, last);
       if (receipt >= expires) throw Error("天气预报已过期");
       source.live = { ...data };
+      for (const field of Object.keys(observationUnits)) {
+        if (field in data) source.live[field] = weatherReading(field, data[field]);
+      }
       source.last = last;
       source.expires = expires;
       source.frame = { provider: data.source, time: data.time };
@@ -130,7 +133,9 @@ export function weatherStore(load, page, now = Date.now) {
   }
   function subscribe(key, notify) {
     let source = locations.get(key);
-    if (!source) {
+    // Signing in remounts the desktop in the same tab. Only the session
+    // failure belongs to the old desktop; keep upstream cooldowns intact.
+    if (!source || (!source.listeners.size && source.notice?.reauth)) {
       source = {
         key,
         listeners: new Set(),

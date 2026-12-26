@@ -9,6 +9,21 @@ export const appPrefix =
     ? document.querySelector('meta[name="cuesky-prefix"]')?.content || ""
     : "";
 
+// Labels only: never infer authorization from a browser-visible route or label.
+export function gatewayLabels(host) {
+  if (host === "fnos") return {
+    music:"先在飞牛应用设置中为 CueSky 授权音乐目录，重启应用后在此关联。",
+    network:"飞牛统一网关", status:"由飞牛应用中心更新",
+    detail:"程序更新由飞牛应用中心负责，请在飞牛的应用管理中检查更新。壁纸中心的官方壁纸更新不受影响。",
+  };
+  if (host === "site") return {
+    music:"请在站点配置授权的本地音乐目录。",
+    network:"站点网关", status:"由站点管理员更新",
+    detail:"程序随站点统一更新，无需在这里操作。",
+  };
+  return null;
+}
+
 export function appPath(path) {
   // Only same-origin absolute paths get the prefix; external URLs, data: and
   // blob: URLs stored in user data pass through untouched.
@@ -37,7 +52,7 @@ export async function writeHeaders(action, signal) {
   });
   const data = response.ok && await response.json();
   if (!/^[a-f0-9]{64}$/.test(data?.token))
-    throw Error("无法确认飞牛登录状态，请从飞牛桌面重新打开 CueSky。");
+    throw Error("无法确认网关登录状态，请从原入口重新打开 CueSky。");
   return { ...headers, "X-CueSky-CSRF": data.token };
 }
 
@@ -46,7 +61,8 @@ export async function writeHeaders(action, signal) {
 export async function postApi(path, payload, { signal, token, beforeSend } = {}) {
   const route = typeof path === "string" &&
     /^\/api\/(account|profile|gallery|music|containers|system-update)(?:\/[a-z0-9-]+)*$/.exec(path);
-  if (!route || (token && route[1] !== "gallery")) throw Error("无效的写入接口");
+  if (!route || (token && route[1] !== "gallery") ||
+      (route[1] === "profile" && path !== "/api/profile/desktop")) throw Error("无效的写入接口");
   const action = route[1] === "profile" ? "account" : route[1];
   const file = path === "/api/gallery/import";
   const headers = await writeHeaders(action, signal);

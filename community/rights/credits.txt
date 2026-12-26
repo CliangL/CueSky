@@ -38,13 +38,13 @@ indexed for local lookup, with pinyin. CC BY 4.0.
 https://www.geonames.org/export/
 https://creativecommons.org/licenses/by/4.0/
 
-Forecast data from MET Norway Locationforecast (CC BY 4.0). CueSky selects
+Optional forecast data from MET Norway Locationforecast (CC BY 4.0). CueSky selects
 the current forecast hour and translates weather symbols for the renderer.
 https://api.met.no/weatherapi/locationforecast/2.0/documentation
 https://creativecommons.org/licenses/by/4.0/
 https://api.met.no/doc/TermsOfService
 
-Optional self-hosted forecast data from Open-Meteo (CC BY 4.0). CueSky
+Default forecast data from Open-Meteo (CC BY 4.0). CueSky
 translates weather codes and selects current fields and local calendar days.
 https://open-meteo.com/
 https://open-meteo.com/en/terms

@@ -1,9 +1,108 @@
 """Offline unit tests for the submission gate. These are not device evidence."""
 from datetime import datetime, timedelta, timezone
 import unittest
+import runpy
+from tempfile import TemporaryDirectory
 import json
 from pathlib import Path
-from acceptance import CHECKS, verify_record
+from acceptance import CHECKS, digest, verify_record
+
+
+BASE = Path(__file__).resolve().parent
+native = runpy.run_path(str(BASE / 'build-native.py'))
+
+
+class RuntimeTest(unittest.TestCase):
+    def test_runtime_refuses_mixed_or_unlisted_assets(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root / 'server.mjs'
+            file.write_text('current')
+            expected = {'server.mjs': digest(file)}
+            check = native['check_runtime']
+            check(root, expected)
+            file.write_text('older')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                check(root, expected)
+            file.unlink()
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check(root, expected)
+            file.write_text('current')
+            extra = root / 'old'
+            extra.write_text('unused')
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check(root, expected)
+            extra.unlink()
+            extra.symlink_to(file)
+            with self.assertRaisesRegex(ValueError, 'Linked'):
+                check(root, expected)
+            extra.unlink()
+            extra.hardlink_to(file)
+            with self.assertRaisesRegex(ValueError, 'Special'):
+                check(root, expected)
+
+    def test_gateway_inventory_tracks_the_actual_image_recipe(self):
+        with TemporaryDirectory() as directory:
+            src = Path(directory).resolve()
+            (src / 'fnos').mkdir()
+            recipe = src / 'fnos/Dockerfile'
+            text = (BASE / 'Dockerfile').read_text()
+            recipe.write_text(text)
+            for row in text.splitlines():
+                if row.startswith('COPY --from=build /app/'):
+                    for name in row.split()[2:-1]:
+                        target = src / name.removeprefix('/app/')
+                        if target.name in ('sky', 'dist'):
+                            target.mkdir()
+                        else:
+                            target.parent.mkdir(exist_ok=True, parents=True)
+                            target.write_text(name)
+            for name in ['dist/index.html', 'dist/_worker.js', 'sky/scene.js']:
+                (src / name).write_text(name)
+            inventory = native['expected_runtime']
+            expected = inventory(src)
+            self.assertEqual(expected['community/server.mjs'], digest(src / 'community/server.mjs'))
+            self.assertEqual(expected['sky/scene.js'], digest(src / 'sky/scene.js'))
+            self.assertEqual(expected['bundled/alpine.cuesky'], native['ALPINE'])
+            for bad in [text.replace('/app/dist ./dist', '/app/dist ./other'),
+                        text.replace('COPY --from=build /delivery/ ./', ''),
+                        text.replace('/app/community/server.mjs ', ''),
+                        text.replace('/app/sky ', '/app/../sky ')]:
+                with self.subTest(change=bad[:12]):
+                    recipe.write_text(bad)
+                    with self.assertRaises(ValueError):
+                        inventory(src)
+
+    def test_native_staging_uses_the_requested_platform_and_exact_files(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = base / 'input'
+            root.mkdir()
+            file = root / 'server.mjs'
+            file.write_text('current')
+            expected = {'server.mjs': digest(file)}
+            for platform in ('x86', 'arm'):
+                stage = base / platform
+                dest, app, version = native['stage_runtime'](platform, root, stage, expected)
+                manifest = (stage / 'manifest').read_text().splitlines()
+                self.assertEqual(app, 'com.cliang.cuesky')
+                self.assertIn('version=' + version, manifest)
+                self.assertEqual([s for s in manifest if s.startswith('platform=')], ['platform=' + platform])
+                self.assertEqual((dest / 'server.mjs').read_bytes(), file.read_bytes())
+            file.write_text('stale')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                native['stage_runtime']('arm', root, base / 'mixed', expected)
+
+    def test_installer_number_and_both_examples(self):
+        versions = [line[8:] for line in (BASE / 'manifest').read_text().splitlines()
+                    if line.startswith('version=')]
+        self.assertEqual(len(versions), 1)
+        number = versions[0]
+        self.assertRegex(number, r'^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$')
+        guide = (BASE / 'README.md').read_text()
+        self.assertIn('候选升级序号 ' + number, guide)
+        for platform in native['RUNTIMES']:
+            self.assertIn(f'CueSky-{number}-{platform}.fpk', guide)
 
 
 class AcceptanceTest(unittest.TestCase):
@@ -25,7 +124,9 @@ class AcceptanceTest(unittest.TestCase):
             rows = wizard(name)
             self.assertTrue(all(item['type'] == 'tips' and item['helpText'] for item in rows))
             text = ''.join(item['helpText'] for item in rows)
-            for term in (('隐私', '自动同步', '访客') if name == 'install' else ('备份', '原浏览器', '回退', '仅本机', '自动同步')):
+            self.assertIn('默认用户', text)
+            self.assertIn('飞牛管理员', text)
+            for term in (('隐私', '自动同步', '访客') if name == 'install' else ('备份', '原浏览器', '回退', '仅本机', '自动同步', '重新登录', '永久删除', '子账户', '清理相关本机数据')):
                 self.assertIn(term, text)
         choices = [row for row in wizard('uninstall') if row.get('field') == 'wizard_data']
         self.assertEqual([item['initValue'] for item in choices], ['keep'])
@@ -40,6 +141,14 @@ class AcceptanceTest(unittest.TestCase):
         self.assertIn('QQ 交流群：1141538275', manifest['desc'])
         self.assertIn('备份', manifest['changelog'])
         self.assertIn('升级前', manifest['changelog'])
+        self.assertIn('永久删除子账户', manifest['changelog'])
+
+    def test_single_desktop_requires_new_relogin_evidence(self):
+        checks = self.record['checks']
+        self.assertEqual(len(checks), 13)
+        checks['member_desktop_relogin'] = checks.pop('default_desktop_relogin')
+        with self.assertRaisesRegex(ValueError, 'default_desktop_relogin'):
+            verify_record(self.record, self.meta, self.now)
 
     def test_exact_candidate(self):
         verify_record(self.record, self.meta, self.now)

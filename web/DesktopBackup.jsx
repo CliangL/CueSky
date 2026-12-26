@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import React, { useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
-import { userLimit } from "./desktopBackup";
+import { desktopStatus, userLimit } from "./desktopBackup";
 import { listVersions, saveVersion, deleteVersion, versionFile, exportUserBackup,
-  readUserBackup, restoreUserBackup, missingScene, cleanVersion, restoreRoster } from "../preview/full/runtime.js";
+  readUserBackup, restoreUserBackup, missingScene, cleanVersion } from "../preview/full/runtime.js";
 
 function summary(d) {
   return (
@@ -69,7 +69,6 @@ export default function DesktopBackup({ d, patch, busy }) {
     run(async () => {
       if (file && file.size > userLimit) return report("请选择 160 MB 以内的 JSON 备份。");
       const data = readUserBackup(file ? await file.text() : await versionFile(row.key));
-      if (data.members?.length && (!d.ownerDesktop || d.profileId)) return report("请使用主管理员恢复子账号备份。");
       preview({ data, version: d.version, name: row?.name });
     });
   }
@@ -88,14 +87,7 @@ export default function DesktopBackup({ d, patch, busy }) {
       const next = await restoreUserBackup(candidate.data, d);
       if (!await patch(next, false)) return report("未能恢复，请重新核对当前版本。");
       preview(null);
-      let message = missingScene(candidate.data.scene) ? "桌面已恢复，保留当前壁纸。" : "桌面已恢复。";
-      if (candidate.data.members?.length) {
-        try {
-          const { added, kept } = await restoreRoster(candidate.data.members);
-          if (added) message += `新增 ${added} 个子账号，请设置密码。`;
-          if (kept) message += `保留 ${kept} 个同名账号。`;
-        } catch { message += "子账号恢复未确认，请核对后重试。"; }
-      }
+      const message = missingScene(candidate.data.scene) ? "桌面已恢复，保留当前壁纸。" : "桌面已恢复。";
       report(message);
     });
   }
@@ -151,6 +143,7 @@ export default function DesktopBackup({ d, patch, busy }) {
         <div className="prefRow">
           <div>
             {summary(d)}
+            {d.ownerDesktop && <small>{desktopStatus(d)}</small>}
           </div>
           <button className="pill" onClick={() => download()} disabled={disabled}>
             <Download size={15} /> 导出备份
@@ -183,9 +176,8 @@ export default function DesktopBackup({ d, patch, busy }) {
             <div>
               {candidate.name || "导入桌面"} · 将替换当前配置
               <small>{summary(candidate.data.desktop)} · {Object.keys(candidate.data.icons).length} 个图标</small>
-              {!!candidate.data.members?.length && <small>{candidate.data.members.length} 个子账号：保留同名账号，新增账号需重设密码。</small>}
               {!!Object.keys(candidate.data.media).length && <small>旧备份含个人媒体，恢复将替换对应内容。</small>}
-              {d._sync && <small>恢复后自动同步到当前账号。</small>}
+              {d._sync && <small>恢复后自动同步到服务器。</small>}
             </div>
           </div>
           <div className="prefRow">

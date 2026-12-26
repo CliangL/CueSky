@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> `main` contains CueSky 0.1.1 development sources. For downloads and images, use the stable release.
+> CueSky 0.1.1. For downloads and images, use the stable release.
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -71,11 +71,11 @@ Double-click an empty area to hide the desktop and double-click again to bring i
 
 ### One desktop across devices
 
-In **Settings → Accounts & sync (账号与同步)**, sign in to the same member account and opt in to sync on each browser. Move a bookmark or resize a widget on one screen and the layout follows you. The owner and each member have separate desktops, including uploaded icon thumbnails. Guests and the demo use browser storage only. Use Backup & restore to download a user-only file. Private links and local media are opt-in.
+Each CueSky instance has one default user. Sign in with the management password on both devices to sync automatically. Move a bookmark or resize a widget on one screen and the layout follows you. Guests and the demo use browser storage only. Use Backup & restore to download a desktop backup. Save local media separately.
 
 - **Organize** bookmarks by folder, preview an import, add a custom search engine and adjust spacing for each group. Undo layout changes or restore a named snapshot.
 - **Choose a scene** by time and weather, save a preview or pick an installed wallpaper manually.
-- **Share** a read-only group after reviewing its links. Administrators can enable [temporary transfers](community/SERVER.md#家庭互传) and [read-only monitoring](community/SERVER.md#运行状态). [Container controls](community/SERVER.md#独立-docker-管理扩展) require a separate broker.
+- **Monitor devices** with optional [read-only monitoring](community/SERVER.md#运行状态). [Container controls](community/SERVER.md#独立-docker-管理扩展) require a separate broker.
 
 ## Desktop widgets
 
@@ -107,7 +107,7 @@ flowchart TD
     render --> desktop["Live desktop"]
 ```
 
-[Weather](preview/full/weather.js) · [Seasons](web/landscape/growth.js) · [Sun, Moon and lake ice](web/landscape/climate.js) · [Milky Way](web/landscape/galactic.js) · [MET Norway](https://api.met.no/) (CC BY 4.0) · [NASA POWER](https://power.larc.nasa.gov/)
+[Weather](web/openForecast.js) · [Seasons](web/landscape/growth.js) · [Sun, Moon and lake ice](web/landscape/climate.js) · [Milky Way](web/landscape/galactic.js) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · [MET Norway](https://api.met.no/) (CC BY 4.0) · [NASA POWER](https://power.larc.nasa.gov/)
 
 [React desktop](web/main.jsx) · [Widgets](web/Widgets.jsx) · [Browser storage](preview/full/runtime.js) · [Node.js server](community/server.mjs) · [Wallpaper Center](community/gallery/README.md)
 
@@ -115,10 +115,10 @@ flowchart TD
 
 [Release Compose](community/compose.release.yaml) · [Build from source](community/compose.yaml) · [Optional configuration mount](community/compose.config.yaml) · [Persistent storage](community/SERVER.md#桌面配置目录与账号数据库)
 
-These commands install the stable release on Linux `amd64` or `arm64`, not a development image of CueSky 0.1.1.
+These commands install CueSky 0.1.1 on Linux `amd64` or `arm64`.
 
 ```sh
-release=v0.1.0
+release=v0.1.1
 git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
@@ -130,8 +130,8 @@ On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a
 
 ## Using CueSky on a NAS
 
-1. **First connection.** The default installation listens on the host's loopback address. [Connect over SSH and set a password](community/SERVER.md#在电脑上通过-ssh-打开-nas) before enabling [HTTPS on your LAN](community/SERVER.md#局域网-https).
-2. **Family access.** In Settings → Access & password (访问与密码), choose [public or password access](community/SERVER.md#访问与管理). Public access lets family members open the desktop without signing in. **Anyone with the password has full administrative rights**, including changing the password and deleting shared wallpapers.
+1. **First connection.** Docker and Node listen on the host's loopback address by default. [Connect over SSH and set a password](community/SERVER.md#在电脑上通过-ssh-打开-nas) before enabling [HTTPS on your LAN](community/SERVER.md#局域网-https). For the [native fnOS app](fnos/README.md), use an fnOS administrator session to set the first password and sign in.
+2. **Family access.** In Settings → Access & password (访问与密码), choose [public or password access](community/SERVER.md#访问与管理). Public access lets family members open the desktop without signing in. **Signing in grants full administrative rights**, including changing the password and deleting shared wallpapers.
 3. **Wallpapers.** The release image includes Alpine Lake. In Wallpaper & Weather (壁纸与天气), administrators can download Jiangnan, import `.cuesky` files and manage updates. Select a wallpaper and click Apply to desktop (应用到桌面).
 4. **Devices.** Add your own monitoring and network topology URLs under Monitoring & devices (监控与设备). Both connections are off by default and saved in this browser only.
 
@@ -139,7 +139,7 @@ On the host computer, open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in a
 
 **Will my bookmarks and layout follow me to another computer?**
 
-Set a site password, create a member in Accounts & sync and sign in on both devices using the same server and enable sync on each browser. Your bookmarks, groups, widgets, layout, city and wallpaper will sync. For a guest desktop or Beta 2, use Backup & restore (备份与恢复) to transfer a JSON file. Back up the data volume separately when moving servers.
+Set a password in Settings → Access & password (访问与密码). Sign in to the same CueSky instance on both devices. Your bookmarks, groups, widgets, layout, city and wallpaper selection sync automatically. For a guest desktop or Beta 2, use Backup & restore (备份与恢复) to transfer a JSON file. Back up the data volume separately when moving servers.
 
 **What if port 8080 is busy?**
 
@@ -151,11 +151,19 @@ Check your [release image version](community/UPGRADE.md) and look for updates in
 
 ## Changelog
 
+### fnOS package candidate 1.0.17 · 2026-12-26
+
+This candidate keeps one default user, the existing management password and the owner desktop. **Upgrading permanently deletes legacy subaccounts, their desktops, shared links, sessions and music folder permissions.** Each browser clears the associated local data when it opens the new version. On fnOS, sign in again from an fnOS administrator session. Earlier entries describe features as they worked at the time.
+
+The app stays at 0.1.1. Desktop editing, subscriptions and managed updates now share the same controls. Native packaging checks the gateway image against the relative-path build file by file. See the fnOS App Center for store availability.
+
+Weather defaults to [Open-Meteo](https://open-meteo.com/en/terms). Personal non-commercial use requires no API key. See the [server guide](community/SERVER.md) for limits.
+
 ### CueSky 0.1.1 · Source update · 2026-12-25
 
 This snapshot corresponds to fnOS package candidate **1.0.16**. It does not announce a store release or a new container image.
 
-- **Weather:** Partly cloudy periods no longer default to clear skies. The desktop and scene use the same cloud cover and forecast time. Hover for the source. MET Norway remains the default; eligible self-hosted installations can [opt into Open-Meteo](community/SERVER.md).
+- **Weather:** Partly cloudy periods no longer default to clear skies. The desktop and scene use the same cloud cover and forecast time. That build used MET Norway by default.
 - **Wallpaper downloads:** Follow byte progress on the desktop after closing settings. Reopening settings reconnects to the same task. Installed covers are visible again.
 - **Accounts:** Bookmarks, layouts and icons sync automatically across devices using the same account on the same server. Guest data stays in the browser.
 - **Backups:** Export the desktop, settings and icons separately. The primary administrator also gets the subaccount roster, without passwords, other users’ desktops, wallpaper files or music.
@@ -196,7 +204,7 @@ The table below records earlier fnOS builds. The stable runtime also includes th
 | 1.0.1 | Fixed asset loading and gateway availability after upgrades. Added a keep-data option on uninstall and delegated app updates to fnOS. |
 | 1.0.0 | Initial Docker-based package with unified gateway access, first-time setup by a NAS administrator and storage on the NAS. |
 
-Back up data and configuration before upgrading. Data does not migrate automatically from the original `cuesky` package to `com.cliang.cuesky`. Public links appear only when detected or configured; the app does not open ports.
+Back up the default desktop and configuration before upgrading. Data does not migrate automatically from the original `cuesky` package to `com.cliang.cuesky`. Public links appear only when detected or configured; the app does not open ports.
 
 [App commits](https://github.com/CliangL/CueSky/compare/d08f8daa669a9923a813c476433d5bf630f036a7...f1361f1071ed8e9146908373b0ca6c2a3d990343) · [Early fnOS commits through 1.0.1](https://github.com/CliangL/CueSky/compare/f1361f1071ed8e9146908373b0ca6c2a3d990343...a925a74614a552b07566525390c5c9221f196ae0) · [All releases](https://github.com/CliangL/CueSky/releases)
 

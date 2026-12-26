@@ -1,7 +1,9 @@
+import { wallpaperSettings } from "./layout.js";
+import { BookmarkImport, GroupAppearance, FeedSettings, WeatherCredit } from "./DesktopControls.jsx";
 import MusicDeck, { importMusic } from "./MusicDeck";
 import { filterSongs, musicRequest } from "./musicLibrary.js";
-import { previewOnly, feedAddress, subscriptionRows, unsubscribe } from "../preview/full/runtime.js";
-import { AccessSettings, Management, MemberSettings, AboutPrivacy } from "./Account";
+import { previewOnly } from "../preview/full/runtime.js";
+import { AccessSettings, Management, AboutPrivacy } from "./Account";
 import { DeviceSettings } from "./DeviceConnections";
 import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
@@ -17,7 +19,7 @@ import { iconGlass, iconGlassProps } from "./iconGlass";
 import { phoneScene, wallpaper } from "./wallpaper";
 import WallpaperCenter from "./WallpaperCenter";
 import { landscapePosition } from "./skyProjection.js";
-import { appPath } from "./appPath.js";
+import { appPath, gatewayLabels } from "./appPath.js";
 import { galacticCentre, galacticTimes } from "./landscape/galactic.js";
 import { LanSettings } from "./LanSwitch";
 import React, { useState, useEffect, useRef } from "react";
@@ -52,14 +54,14 @@ import {
   Search,
 } from "lucide-react";
 import { api, image, upload, uid, valid, full, groups } from "./lib";
-import { importPlan, categoryLabel, matchesItem, removeBookmark, removeEmptyCategory } from "./categories";
+import { categoryLabel, matchesItem, removeBookmark, removeEmptyCategory } from "./categories";
 import CategoryEditor from "./CategoryEditor";
 import LinkCard from "./LinkCard";
 import { kinds, defaultSize, canAddWidget } from "./layout";
 import { SizeChoices } from "./GridTools";
 import { PhotoEditor } from "./Photos";
 import CityPicker from "./CityPicker";
-import { retryWeather, useWeather } from "./useWeather";
+import { useWeather } from "./useWeather";
 function SettingsGroup({ title, children, enabled }) {
   if (!enabled) return children;
   return (
@@ -69,56 +71,6 @@ function SettingsGroup({ title, children, enabled }) {
     </>
   );
 }
-function SubscriptionList({ d, patch, busy, notify }) {
-  const { builtin, custom, missing } = subscriptionRows(d.feeds);
-  function restore(rows) {
-    const extra = d.feeds.length + rows.length - 20;
-    if (extra > 0) return notify(`最多 20 个订阅，请先腾出 ${extra} 个位置`);
-    return patch({ feeds: [...d.feeds, ...rows] }, false);
-  }
-  function row({ feed, source }) {
-    const title = feed?.title || source?.title || feed.url;
-    return (
-      <div className="line feedRow" key={feed?.url || source.url}>
-        <span>{title}<small>{feed ? "已订阅" : "未订阅"}</small></span>
-        {feed ? (
-          <>
-            <input placeholder="分类" aria-label={title + "分类"} maxLength={32}
-              defaultValue={feed.topic || ""} disabled={busy}
-              onBlur={(event) => {
-                const topic = event.target.value.trim();
-                if (topic !== (feed.topic || ""))
-                  patch({ feeds: d.feeds.map((f) => f === feed ? { ...f, topic } : f) }, false);
-              }} />
-            <button className="pill danger" disabled={busy} aria-label={`删除订阅「${title}」`}
-              onClick={() => {
-                if (confirm(`删除「${title}」订阅？${source ? "以后可以重新订阅。" : ""}`))
-                  patch(unsubscribe(d, feed), false);
-              }}><Trash2 size={15} /> 删除</button>
-          </>
-        ) : (
-          <button className="pill" disabled={busy} aria-label={`订阅「${title}」`}
-            onClick={() => restore([source])}><Plus size={15} /> 订阅</button>
-        )}
-      </div>
-    );
-  }
-  return (
-    <>
-      <h3>内置订阅</h3>
-      <div className="settingsGroup settingFields feedList">
-        {builtin.map(row)}
-        {missing.length > 1 && <button className="pill" disabled={busy}
-          onClick={() => restore(missing)}>恢复全部内置订阅</button>}
-      </div>
-      {custom.length > 0 && <>
-        <h3>自定义订阅</h3>
-        <div className="settingsGroup settingFields feedList">{custom.map(row)}</div>
-      </>}
-    </>
-  );
-}
-
 function Field({ name, children }) {
   return (
     <label className="field">
@@ -158,7 +110,6 @@ export default function Panels(props) {
     management: "管理后台",
     network: "服务与网络",
     permissions: "访问权限",
-    profile: "账号与同步",
     backup: "备份与恢复",
     privacy: "关于与隐私",
     systemUpdate: "系统更新",
@@ -263,8 +214,6 @@ function PanelPage({
   const type = modal.type || modal,
     item = modal.item,
     c = d.config || {};
-  const [topic,setTopic]=useState("");
-  const [plan,reviewImport]=useState(null);
   const [v, set] = useState(
     item || {
       group: d.groups.includes(modal.group) ? modal.group : d.groups[0],
@@ -512,7 +461,6 @@ function PanelPage({
           {menu("background", "背景预览", Sunset)}
           {!mobile && menu("add", "添加小组件", Layers)}
           {menu("music", "音乐与曲库", Music2)}
-          {!previewOnly && menu("profile", "账号与同步", KeyRound)}
           {!previewOnly && menu({type:"password",back:"settings"}, "访问与密码", KeyRound)}
           {!previewOnly && <AccessSettings general mobile {...{busy, push}} />}
           <IdleSetting
@@ -744,22 +692,7 @@ function PanelPage({
               })}
             </SettingsGroup>
           )}
-          {submit(async () => {
-            const f = await upload(".html,.htm");
-            if (!f) return;
-            if(f.size>8*1024*1024)return notify("请选择 8 MiB 以内的书签文件");
-            try{ reviewImport(importPlan(await f.text(),d,uid)) }catch(e){notify(e.message)}
-          }, "导入浏览器书签 HTML")}
-          {plan&&<div className="settingsGroup">
-            <div className="prefRow">新增 {plan.items.length} · 重复 {plan.duplicates} · 跳过 {plan.skipped}</div>
-            {plan.counts.map(([path,count])=><div key={path} className="prefRow"><span style={{overflowWrap:"anywhere"}}>{path}</span><small>{count} 项</small></div>)}
-            <div className="prefRow">
-              <button className="pill" onClick={()=>reviewImport(null)}>取消导入</button>
-              <button className="primary" disabled={busy||!plan.items.length} onClick={async()=>{
-                if(await patch({items:[...d.items,...plan.items],groups:plan.groups},false))reviewImport(null)
-              }}>确认导入</button>
-            </div>
-          </div>}
+          <BookmarkImport {...{d,patch,busy,notify,submit}} />
         </>
       )}
       {type === "folder" && (
@@ -805,38 +738,11 @@ function PanelPage({
       {["management", "permissions", "network"].includes(type) && (
         <Management page={type} {...{busy, push}} />
       )}
-      {type === "devices" && <DeviceSettings profileId={d.profileId || (d.ownerDesktop ? "owner" : "")}/>}
+      {type === "devices" && <DeviceSettings ownerDesktop={d.ownerDesktop}/>}
       {type === "privacy" && <AboutPrivacy />}
-      {type === "profile" && <MemberSettings d={d} />}
       {type === "systemUpdate" && !previewOnly && <SystemUpdate />}
       {type === "backup" && <DesktopBackup {...{ d, patch, busy }} />}
-      {type === "feeds" && (
-        <>
-          <SubscriptionList d={d} patch={patch} notify={notify} busy={busy || loading} />
-          <SettingsGroup title="添加订阅" enabled={desktopSettings}>
-            {input("订阅名称", a, put)}
-            {input("订阅分类（选填）", topic, setTopic)}
-            {input("RSS / Atom 地址", b, setB)}
-          </SettingsGroup>
-          {submit(async () => {
-            if (d.feeds.length >= 20) return notify("最多添加 20 个订阅");
-            const link = b.trim();
-            if (!valid(link)) return notify("请输入 HTTPS 订阅地址");
-            const url = new URL(link);
-            if (url.protocol !== "https:" || url.username || url.password || url.hash)
-              return notify("请使用不含登录信息和片段的 HTTPS 地址");
-            if (d.feeds.some((f) => feedAddress(f.url) === feedAddress(url.href)))
-              return notify("已添加该订阅");
-            await api("news?source=" + encodeURIComponent(url.href));
-            if (await patch({
-              feeds: [...d.feeds, { url: url.href, topic:topic.trim().slice(0,32),title: a.trim().slice(0, 100) || url.hostname }],
-            }, false)) {
-              put("");setTopic("");
-              setB("");
-            }
-          }, "验证并添加")}
-        </>
-      )}
+      {type === "feeds" && <FeedSettings {...{ d, patch, busy, loading, notify, desktopSettings, input, submit, SettingsGroup }} />}
       {type === "add" && (
         <div className="widgetList">
           {kinds.map((k) => (
@@ -977,7 +883,7 @@ function PanelPage({
               {loading ? "导入中…" : "导入音乐"}
             </button>
           </div>
-          {!previewOnly && <MusicSources m={m} />}
+          {!previewOnly && d.ownerDesktop && <MusicSources m={m} />}
           {song && (
             <>
               <h3>
@@ -1153,7 +1059,7 @@ function NightSkyInfo({ place, zone }) {
 }
 
 function WeatherField({ place, onSelect, onPending, nightSky, desktop }) {
-  const { live, notice } = useWeather(place.lat, place.lon);
+  const { live } = useWeather(place.lat, place.lon);
   return (
     <>
       <CityPicker
@@ -1162,31 +1068,13 @@ function WeatherField({ place, onSelect, onPending, nightSky, desktop }) {
         onSelect={onSelect}
         onPending={onPending}
       />
-      <small className="conditions" role="status">
-        {live
-          ? [
-              place.city,
-              (live.stale ? "上次 " : "") + (live.time?.slice(11, 16) || ""),
-              live.mode + " " + Math.round(live.temperature_2m) + "°",
-              live.snowfall > 0
-                ? "降雪 " + live.snowfall + " cm"
-                : live.precipitation > 0
-                  ? "降水 " + live.precipitation + " mm"
-                  : "",
-              live.cloud_cover != null && "云量 " + live.cloud_cover + "%",
-              live.visibility != null &&
-                "能见度 " + Number((live.visibility / 1000).toFixed(1)) + " km",
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          : notice?.detail || "正在获取" + place.city + "天气…"}
-        {live && notice && " · " + notice.detail}
-        {notice?.retry && (
-          <button type="button" onClick={() => retryWeather(place)}>
-            立即重试
-          </button>
-        )}
-      </small>
+      {live && (
+        <small className="conditions" role="status">
+          {place.city} · {live.mode} {Math.round(live.temperature_2m)}°
+          {live.stale && live.time && " · " + live.time.slice(11, 16)}
+          <WeatherCredit data={live} />
+        </small>
+      )}
       {nightSky && <NightSkyInfo place={place} zone={live?.timezone} />}
     </>
   );
@@ -1359,7 +1247,7 @@ function Appearance({
       setAnalyzing(false);
     }
   };
-  const update = (x) => set((v) => ({ ...v, ...x, ...(Object.hasOwn(x,"wall") && {autoScenes:false}) }));
+  const update = (x) => set((v) => wallpaperSettings(v, x));
   useEffect(() => {
     previewWeather(style);
   }, [style, previewWeather]);
@@ -1415,34 +1303,8 @@ function Appearance({
   );
 }
 
-function GroupAppearance({d,patch,busy,tab}){
- const [group,choose]=useState(tab);
- const current=[...groups,...d.groups].includes(group)?group:tab;
- const style=d.groupStyles?.[current]||{};
- const change=part=>{
-   const groupStyles={...d.groupStyles};
-   if(part)groupStyles[current]={...style,...part};else delete groupStyles[current];
-   patch({groupStyles},false)
- };
- return <details className="settingsGroup searchProviders">
-   <summary>分组外观</summary>
-   <label className="prefRow">分类<select aria-label="外观分类" value={current} onChange={e=>choose(e.target.value)}>
-    {[...groups,...d.groups].map(k=><option value={k} key={k}>{categoryLabel(d,k)}</option>)}</select></label>
-   {[
-     ["tone","分组背景",[["clear","透明"],["mist","浅雾"],["night","深色"]]],
-     ["columns","网格布局",[[0,"标准"],[1,"宽松"],[2,"宽大"]]],
-     ["gap","卡片间距",[[13,"标准"],[8,"紧凑"],[18,"疏朗"]]],
-     ["icon","图标比例",[[67,"标准"],[50,"小"],[75,"大"]]],
-   ].map(([field,label,options])=><label className="prefRow" key={field}>{label}
-   <select aria-label={label} disabled={busy} value={style[field]??options[0][0]} onChange={e=>change({[field]:field==="tone"?e.target.value:Number(e.target.value)})}>
-    {options.map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>)}
-   <button className="pill" onClick={()=>change(null)} disabled={busy}>恢复分组默认外观</button>
- </details>
-}
-
 function MusicSources({ m }) {
   const [library, setLibrary] = useState(null);
-  const [target, assign] = useState("owner");
   const [pending, wait] = useState(false);
   const [message, report] = useState("");
   const [term, query] = useState("");
@@ -1469,16 +1331,13 @@ function MusicSources({ m }) {
       <div className="row spread"><strong>NAS 曲库 · {m.nas.length} 首</strong>
         <button className="pill" disabled={pending} onClick={()=>load(null,true)}>{pending ? "扫描中…" : "重新扫描"}</button></div>
       {message && <small role="status">{message}</small>}
-      {library?.owner && <label className="row spread">关联到账号<select value={target} onChange={e=>assign(e.target.value)}>
-        <option value="owner">主管理员（我）</option>{library.users.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
-      </select></label>}
-      {library && !library.folders.length && <small>{!library.owner ? "请让主管理员为此账号关联音乐文件夹。" : library.fnos ? "先在飞牛应用设置中为 CueSky 授权音乐目录，重启应用后在此关联。" : "请在服务端配置 CUESKY_MUSIC_DIRS，Docker 可只读挂载到 /music。重启后在此关联。"}</small>}
+      {library && !library.folders.length && <small>{gatewayLabels(library.host ?? (library.fnos ? "fnos" : null))?.music ?? "请在服务端配置 CUESKY_MUSIC_DIRS，Docker 可只读挂载到 /music。重启后在此关联。"}</small>}
       {library?.folders.map(f=>{
-        const active=f.assigned?.includes(target);
+        const active=f.active;
         return <div className="row spread" key={f.id}><span>{f.path||f.name}
           {f.failed && <small role="alert">无法读取，请检查目录授权</small>}
           {f.truncated && <small>目录过大，仅显示前一万首</small>}</span>
-          {library.owner && <button className="pill" disabled={pending} onClick={()=>load({id:f.id,target,enabled:!active})}>{active ? "取消关联" : "关联文件夹"}</button>}
+          {library.owner && <button className="pill" disabled={pending} onClick={()=>load({id:f.id,enabled:!active})}>{active ? "取消关联" : "关联文件夹"}</button>}
         </div>;
       })}
       {!!m.nas.length && <input type="search" aria-label="搜索 NAS 曲库" placeholder="搜索 NAS 歌名、歌手或目录" value={term} onChange={e=>{query(e.target.value);more(50);}}/>}

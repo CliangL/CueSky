@@ -62,6 +62,31 @@ export function normalizeWeather(data) {
   return mode === data.mode ? data : { ...data, mode };
 }
 
+// Check the same quantities for cards, cached observations and the sky.
+// Leave missing values missing. A real zero must survive the conversion.
+export function weatherReading(field, value) {
+  if (!Number.isFinite(value)) return null;
+  const unit = observationUnits[field];
+  if (unit === "%" && (value < 0 || value > 100)) return null;
+  if (unit === "°" && (value < 0 || value > 360)) return null;
+  if (field === "interval" && value <= 0) return null;
+  if (field !== "elevation" && unit !== "°C" && value < 0) return null;
+  return value;
+}
+
+export function weatherDetail(data) {
+  if (!["met-norway", "open-meteo"].includes(data?.source)) return "";
+  if (data.detail === "basic") return "仅基础预报 · 分层数据缺测";
+  const high = data.wind_speed_300hPa;
+  return [
+    !Number.isFinite(data.cloud_cover_high) && "高云量缺测",
+    (!Number.isFinite(high) || (high > 0 && !Number.isFinite(data.wind_direction_300hPa))) &&
+      "高空风缺测",
+    (data.detail === "layers" || !Number.isFinite(data.direct_radiation_instant) ||
+      !Number.isFinite(data.diffuse_radiation_instant)) && "光照估算",
+  ].filter(Boolean).join(" · ");
+}
+
 export function weatherTitle(data) {
   if (!data) return undefined;
   const name =
@@ -82,6 +107,7 @@ export function weatherTitle(data) {
     data.timezone,
     window,
     Number.isFinite(data.cloud_cover) && `云量 ${data.cloud_cover}%`,
+    weatherDetail(data),
   ]
     .filter(Boolean)
     .join(" · ");

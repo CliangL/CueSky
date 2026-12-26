@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Operator CLI for already verified offline Node bundles. No downloads.
 import {cpSync,existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,
-  renameSync,rmdirSync,writeFileSync} from "node:fs";
+  renameSync,rmdirSync,rmSync,writeFileSync} from "node:fs";
 import {join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {newerVersion} from "./updates.mjs";
@@ -59,13 +59,24 @@ try {
     assert.ok(pkg.version && kit!==current?.kit,"Use a separate version directory");
     if (current) assert(newerVersion(pkg.version,current.version),"Choose a newer version");
     const dest=mkdtempSync(join(home,"data-"));
-    if(current) cpSync(data(current),dest,{recursive:true,verbatimSymlinks:true,
-      filter(file){assert(!lstatSync(file).isSymbolicLink(),"Unexpected link in data");return true}});
     const next={kit,version:pkg.version,folder:dest.slice(home.length+1)};
-    await probe(next);
     const tmp=join(lock,"selection.json");
-    writeFileSync(tmp,JSON.stringify({current:next}),{flag:"wx"});
-    renameSync(tmp,state);
+    try {
+      if(current) cpSync(data(current),dest,{recursive:true,verbatimSymlinks:true,
+        filter(file){assert(!lstatSync(file).isSymbolicLink(),"Unexpected link in data");return true}});
+      await probe(next);
+      writeFileSync(tmp,JSON.stringify({current:next}),{flag:"wx"});
+      // Preserve the previous schema for rollback, without its retired accounts.
+      if(current && newerVersion(next.version,"0.1.0")) {
+        const {purgeLegacyProfiles}=await import(pathToFileURL(join(kit,"community/profiles.mjs")));
+        purgeLegacyProfiles(data(current));
+      }
+      renameSync(tmp,state);
+    } catch(error) {
+      rmSync(dest,{recursive:true,force:true});
+      rmSync(tmp,{force:true});
+      throw error;
+    }
     console.log("CueSky",next.version);
   }
 } finally {rmdirSync(lock)}

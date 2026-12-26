@@ -18,12 +18,11 @@ export function cityGrid(params) {
 }
 
 function symbolCode(raw) {
-  const symbol = raw.split("_")[0];
-  if (
-    /^(?:light|heavy)?(?:rain|snow|sleet)(?:showers)?andthunder$/.test(symbol)
-  )
-    return 95;
-  if (/^(?:light|heavy)?(?:sleet|snow)(?:showers)?$/.test(symbol))
+  // MET spells two light thunder showers with an extra "s". Keep rawCode
+  // intact, but preserve snow/sleet as the precipitation type even in storms.
+  const symbol = raw.split("_")[0].replace(/^lightss/, "lights");
+  if (/^(?:light|heavy)?rain(?:showers)?andthunder$/.test(symbol)) return 95;
+  if (/^(?:light|heavy)?(?:sleet|snow)(?:showers)?(?:andthunder)?$/.test(symbol))
     return symbol.startsWith("heavy")
       ? 75
       : symbol.startsWith("light")

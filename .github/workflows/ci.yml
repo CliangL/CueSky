@@ -17,9 +17,9 @@ jobs:
       - run: npm run verify:fnos
       - run: docker build --file community/Dockerfile --tag cuesky:check .
 
-  # Exercise both actual architectures without credentials or registry writes.
+  # Exercise both architectures with read-only access to the signed input.
   candidate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.repository == 'CliangL/CueSky' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/candidate/r280l-0.1.1')
     needs: runtime
     strategy:
       fail-fast: false
@@ -32,14 +32,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check bundled release assets
+      - name: Fetch the signed Alpine build input
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
-          original=ghcr.io/cliangl/cuesky@sha256:befcd1806837c032e9f86b4589d11ab178dde675ebcdd09cfc75ffe664817778
-          cid=$(docker create "$original")
-          trap 'docker rm -v "$cid"' EXIT
-          docker cp "$cid:/app/bundled" ./bundled
-          echo 'a0dc1d2cc037fbc0efdc491277e00b09e361ac637df4a833f725b4b2fe097f96  bundled/alpine.cuesky' | sha256sum -c -
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = CliangL/CueSky
+          dest=bundled
+          mkdir "$dest"
+          pack="$dest/alpine.cuesky"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/944202520" -H 'Accept: application/octet-stream' > "$pack"
+          test "$(wc -c < "$pack")" -eq 55998905
+          echo 'f2b34ea08e42178cca06273cb4596fe2823ba150310fade248b218bf1777275a  bundled/alpine.cuesky' | sha256sum -c -
+      - name: Verify the unchanged gallery address
+        run: |
+          set -euo pipefail
+          node --input-type=module -e 'import {officialCenter,releaseAddress} from "./community/gallery/sources.mjs"; console.log(JSON.stringify({url:releaseAddress(officialCenter+"wallpapers/")}))' > bundled/feed.json
+          test "$(wc -c < bundled/feed.json)" -eq 55
           echo '53b1040106e5b9b78df3a800b43d390c9617e1df3187ffa985787a3b1dd2be59  bundled/feed.json' | sha256sum -c -
       - name: Verify image metadata, health and runtime
         env:

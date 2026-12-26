@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS = (
     'isolated_socket', 'signature_install', 'gateway_http', 'gateway_https',
-    'admin_setup_login', 'nonadmin_denied', 'member_desktop_relogin',
+    'admin_setup_login', 'nonadmin_denied', 'default_desktop_relogin',
     'music_grant_revoke', 'wallpaper_check', 'stop_restart',
     'upgrade_preserves_data', 'backup_restore', 'uninstall_keep_and_remove',
 )

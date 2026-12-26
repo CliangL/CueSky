@@ -1,3 +1,4 @@
+import { lakeForcing } from "../web/landscape/lake-gusts.js";
 import { openForecast } from "../web/openForecast.js";
 import { weatherMode, weatherTitle } from "../web/weatherInput.js";
 import { weatherReceivedAt, weatherStore } from "../web/weatherStore.js";
@@ -7,6 +8,27 @@ import assert from "node:assert/strict";
 import {createEnvironment,createEnvironmentTrack} from "../web/environment.js";
 
 const config={city:"成都",lat:30.67,lon:104.06,landscape:true};
+test("weather cards and sky reject the same bad readings, keep zeros and report missing detail", async (t) => {
+  const raw = {source:"open-meteo", weather_code:1, temperature_2m:-3,
+    wind_speed_10m:-1, cloud_cover:130, relative_humidity_2m:102,
+    cloud_cover_high:0, wind_speed_300hPa:0, elevation:-2, detail:"basic"};
+  const store = weatherStore(async () => raw, new EventTarget());
+  t.after(store.subscribe("city", () => {}));
+  await new Promise(resolve => setImmediate(resolve));
+  const live = store.snapshot("city");
+  assert.equal(live.temperature_2m, -3);
+  assert.equal(live.elevation, -2);
+  assert.equal(live.cloud_cover_high, 0);
+  assert.equal(live.wind_speed_300hPa, 0);
+  for (const key of ["wind_speed_10m", "cloud_cover", "relative_humidity_2m"])
+    assert.equal(live[key], null);
+  assert.equal(raw.wind_speed_10m, -1);
+  assert.match(weatherTitle(live), /基础/);
+  assert.match(weatherTitle({...live, detail:"layers"}), /光照估算/);
+  assert.match(weatherTitle({source:"met-norway",wind_speed_10m:3}), /高空风缺测/);
+  assert.doesNotMatch(weatherTitle({...live, detail:undefined}), /高空风缺测/);
+  assert.match(weatherTitle({...live, detail:undefined, wind_speed_300hPa:55}), /高空风缺测/);
+});
 function frame(time, changes={}, preview=false) {
   const now=Date.parse("2026-"+time+":00+08:00");
   const live={mode:"晴天",timezone:"Asia/Shanghai",cloud_cover:12,temperature_2m:22,...changes};
@@ -222,6 +244,29 @@ function sampleInput(live, map = {}) {
   });
   return createEnvironmentTrack()(options, profile, map, localNow, 0, false);
 }
+
+test("missing and calm winds animate only the lake, including a zero preview slider", () => {
+  const calm = { wind_speed_10m: 0, wind_gusts_10m: 0, wind_direction_10m: 90 };
+  const missing = sampleInput(null);
+  const still = frame("07-15T12:00", calm);
+  const preview = frame("07-15T12:00", calm, true);
+  assert.equal(missing.observation.readings.wind_speed_10m, null);
+  for (const scene of [missing, still, preview]) {
+    const c = scene.value;
+    assert.equal(Math.hypot(c.windEast, c.windNorth, c.lowWindEast, c.lowWindNorth), 0);
+    const lake = lakeForcing(c, c.bearing);
+    assert.ok(Math.abs(lake.mean - 10) < 1e-8);
+    assert.ok(lake.peak > lake.mean && lake.directional > 0);
+  }
+  for (const scene of [still, preview])
+    assert.equal(scene.observation.readings.wind_speed_10m, 0);
+  const wind = (speed, gust) => lakeForcing(frame("07-15T12:00", {
+    ...calm, wind_speed_10m: speed, wind_gusts_10m: gust,
+  }).value, 180);
+  assert.equal(wind(0, 24).peak, 24);
+  assert.equal(wind(2, 4).mean, 2);
+  assert.equal(wind(18, 26).peak, 26);
+});
 
 test("same input across templates: code 1 keeps measured cover, three pressure winds and zero irradiance", () => {
   for (const is_day of [0, 1])

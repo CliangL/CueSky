@@ -1,0 +1,104 @@
+.weatherClock {
+  position: relative;
+  max-width: 100%;
+}
+.weatherCredit {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  color: inherit;
+  flex: none;
+}
+.weatherClock > .weatherCredit {
+  position: absolute;
+  left: 100%;
+  top: 53%;
+  padding: 3px;
+  color: white;
+  filter: drop-shadow(0 1px 2px #00153080);
+}
+.conditions .weatherCredit {
+  margin-inline-start: 4px;
+}
+.widget.forecast .weatherEmpty {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  margin: 0;
+  font-size: 1.5em;
+}
+.prefRow.cueContact {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.cueContact > span {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.cueContact .cueRepoURL {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  user-select: text;
+}
+.cueGroupNumber {
+  -webkit-user-select: all;
+  user-select: all;
+  font-variant-numeric: tabular-nums;
+}
+.cueContact button.pill {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+
+.feedList .feedRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34%) auto;
+  align-items: center;
+  gap: 10px;
+}
+.feedList .feedRow:last-child {
+  border: 0;
+  padding-bottom: 2px;
+}
+.feedRow > span {
+  overflow-wrap: anywhere;
+}
+.feedRow small {
+  display: block;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.feedRow input {
+  min-width: 0;
+  width: 100%;
+}
+.feedRow button {
+  grid-column: 3;
+  min-height: 34px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.feedList > button {
+  justify-self: end;
+}
+@media (pointer: coarse) {
+  .feedList button {
+    min-height: 44px;
+  }
+}
+
+.gridPlane[data-tone="mist"],
+.gridPlane[data-tone="night"] {
+  border-radius: 20px;
+  background: rgb(235 248 255 / 18%);
+  box-shadow: 0 0 0 9px rgb(235 248 255 / 18%);
+}
+.gridPlane[data-tone="night"] {
+  background: rgb(8 20 36 / 38%);
+  box-shadow: 0 0 0 9px rgb(8 20 36 / 38%);
+}

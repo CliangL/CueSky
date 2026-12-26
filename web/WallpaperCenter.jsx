@@ -143,9 +143,14 @@ export function GalleryActivity({ children, modal, open, changed, notify, enable
   const [task, set] = useState(null);
   const [revision, reload] = React.useReducer(n => n + 1, 0);
   const current = useRef(null), actions = useRef({}), sequence = useRef(0);
+  const scope = useRef(0);
+  React.useLayoutEffect(() => {
+    if (!enabled) { current.current = null; set(null); }
+    return () => { scope.current++; };
+  }, [enabled]);
   actions.current = { changed, notify };
   const observe = React.useCallback(job => {
-    if (job && !job.key) return;
+    if (job && (!enabled || !job.key)) return;
     // While the NAS resolves its signed entry, keep the selected card visible.
     const prior = current.current;
     if (job?.action === "install" && prior?.action === "install" &&
@@ -154,13 +159,15 @@ export function GalleryActivity({ children, modal, open, changed, notify, enable
     }
     current.current = job;
     set(job);
-  }, []);
+  }, [enabled]);
   const finish = React.useCallback(async (job, message) => {
     if (current.current?.key !== job.key) return;
+    const generation = scope.current;
     observe(null);
     if (job.action === "install") {
       try { if (job.phase !== "failed") await actions.current.changed(); }
       catch { message = "请刷新页面以更新壁纸列表"; }
+      if (generation !== scope.current || current.current) return;
       actions.current.notify(message || "壁纸已安装");
     }
     reload();
@@ -169,41 +176,47 @@ export function GalleryActivity({ children, modal, open, changed, notify, enable
     if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
-    let timer, reading = false;
+    let timer, reading = false, misses = 0;
     async function read() {
       if (reading || signal.aborted) return;
       clearTimeout(timer);
       reading = true;
       const before = current.current;
+      let retry = false;
       try {
         const res = await fetch(appPath("/api/gallery/progress"), { cache:"no-store", redirect:"error",
           signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-        if ([401,403,404].includes(res.status)) { if (!signal.aborted) observe(null); return; }
+        if ([401,403,404].includes(res.status)) { if (!signal.aborted && current.current === before) observe(null); return; }
         if (!res.ok) throw Error();
         const { operation, latest } = await res.json();
         if (signal.aborted || current.current !== before) return;
+        misses = 0;
         if (operation) {
           if (before?.local && operation.action !== "install") return;
           if (before && !before.local && before.key !== operation.key)
             await finish(before, latest?.key === before.key && latest.phase === "complete" ? "" : "壁纸任务已结束");
-          if (!signal.aborted) observe(operation);
+          if (!signal.aborted && (!current.current || current.current === before)) observe(operation);
         } else if (before && !before.local) {
           const result = latest?.key === before.key ? latest.phase : null;
           await finish({ ...before, phase: result }, result === "complete" ? "" : result === "failed" ? "壁纸下载或校验失败，请重试" : "壁纸任务已结束，请核对安装状态");
         }
       } catch {
+        // An interrupted first read has no task yet. Retry briefly, then wait for connectivity.
+        retry = !before && ++misses <= 3;
         if (before && current.current === before && !signal.aborted) observe({ ...before, offline:true });
       } finally {
         reading = false;
-        if (!signal.aborted && current.current) timer = setTimeout(read, current.current.offline ? 2000 : 700);
+        if (!signal.aborted && (current.current || retry))
+          timer = setTimeout(read, retry || current.current.offline ? 2000 : 700);
       }
     }
     read();
+    window.addEventListener("online",read);
     document.addEventListener("visibilitychange",read);
-    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange",read); };
+    return () => { controller.abort(); clearTimeout(timer); window.removeEventListener("online",read); document.removeEventListener("visibilitychange",read); };
   }, [enabled, !!task, observe, finish]);
   async function install(item, token) {
-    if (current.current) return;
+    if (!enabled || current.current) return;
     const job = { key: "starting-" + ++sequence.current, local:true, action:"install", id:item.id, title:item.title,
       phase:"prepare", done:0, total:item.bytes };
     observe(job);
@@ -220,7 +233,7 @@ export function GalleryActivity({ children, modal, open, changed, notify, enable
   }
   return <Activity.Provider value={{ task, observe, revision, install }}>
     {children}
-    {task?.action === "install" && (modal?.type || modal) !== "look" &&
+    {enabled && task?.action === "install" && (modal?.type || modal) !== "look" &&
       <button type="button" className="wcFloating" disabled={!!modal} onClick={() => open("look")}>
         <TransferStatus task={task}/>
       </button>}

@@ -1,4 +1,4 @@
-import { weatherTitle } from "./weatherInput.js";
+import { WeatherCredit } from "./DesktopControls.jsx";
 import { previewOnly } from "../preview/full/runtime.js";
 import { appPath } from "./appPath.js";
 import React, { useState, useEffect, useRef } from "react";
@@ -45,7 +45,7 @@ const emptyFeeds = [];
 export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
   const fixed=feeds.find(f=>f.url===w.feed);
   const lock=fixed?2:w.feed==="weibo"?0:w.feed==="news"?1:null;
-  const shelf="cuesky.read."+(data.profileId || (data.ownerDesktop ? "owner" : "local"));
+  const shelf="cuesky.read."+(data.ownerDesktop ? "owner" : "local");
   const read=()=>{try{return new Set(JSON.parse(localStorage.getItem(shelf)||"[]"))}catch{return new Set()}};
   const [seen,setSeen]=useState(read);
   useEffect(()=>{const refresh=()=>setSeen(read());
@@ -377,7 +377,7 @@ function useSongIds(key, limit) {
 }
 
 export function useMusic(d, notify) {
-  const scope = d.profileId || (d.ownerDesktop ? "owner" : previewOnly ? "preview" : "guest");
+  const scope = d.ownerDesktop ? "owner" : previewOnly ? "preview" : "guest";
   const [history, remember] = useSongIds("cuesky.history." + scope, 100);
   const [favorites, star] = useSongIds("cuesky.favorites." + scope, 10000);
   const audio = useRef(null),
@@ -388,14 +388,14 @@ export function useMusic(d, notify) {
     [random, shuffle] = useState(false);
   const [nas, setNas] = useState([]);
   useEffect(() => {
-    if (!d.profileId && !d.ownerDesktop) return;
+    if (!d.ownerDesktop) return;
     const ctrl = new AbortController();
     fetch(appPath("/api/music"), {signal:ctrl.signal,cache:"no-store",redirect:"error"})
       .then(r => r.ok ? r.json() : null).then(data => {
         if (!ctrl.signal.aborted && data?.songs) setNas(data.songs.map(t=>({...t,src:appPath(t.stream)})));
       }).catch(()=>{});
     return ()=>ctrl.abort();
-  },[d.profileId,d.ownerDesktop]);
+  },[d.ownerDesktop]);
   const tracks = React.useMemo(() => [
     ...(d.tracks || []).filter(song => song.src?.startsWith("blob:")), ...nas,
   ], [d.tracks, nas]);
@@ -1069,11 +1069,11 @@ function Forecast({ w, size }) {
   const range = Math.max(1, high - low);
   const Weather = weatherIcon(forecast);
   return (
-    <div className="glass widget forecast" data-weather={forecast?.mode} title={weatherTitle(forecast)}>
+    <div className="glass widget forecast" data-weather={forecast?.mode}>
       <div className="weatherCity">
-        <MapPin size={15} />
+        <WeatherCredit data={forecast}><MapPin size={15} /></WeatherCredit>
         <span>{w.title || w.city || "天气"}</span>
-        {forecast?.stale && <small>缓存</small>}
+        {forecast?.stale && <small>{forecast.time?.slice(11, 16)}</small>}
         {size === "s" && forecast && <Weather size={22} strokeWidth={1.65} />}
       </div>
       {forecast ? (
@@ -1141,16 +1141,12 @@ function Forecast({ w, size }) {
           )}
         </>
       ) : (
-        <p role="status">
+        <p className="weatherEmpty" role="status">
           {notice?.retry ? (
-            <button type="button" onClick={() => retryWeather(w)}>
-              {notice.label} · 点击重试
+            <button type="button" aria-label="刷新天气" onClick={() => retryWeather(w)}>
+              <RefreshCw size={16} />
             </button>
-          ) : (
-            <span title={notice?.detail}>
-              {notice ? "天气" + notice.label : "正在更新天气…"}
-            </span>
-          )}
+          ) : "—"}
         </p>
       )}
     </div>

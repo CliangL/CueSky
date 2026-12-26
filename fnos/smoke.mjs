@@ -15,10 +15,17 @@ export async function smoke(socketPath, restart) {
     Object.defineProperty(globalThis, key, { configurable: true, value, writable: true });
   }
   const storage = new Map(), cookies = new Map(), calls = [];
-  let admin = true, forwardOrigin = false, conflicting = false;
+  let uid = "1000", admin = true, forwardOrigin = false, conflicting = false;
   stub("location", { origin });
   stub("document", { querySelector: sel => sel === 'meta[name="cuesky-prefix"]' ? { content: prefix } : null });
-  stub("localStorage", { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v) });
+  const retired = "cuesky.profile.v1.00000000-0000-4000-8000-000000000001";
+  storage.set(retired, "retired");
+  storage.set("unrelated", "keep");
+  stub("localStorage", {
+    get length() { return storage.size; },
+    key: i => [...storage.keys()][i] ?? null, removeItem: k => storage.delete(k),
+    getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v),
+  });
   stub("fetch", (path, options = {}) => new Promise((resolve, reject) => {
     assert(path.startsWith(prefix + "/"));
     const { method = "GET", signal, headers = {}, body } = options;
@@ -27,7 +34,7 @@ export async function smoke(socketPath, restart) {
       headers: { ...headers, host: "example.invalid", referer: origin + prefix,
         ...(forwardOrigin && method === "POST" && { origin }),
         ...(conflicting && method === "POST" && {origin: "https://preview.invalid"}),
-        "x-trim-userid": admin ? "1000" : "1001", "x-trim-isadmin": String(admin),
+        "x-trim-userid": uid, "x-trim-isadmin": String(admin),
         cookie: [...cookies.values()].join("; ") } }, res => {
       for (const row of res.headers["set-cookie"] ?? []) {
         const pair = row.split(";")[0];
@@ -54,7 +61,7 @@ export async function smoke(socketPath, restart) {
     assert.equal(galleryThumbnail({ wall }), prefix + thumbnail);
     assert.equal(galleryThumbnail({ wall: "" }), prefix + "/lake.png");
     assert.equal(galleryThumbnail({ wall: "blob:local" }), "blob:local");
-    const { demoApi, syncDesktop, exportUserBackup, readUserBackup, restoreRoster } = await import("../preview/full/runtime.js");
+    const { demoApi, syncDesktop, exportUserBackup, readUserBackup } = await import("../preview/full/runtime.js");
     const { musicRequest } = await import("../web/musicLibrary.js");
     const api = async (path, body) => {
       const res = body ? await postApi("/api/" + path, body) : await fetch(appPath("/api/" + path));
@@ -64,7 +71,10 @@ export async function smoke(socketPath, restart) {
     assert.equal((await api("account")).initialized, false);
     const secret = () => randomBytes(20).toString("hex");
     const owner = { password: secret() };
-    const member = { name: "Smoke", role: "user", password: secret(), remember: true };
+    admin = false;
+    assert.equal((await api("account")).canSetup, false);
+    assert.equal((await postApi("/api/account/setup", owner)).status, 403);
+    admin = true;
     assert.equal((await api("account/setup", owner)).authenticated, true);
     // Use the real prefixed endpoint. A private home must recheck the
     // session even with a valid validator from an earlier authorized read.
@@ -113,44 +123,32 @@ export async function smoke(socketPath, restart) {
       assert.equal(gallery.status, 409);
       assert.equal((await gallery.json()).error, "服务尚未配置壁纸源");
     }
-    const { members } = await api("profile/create", member);
-    const id = members[0].id;
+    for (const path of ["profile", "profile/roster", "profile/login", "profile/create"]) {
+      assert.equal((await fetch(appPath("/api/" + path))).status, 404);
+      await assert.rejects(postApi("/api/" + path, {}), /无效的写入接口/);
+    }
     const folders = () => musicRequest("?folders=1");
-    const grant = { id: (await folders()).folders[0].id, target: id, enabled: true };
-    await musicRequest("/link", grant);
-    const primary = await demoApi("state");
-    assert.equal(primary._sync.revision, 0);
-    assert.equal(primary.syncMode, undefined);
-    const backup = readUserBackup(await exportUserBackup(primary));
-    assert.deepEqual(backup.members, [{name:member.name,role:"user",disabled:false}]);
-    const addition = {name:"Recovered",role:"admin",disabled:false};
-    const rows = [{...backup.members[0],role:"admin"}, addition];
+    const library = await folders();
+    assert.equal(library.users, undefined);
+    assert.equal(library.folders[0].assigned, undefined);
+    const grant = { id: library.folders[0].id, enabled: true };
     conflicting = true;
-    await assert.rejects(restoreRoster(rows));
-    conflicting = false;
-    assert.equal((await postApi("/api/profile/roster", {members:[addition,addition]})).status,400);
-    assert.equal((await postApi("/api/profile/roster", {members:[{...addition,hash:"x"}]})).status,400);
-    assert.deepEqual((await api("profile/roster")).members,backup.members);
-    assert.deepEqual(await restoreRoster(rows), {added:1,kept:1});
-    assert.deepEqual(await restoreRoster(rows), {added:0,kept:2});
-    assert.equal((await api("profile")).members.find(m=>m.name===member.name).id,id);
-    assert(primary.ownerDesktop && !primary.profileId);
-    const modified = await demoApi("state", { ...primary, engine: "Bing" }, "PUT");
-    const synced = await syncDesktop(modified);
-    assert.equal(synced.notice, "");
-    assert.equal(synced.state._sync.revision, 1);
-    assert.equal((await api("profile/desktop")).doc.desktop.engine, "Bing");
-    const ownerCookies = new Map(cookies);
-    cookies.clear();
-    admin = false;
-    assert.equal((await api("profile/login", member)).user.id, id);
-    assert.equal((await folders()).folders.length, 1);
     assert.equal((await postApi("/api/music/link", grant)).status, 403);
+    conflicting = false;
+    assert.equal((await folders()).folders[0].active, false);
+    await musicRequest("/link", grant);
+    assert.equal((await folders()).folders[0].active, true);
+
     const state = await demoApi("state");
-    assert.equal(state.profileId, id);
-    assert.equal((await fetch(appPath("/api/profile/roster"))).status,403);
-    assert.equal((await postApi("/api/profile/roster",{members:rows})).status,403);
-    assert.deepEqual(readUserBackup(await exportUserBackup(state)).members,[]);
+    assert(state.ownerDesktop && !state.profileId);
+    assert.equal(storage.has(retired), false);
+    assert.equal(storage.get("unrelated"), "keep");
+    assert.equal(state._sync.revision, 0);
+    assert.equal(state.syncMode, undefined);
+    const exported = await exportUserBackup(state);
+    assert.deepEqual(Object.keys(JSON.parse(exported)).sort(), ["checksum", "desktop", "format", "icons", "scene"]);
+    assert.equal(readUserBackup(exported).members, undefined);
+    assert(!exported.includes(owner.password));
     const item = { id: "test1", name: "收藏验收", url: "https://example.com/", lan:"http://localhost:8080/", group: "QA" };
     let current = state;
     for (const revision of [0, 1]) {
@@ -160,7 +158,7 @@ export async function smoke(socketPath, restart) {
       assert.equal(feeds.length, 1 - revision);
       const items = [{ ...item, group, name: item.name + revision }];
       if (!revision) items.push({ ...item, id: "test2", name: "待删除" });
-      const edited = await demoApi("state", { ...current, groups: [group], items, feeds }, "PUT");
+      const edited = await demoApi("state", { ...current, engine: "Bing", groups: [group], items, feeds }, "PUT");
       calls.length = 0;
       const result = await syncDesktop(edited);
       assert.equal(result?.notice, "");
@@ -168,20 +166,39 @@ export async function smoke(socketPath, restart) {
       assert.deepEqual(calls.map(c => c.method + " " + c.path), [
         "GET /api/profile/desktop", "GET /api/gateway/write-token", "POST /api/profile/desktop", "GET /api/profile/desktop",
       ]);
-      assert.equal(calls[0].version, id + "." + revision);
+      assert.equal(calls[0].version, "owner." + revision);
       assert(calls[1].signal && calls[1].signal === calls[2].signal);
       if (revision === 0 && restart) {
         await restart();
         const afterRestart = await api("profile/desktop");
-        assert.equal(afterRestart.user?.id, id);
+        assert.equal(afterRestart.owner, true);
+        assert.equal((await api("account")).remember, true);
+        assert.equal((await folders()).folders[0].active, true);
         assert.equal(afterRestart.revision, 1);
         await checkOpeningAccess(true);
       }
-      await api("profile/logout", {});
-      assert.equal((await api("profile/desktop")).user, null);
-      await api("profile/login", member);
+      // The cookie alone cannot carry a session across a gateway identity or role change.
+      if (revision === 0) uid = "1001";
+      else admin = false;
+      assert.equal((await api("account")).authenticated, false);
+      assert.deepEqual(await api("profile/desktop"), { user: null });
+      assert.equal((await fetch(appPath("/api/music"))).status, 401);
+      if (!admin) assert.equal((await postApi("/api/account/login", owner)).status, 403);
+      uid = "1000";
+      admin = true;
+      assert.equal((await api("account")).authenticated, true);
+      await api("account/logout", {});
+      assert.deepEqual(await api("profile/desktop"), { user: null });
+      assert.equal((await postApi("/api/profile/desktop", { id: "owner", revision: revision + 1 })).status, 401);
+      assert.equal((await fetch(appPath("/api/music"))).status, 401);
+      assert.equal((await postApi("/api/music/link", grant)).status, 401);
+      const guest = await demoApi("state");
+      assert(!guest.ownerDesktop && !guest._sync && !guest.items.some(i => i.id === item.id));
+      assert.equal((await api("account/login", { ...owner, remember: true })).authenticated, true);
       storage.clear();
       current = await demoApi("state");
+      assert(current.ownerDesktop && !current.profileId);
+      assert.equal(current.engine, "Bing");
       assert.equal(current._sync.revision, revision + 1);
       assert.equal(current.items[0].name, item.name + revision);
       assert.equal(current.items[0].group, group);
@@ -190,35 +207,11 @@ export async function smoke(socketPath, restart) {
       assert.deepEqual(current.groups, [group]);
       assert.deepEqual(current.feeds, feeds);
     }
-    await api("profile/logout", {});
-    admin = true;
-    cookies.clear();
-    for (const [k,v] of ownerCookies) cookies.set(k,v);
-    const ownerSession = await api("account");
-    assert(ownerSession.authenticated && ownerSession.remember);
-    storage.clear();
-    assert.deepEqual((await api("profile/roster")).members,[{...addition, disabled:true}, ...backup.members]);
-    const ownerRestored = await demoApi("state");
-    assert(ownerRestored.ownerDesktop && !ownerRestored.profileId);
-    assert.equal(ownerRestored.engine, "Bing");
-    assert.equal(ownerRestored._sync.revision, 1);
-    const restoredAdmin = (await api("profile")).members.find(m=>m.name===addition.name);
-    assert(restoredAdmin.disabled && restoredAdmin.role === "admin");
-    const recovered = {name:addition.name,password:secret()};
-    await api("profile/reset",{id:restoredAdmin.id,password:recovered.password});
     await musicRequest("/link", { ...grant, enabled: false });
+    assert.equal((await folders()).folders[0].active, false);
     if (refs.length) await api("account/access", { publicHome: false });
-    await api("account/logout", {});
-    cookies.clear();
-    admin = false;
-    await api("profile/login", recovered);
-    assert.equal((await fetch(appPath("/api/profile/roster"))).status,403);
-    assert.equal((await postApi("/api/profile/roster",{members:rows})).status,403);
-    await api("profile/logout", {});
-    await api("profile/login", member);
-    assert.equal((await folders()).folders.length, 0);
     await checkOpeningAccess(true);
-    await api("profile/logout", {});
+    await api("account/logout", {});
     await checkOpeningAccess(false);
     return refs.length;
   } finally {
@@ -238,5 +231,5 @@ if (import.meta.main) {
     for (const op of ["stop", "start", "status"]) execFileSync("./cmd/main", [op]);
   });
   console.log("Opening transfers checked:", checked);
-  console.log("PASS: isolated socket, accounts, member permissions, music, desktop sync, restart and re-login");
+  console.log("PASS: isolated socket, default user, guest isolation, music, desktop sync, restart and re-login");
 }

@@ -27,7 +27,7 @@ const write = (k, v) => {
 const Lan = createContext(null);
 export const NetworkPreference = Lan.Provider;
 export function useLan(data) {
-  const prefix=data.profileId ? data.profileId+"." : data.ownerDesktop ? "owner." : "";
+  const prefix=data.ownerDesktop ? "owner." : "";
   const [overrides,update]=useState(()=>{
     try { return Object.fromEntries(Object.entries(JSON.parse(read(prefix+"services")||"{}")).filter(([,m])=>modes.some(([v])=>v===m))); }
     catch { return {}; }

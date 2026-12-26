@@ -27,7 +27,6 @@ import {
   X,
 } from "lucide-react";
 import Atmosphere from "./Atmosphere";
-import { wallpaper } from "./wallpaper";
 import {
   previewDay,
   previewReading,
@@ -376,11 +375,7 @@ function Controls({ config, mobile, show, saveSet, exit }) {
             {custom && (
               <div className="sceneChoice">
                 <span>
-                  {alpine
-                    ? "内置壁纸"
-                    : wallpaper(style, mobile).sky
-                      ? "当前壁纸"
-                      : "当前壁纸仅支持通用天气"}
+                  {alpine ? "内置壁纸" : "当前壁纸"}
                 </span>
                 <button onClick={() => setAlpine(!alpine)}>
                   {alpine ? "切回当前壁纸" : "预览内置壁纸"}

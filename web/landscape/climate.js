@@ -98,7 +98,7 @@ function sky(lat, lon, epochMs) {
 }
 
 // Wind bearings are the source direction. Use east/north motion in km/h.
-const velocity = (speed, heading) => [
+export const velocity = (speed, heading) => [
   -sin(heading) * speed || 0,
   -cos(heading) * speed || 0,
 ];

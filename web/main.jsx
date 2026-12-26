@@ -1,4 +1,4 @@
-import { weatherTitle } from "./weatherInput.js";
+import { useDesktopHistory, useScheduledScene, WeatherCredit } from "./DesktopControls.jsx";
 import { fastCatalogue, installed as openings } from "./landscape/opening-index.js";
 import { publicConfig } from "../preview/full/catalog.js";
 import { appPath, appRoute } from "./appPath.js";
@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { api, pad, uid, valid, engines, readAccount, sessionChanges } from "./lib";
 import {
-  activeScene, desktopState, layoutSnapshot, applyLayout,
+  desktopState,
   makeLayout,
   nextIconCell,
   clamp,
@@ -66,7 +66,7 @@ const brand = (
     <img src={cueSkyLogo} alt="CueSky" width="751" height="212" />
   </span>
 );
-function Clock({ live, notice, c }) {
+function Clock({ live, c }) {
   const [date, set] = useState(new Date());
   useEffect(() => {
     const t = setInterval(() => set(new Date()), 1000);
@@ -83,22 +83,17 @@ function Clock({ live, notice, c }) {
         </div>
         <span
           className="clockWeather" data-weather-source={live?.source}
-          title={[notice?.detail, weatherTitle(live)].filter(Boolean).join(" · ") || undefined}
         >
-          <Icon
+          {live && <Icon
             size={21}
             strokeWidth={1.9}
             className={
               live?.mode === "晴天" && live.is_day !== 0 ? "daySun" : undefined
             }
-          />
+          />}
           <b title={c.city}>{c.city || "杭州"}</b> {live?.mode}{" "}
-          {live?.temperature_2m != null
-            ? Math.round(live.temperature_2m) + "°"
-            : live === undefined
-              ? "获取天气…"
-              : notice?.label || "暂不可用"}
-          {live?.stale && " · 上次"}
+          {live?.temperature_2m != null ? Math.round(live.temperature_2m) + "°" : "—"}
+          {live?.stale && <small>{live.time?.slice(11, 16)}</small>}
           <ChevronDown size={14} />
         </span>
       </div>
@@ -111,20 +106,23 @@ function WeatherButton({ live, notice, current, mobile, settings, busy }) {
   const [expanded, show] = useState(false);
   return (
     <>
-      <button
-        ref={anchor}
-        className="when"
-        title="切换城市"
-        aria-haspopup="dialog"
-        aria-expanded={expanded}
-        onClick={() => {
-          if (expanded) return show(false);
-          if (notice?.retry) retryWeather(current);
-          show(true);
-        }}
-      >
-        <Clock live={live} notice={notice} c={current} />
-      </button>
+      <div className="weatherClock">
+        <button
+          ref={anchor}
+          className="when"
+          title="切换城市"
+          aria-haspopup="dialog"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (expanded) return show(false);
+            if (notice?.retry) retryWeather(current);
+            show(true);
+          }}
+        >
+          <Clock live={live} c={current} />
+        </button>
+        <WeatherCredit data={live} />
+      </div>
       {expanded && (
         <CityPopover
           mobile={mobile}
@@ -326,7 +324,7 @@ function Desktop({ initial, locked }) {
     timeout.current = setTimeout(() => toast(""), 3600);
   };
   const network = useLan(d);
-  const connections = useDeviceConnections(d.profileId || (d.ownerDesktop ? "owner" : ""));
+  const connections = useDeviceConnections(d.ownerDesktop);
   const connection = connections[page - 1];
   useEffect(() => {
     if (page && !connection?.enabled) go(0);
@@ -335,22 +333,10 @@ function Desktop({ initial, locked }) {
     c = d.config || {},
     place = preview || c,
     { live, notice } = useWeather(place.lat, place.lon),
-    [hour,setHour]=useState(()=>new Date().getHours()),
-    current = React.useMemo(() => {
-      const scene = preview || activeScene(c, wallpapers, live, hour);
-      return mobile ? phoneScene(scene, wallpapers) : scene;
-    }, [preview, mobile, c, wallpapers, live, hour]),
+    current = useScheduledScene(c, wallpapers, live, preview, mobile ? phoneScene : null),
     widgets = mobile ? [] : d.widgets,
     device = mobile ? "phone" : width <= 970 ? "tablet" : "desk",
     key = device + "-" + tab;
-  useEffect(()=>{
-    if (!c.autoScenes) return;
-    const check=()=>setHour(new Date().getHours());
-    check();
-    const id=setInterval(check,15000);
-    document.addEventListener("visibilitychange",check);
-    return ()=>{clearInterval(id);document.removeEventListener("visibilitychange",check)};
-  },[c.autoScenes]);
   useDesktopIdle(
     page || edit || modal || busy || msg ? 0 : idleSeconds(c.idleSeconds),
   );
@@ -405,15 +391,15 @@ function Desktop({ initial, locked }) {
     return () => window.removeEventListener("keydown", keys);
   }, [modal]);
   useEffect(() => {
-    if (!d.profileId && !d.ownerDesktop) return;
+    if (!d.ownerDesktop) return;
     const verify = async () => {
       const account = await readAccount();
-      if (account && (d.profileId ? account.memberId !== d.profileId : !account.authenticated || account.memberId)) location.reload();
+      if (account && !account.authenticated) location.reload();
     };
     const timer = setInterval(verify, 15000);
     document.addEventListener("visibilitychange",verify);
     return () => {clearInterval(timer);document.removeEventListener("visibilitychange",verify);};
-  }, [d.profileId, d.ownerDesktop]);
+  }, [d.ownerDesktop]);
   const liveState=useRef(null);
   liveState.current={d,edit,busy,modal};
   async function refreshDesktop(choice) {
@@ -522,30 +508,8 @@ function Desktop({ initial, locked }) {
     move(null);
     drag.current = null;
   };
-  const [past,remember] = useState([]);
-  const [future,replay] = useState([]);
-  function clearHistory(){remember([]); replay([])}
-  function arrange(next) {
-    if (next.items.length!==d.items.length) clearHistory();
-    else {remember(list=>[...list.slice(-49),layoutSnapshot(d)]); replay([])}
-    set(next);
-  }
-  function travel(forward){
-    const from=forward?future:past;
-    if (!from.length || busy || moving) return;
-    (forward?remember:replay)(list=>[...list,layoutSnapshot(d)]);
-    (forward?replay:remember)(from.slice(0,-1));
-    set(applyLayout(d,from.at(-1)));
-    resetTools();
-  }
-  useEffect(()=>{
-    if (!edit || modal) return;
-    function shortcut(e){
-      if ((!e.metaKey&&!e.ctrlKey)||e.key.toLowerCase()!=="z"||e.target.closest("input,textarea,[contenteditable]")) return;
-      e.preventDefault();travel(e.shiftKey)
-    }
-    window.addEventListener("keydown",shortcut);
-    return ()=>window.removeEventListener("keydown",shortcut)
+  const { arrange, clearHistory, historyButtons } = useDesktopHistory({
+    d, set, edit, modal, busy, moving, resetTools,
   });
   function store(next, extra = {}) {
     arrange({
@@ -977,10 +941,7 @@ function Desktop({ initial, locked }) {
       <div className="row actions">
         {edit ? (
           <>
-            {!mobile && <>
-              <button disabled={!past.length || busy} onClick={()=>travel(false)} title="撤销布局 (Ctrl/⌘ Z)">撤销</button>
-              <button disabled={!future.length || busy} onClick={()=>travel(true)} title="重做布局 (Ctrl/⌘ Shift Z)">重做</button>
-            </>}
+            {!mobile && historyButtons}
             <button className={phoneEdit ? "pill" : undefined} onClick={cancel}>
               取消
             </button>
@@ -1300,7 +1261,7 @@ const accountPage = /^\/login\/?$/.test(appRoute());
 async function verifySession(force=false) {
   const state = await readAccount();
   if (!state) return;
-  if (!state.authenticated && !state.memberId && !state.publicHome && !accountPage)
+  if (!state.authenticated && !state.publicHome && !accountPage)
     location.replace(appPath("/login"));
   else if (force || accountPage) location.reload();
 }
