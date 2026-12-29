@@ -20,6 +20,12 @@ permissions:
   contents: read
   packages: write
 
+# Configure only after the owner has created the two private container
+# packages and granted this workflow access. No implicit package creation.
+env:
+  STAGING_COMMUNITY: ${{ vars.CUESKY_STAGING_COMMUNITY }}
+  STAGING_FNOS: ${{ vars.CUESKY_STAGING_FNOS }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -54,6 +60,32 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
+      - &verify_registries
+        name: Require the two pre-existing private staging packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/registry-check.py" <<'PY'
+          import json, os, subprocess as sp
+          def fetch(path):
+              try:
+                  return json.loads(sp.run(['gh', 'api', path], capture_output=True, check=True).stdout)
+              except (ValueError, OSError, sp.CalledProcessError):
+                  raise SystemExit('Cannot verify GitHub metadata. Pre-create the private packages and grant Actions access.')
+          if os.environ.get('GITHUB_REPOSITORY') != 'CliangL/CueSky' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
+              raise SystemExit('Only the reviewed main branch can release images')
+          if fetch('repos/CliangL/CueSky/commits/main').get('sha') != os.environ['GITHUB_SHA']:
+              raise SystemExit('Reviewed source changed')
+          for role, package in [('COMMUNITY', 'cuesky'), ('FNOS', 'cuesky-fnos')]:
+              if os.environ.get('STAGING_' + role) != package + '-staging':
+                  raise SystemExit('Configure CUESKY_STAGING_' + role + ' as ' + package + '-staging before use')
+              for name, visibility in [(package + '-staging', 'private'), (package, 'public')]:
+                  meta = fetch('users/CliangL/packages/container/' + name)
+                  if (meta.get('package_type'), meta.get('name'), meta.get('owner', {}).get('login'), meta.get('visibility')) != ('container', name, 'CliangL', visibility):
+                      raise SystemExit('Require existing ' + visibility + ' package ' + name + ' and Actions access')
+          PY
+          python3 "$RUNNER_TEMP/registry-check.py"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -95,16 +127,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build candidates, test locally, then push only batch tags
+      - name: Test locally, then push batch tags to private staging only
         env:
+          GH_TOKEN: ${{ github.token }}
           BATCH: ${{ inputs.batch }}
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           for target in community fnos; do
-            repo=ghcr.io/cliangl/cuesky
-            if [ "$target" = fnos ]; then repo="$repo-fnos"; fi
+            repo="ghcr.io/cliangl/$STAGING_COMMUNITY"
+            if [ "$target" = fnos ]; then repo="ghcr.io/cliangl/$STAGING_FNOS"; fi
             tag="$repo:candidate-$BATCH-$ARCH"
             docker buildx build --load --provenance=false --platform "linux/$ARCH" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.cliang.batch=$BATCH" \
@@ -120,9 +153,10 @@ jobs:
             docker exec "$cid" node -e 'const a=require("node:assert/strict"); (async()=>{const base="http://127.0.0.1:8080";a.equal((await fetch(base+"/healthz")).status,204);a.deepEqual(await (await fetch(base+"/api/runtime")).json(),{version:process.argv[1],previewOnly:true,accounts:false})})()' "$VERSION"
             docker rm -fv "$cid"
             trap - EXIT
+            python3 "$RUNNER_TEMP/registry-check.py"
             docker push "$tag"
             ref=$(docker image inspect -f '{{index .RepoDigests 0}}' "$tag")
-            [[ "$ref" =~ ^${repo}@sha256:[a-f0-9]{64}$ ]]
+            [[ "${ref%@*}" == "$repo" && "${ref#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
             printf 'CUESKY_IMAGE %s %s %s %s %s %s %s\n' "$GITHUB_RUN_ID" "$BATCH" "$GITHUB_SHA" "$VERSION" "$target" "$ARCH" "$ref"
           done
   promote:
@@ -130,6 +164,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
+      - *verify_registries
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -143,33 +178,60 @@ jobs:
         env:
           BATCH: ${{ inputs.batch }}
           REVIEWED: ${{ inputs.promote }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json,os,re,subprocess as sp
+          import hashlib,json,os,re,subprocess as sp
+          def verify_registry():
+              sp.run(['python3',os.path.join(os.environ['RUNNER_TEMP'],'registry-check.py')],check=True)
+          def no_duplicates(items):
+              if len(dict(items))!=len(items): raise SystemExit('Duplicate review key')
+              return dict(items)
+          def inspect(repo,tag,expected,allow_missing=False):
+              current=sp.run(['docker','buildx','imagetools','inspect','--raw',repo+':'+tag],capture_output=True)
+              if current.returncode:
+                  if allow_missing and re.search(rb'(manifest unknown|: not found)',current.stderr,re.I):
+                      return None
+                  raise SystemExit('Cannot verify the destination tag')
+              items=json.loads(current.stdout)['manifests']
+              found=[(m['platform']['os'],m['platform']['architecture'],m['digest']) for m in items]
+              if sorted(found)!=sorted(expected): raise SystemExit('Version conflict or unexpected platform digest')
+              return 'sha256:'+hashlib.sha256(current.stdout).hexdigest()
+          def create(tag,refs):
+              sp.run(['docker','buildx','imagetools','create','-t',tag,*refs],check=True)
+          verify_registry()
           version=json.load(open('package.json'))['version']
           if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version): raise SystemExit('Stable version required')
-          reviewed=json.loads(os.environ['REVIEWED'])
+          reviewed=json.loads(os.environ['REVIEWED'],object_pairs_hook=no_duplicates)
           if not isinstance(reviewed,dict) or len(reviewed)!=4 or len(set(reviewed.values()))!=4: raise SystemExit('Need four distinct reviewed images')
           groups={}
           for target,suffix in [('community',''),('fnos','-fnos')]:
               repo='ghcr.io/cliangl/cuesky'+suffix
+              staging='ghcr.io/cliangl/'+os.environ['STAGING_'+target.upper()]
               groups[repo]=[]
               for arch in ('amd64','arm64'):
                   digest=reviewed[target+'-'+arch]
                   if not re.fullmatch(r'sha256:[a-f0-9]{64}',digest): raise SystemExit('Invalid digest')
-                  ref=repo+'@'+digest
+                  ref=staging+'@'+digest
                   sp.run(['docker','pull','--platform','linux/'+arch,ref],check=True)
                   info=json.loads(sp.check_output(['docker','image','inspect',ref]))[0]
                   labels=info['Config']['Labels']
-                  if (info['Os'],info['Architecture'],labels['org.opencontainers.image.version'],labels['org.opencontainers.image.revision'],labels['com.cliang.batch'],labels.get('org.opencontainers.image.title')=='cuesky-fnos')!=('linux',arch,version,os.environ['GITHUB_SHA'],os.environ['BATCH'],target=='fnos'): raise SystemExit('Wrong candidate')
-                  groups[repo].append(ref)
+                  if (info['Os'],info['Architecture'],labels['org.opencontainers.image.version'],labels['org.opencontainers.image.revision'],labels['com.cliang.batch'],labels.get('org.opencontainers.image.title'))!=('linux',arch,version,os.environ['GITHUB_SHA'],os.environ['BATCH'],'cuesky-fnos' if target=='fnos' else None): raise SystemExit('Wrong candidate')
+                  groups[repo].append((arch,digest,ref))
+          expected={repo:[('linux',a,d) for a,d,_ in refs] for repo,refs in groups.items()}
+          versions={}
+          for repo in groups:
+              versions[repo]=inspect(repo,version,expected[repo],allow_missing=True)
+          # Buildx copies the two immutable manifests across repositories when
+          # creating the final index. Never tag a candidate in the public package.
           for repo,refs in groups.items():
-              current=sp.run(['docker','buildx','imagetools','inspect','--raw',repo+':'+version],capture_output=True,text=True)
-              if current.returncode:
-                  if not re.search(r'(manifest unknown|: not found)',current.stderr,re.I): raise SystemExit('Cannot establish tag availability')
-              else:
-                  old=json.loads(current.stdout)['manifests']
-                  if sorted(m['digest'] for m in old)!=sorted(r.split('@')[1] for r in refs): raise SystemExit('Version already in use')
-          for repo,refs in groups.items():
-              sp.run(['docker','buildx','imagetools','create','-t',repo+':'+version,'-t',repo+':latest',*refs],check=True)
+              if versions[repo] is None:
+                  verify_registry()
+                  if inspect(repo,version,expected[repo],allow_missing=True) is None:
+                      create(repo+':'+version,[ref for _,_,ref in refs])
+              versions[repo]=inspect(repo,version,expected[repo])
+          for repo,digest in versions.items():
+              verify_registry()
+              create(repo+':latest',[repo+'@'+digest])
+              if inspect(repo,'latest',expected[repo])!=digest: raise SystemExit('Stable index changed')
           PY

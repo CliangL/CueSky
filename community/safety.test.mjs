@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createPublicKey } from "node:crypto";
 import {
   link,
@@ -12,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { checkCommitIdentities, checkSafety } from "./safety.mjs";
+import { checkCommitIdentities, checkHistory, checkSafety } from "./safety.mjs";
 
 async function withFile(t, path, contents) {
   const root = await mkdtemp(join(tmpdir(), "kit-scan-"));
@@ -71,7 +72,7 @@ test("旧导出、测试及文档不能夹带制包、签发或发行命令", as
   await assert.rejects(checkSafety(root), /前端模块/);
 });
 
-test("只核对基线后的作者和提交者，身份错误不回显个人信息", () => {
+test("核对所有作者和提交者，身份错误不回显个人信息", () => {
   const first = ["a".repeat(40), "Example", "23+example@users.noreply.github.com",
     "Example Bot", "example-bot[bot]@users.noreply.github.com"];
   const second = ["b".repeat(40), "公开署名", "example@users.noreply.github.com",
@@ -96,7 +97,7 @@ test("完整仓库核验不能降级成归档扫描", async (t) => {
   const root = await withFile(t, "package.json", "{}");
   await assert.rejects(checkSafety(root, { requireHistory: true }), /Git 历史/);
   await mkdir(join(root, ".git"));
-  await assert.rejects(checkSafety(root), /已审基线/);
+  await assert.rejects(checkSafety(root), /完整 Git 历史/);
 });
 
 test("仅允许唯一的发行公钥，不能夹带第二段数据", async (t) => {
@@ -226,8 +227,14 @@ test("阻断目录链接与硬链接", async (t) => {
 
 const root = resolve(import.meta.dirname, "..");
 if (JSON.parse(await readFile(join(root, "package.json"))).name === "cuesky")
-  test("离线检查实际候选源码与数学样例", async () => {
-    const result = await checkSafety(root, { sourceOnly: true });
+  test("离线检查独立源码归档和数学样例", async (t) => {
+    const { cp } = await import("node:fs/promises");
+    const stage = await mkdtemp(join(tmpdir(), "cue-source-"));
+    t.after(() => rm(stage, { recursive: true, force: true }));
+    const outside = new Set([".git", "node_modules", "dist"].map(n => join(root, n)));
+    await cp(root, stage, { recursive: true, filter: p => !outside.has(p) });
+    const result = await checkSafety(stage, { sourceOnly: true });
+    assert.equal(result.commits, null);
     assert(result.client > 0 && result.pinned > 0 && !result.dist);
   });
 
@@ -270,3 +277,24 @@ for (const variant of ["community", "fnos"]) {
     `], { cwd: out, env: { NODE_ENV: "production" }, timeout: 15000 });
   });
 }
+
+test("已删除的历史文件、旁支和提交说明也要审核", async (t) => {
+  const dir = await withFile(t, "README.md", "Public note");
+  const git = (...args) => execFileSync("git", ["-c", "commit.gpgsign=false",
+    "-c", "core.hooksPath=/dev/null", ...args], {
+    cwd: dir, stdio: "pipe",
+    env: { ...process.env, GIT_AUTHOR_NAME: "CueSky", GIT_COMMITTER_NAME: "CueSky",
+      GIT_AUTHOR_EMAIL: "noreply@github.com", GIT_COMMITTER_EMAIL: "noreply@github.com" },
+  });
+  git("init", "-b", "main"); git("add", "."); git("commit", "-m", "Clean");
+  assert.equal(await checkHistory(dir), 1);
+  git("checkout", "-b", "side");
+  git("commit", "--allow-empty", "-m", "contact@example.invalid");
+  git("checkout", "main");
+  await assert.rejects(checkHistory(dir), /联系信息/);
+  git("branch", "-D", "side");
+  await writeFile(join(dir, "workshop.data"), "unreviewed");
+  git("add", "."); git("commit", "-m", "Intermediate");
+  git("rm", "workshop.data"); git("commit", "-m", "Remove");
+  await assert.rejects(checkHistory(dir), /交付清单/);
+});

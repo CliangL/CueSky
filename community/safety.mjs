@@ -2,6 +2,7 @@
 // from the exporter's copy list. Never auto-approve a new export or emit
 // matched content. Requires a clean standalone staging directory.
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -281,7 +282,7 @@ function alias(name) {
   return "web/public/" + path;
 }
 
-async function scanFile(name, absolute, info, frontend) {
+async function scanFile(name, absolute, info, frontend, archived) {
   check(
     info.isFile() &&
       info.nlink === 1 &&
@@ -302,7 +303,7 @@ async function scanFile(name, absolute, info, frontend) {
       permitted.some((re) => re.test(name)),
     "文件不在交付清单",
   );
-  const bytes = await readFile(absolute);
+  const bytes = archived ?? await readFile(absolute);
   if (pin) {
     check(sha(bytes) === pin, "静态资产与已核验样例不一致");
     return;
@@ -329,9 +330,9 @@ async function scanFile(name, absolute, info, frontend) {
   } else scanText(text);
 }
 
-// The last reviewed public tip. Never infer the boundary from a mutable
-// tracking ref, checkout depth, the candidate itself or a local mailmap.
-const reviewed = "f2f2cf522b6c11fedd83f7648fe0cc6200e4dc97";
+// The film is a separate, immutable, previously reviewed static site.
+// Scan every other reachable commit, including changes later deleted.
+const filmCommit = "2b46475cb0215c674be01f30aa87ffe848baa6d5";
 const privacyEmail =
   /^(?:(?:\d+\+)?[a-z\d]+(?:-[a-z\d]+)*(?:\[bot\])?@users\.noreply\.github\.com|noreply@github\.com)$/i;
 
@@ -348,31 +349,74 @@ export function checkCommitIdentities(log) {
       check(
         name.trim() && !/[@/\\\x00-\x1f]|\.(?:local|lan|internal)\b/i.test(name) &&
           privacyEmail.test(email),
-        "新增提交 " + hash.slice(0, 12) + " 的" + role + "身份不符合公开要求",
+        "提交 " + hash.slice(0, 12) + " 的" + role + "身份不符合公开要求",
       );
     }
   }
   return records.length;
 }
 
-function checkHistory(root) {
-  const git = (...args) =>
-    execFileSync("git", ["--no-replace-objects", ...args], {
-      cwd: root,
-      env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trimEnd();
-  let log;
-  try {
-    check(git("rev-parse", "--is-shallow-repository") === "false");
-    git("merge-base", "--is-ancestor", reviewed, "HEAD");
-    log = git("log", "--no-show-signature", "--no-use-mailmap",
-      "--format=%H%x00%an%x00%ae%x00%cn%x00%ce", reviewed + "..HEAD", "--");
-  } catch {
-    throw Error("新增提交身份检查需要完整 Git 历史和已审基线");
+export async function checkHistory(root) {
+  const git = (args, binary = false) => {
+    try {
+      return execFileSync("git", ["--no-replace-objects", ...args], {
+        cwd: root, encoding: binary ? "buffer" : "utf8",
+        env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
+        maxBuffer: 32 * 1024 ** 2,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch {
+      throw Error("提交检查需要完整 Git 历史");
+    }
+  };
+  check(
+    git(["rev-parse", "--is-shallow-repository"]).trim() === "false" &&
+      !existsSync(join(root, ".git/info/grafts")),
+    "提交检查需要完整 Git 历史",
+  );
+  const refs = git(["for-each-ref", "--format=%(refname) %(objecttype)"]);
+  for (const line of refs.trimEnd().split("\n").filter(Boolean)) {
+    check(line.endsWith(" commit") && !line.startsWith("refs/replace/"),
+      "引用含未审核的对象或附加身份");
   }
-  return checkCommitIdentities(log);
+  const ids = git(["rev-list", "--all", "HEAD"]).trimEnd().split("\n");
+  const scanned = new Set();
+  const head = git(["rev-parse", "HEAD"]).trim();
+  const files = (id) => git(["ls-tree", "-rz", id]).split("\0").filter(Boolean);
+  check(!git(["diff-index", "--no-ext-diff", "--no-textconv", "--name-only", head, "--"]).trim(),
+    "公开审核需要干净的工作区");
+  const current = new Set(files(head));
+  check(head !== filmCommit, "不允许以宣传页为播放器");
+  for (const id of ids) {
+    if (id === filmCommit) continue;
+    const identity = git(["show", "--no-show-signature", "--no-use-mailmap",
+      "-s", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce", id]).trimEnd();
+    checkCommitIdentities(identity);
+    const raw = git(["cat-file", "commit", id]);
+    const boundary = raw.indexOf("\n\n");
+    const headers = raw.slice(0, boundary).split("\n");
+    check(boundary > 0 && headers.every((line) =>
+      /^(?:tree|parent) [0-9a-f]{40}$/.test(line) ||
+      /^(?:author|committer) CueSky <[^<>\s]+> \d+ [+-]\d{4}$/.test(line)),
+      "提交含未批准的署名或附加身份");
+    const message = raw.slice(boundary + 2);
+    check(message.trim() && message.length < 4096 &&
+      !/[@\\\x00-\x09\x0b-\x1f]|\.(?:local|lan|internal)\b|\b1[3-9]\d{9}\b/i.test(message),
+      "提交说明含未批准的联系信息");
+    scanText(message);
+    if (id === head) continue; // the checked-out tree goes through visit()
+    for (const row of files(id)) {
+      if (current.has(row) || scanned.has(row)) continue;
+      const entry = /^100(?:644|755) blob ([a-f0-9]{40})\t([a-zA-Z0-9._/-]+)$/.exec(row);
+      check(entry && !entry[2].includes(".."), "历史文件类型或路径未经审核");
+      const bytes = git(["cat-file", "blob", entry[1]], true);
+      await scanFile(entry[2], null, {
+        isFile: () => true, nlink: 1, size: bytes.length,
+      }, [], bytes);
+      scanned.add(row);
+    }
+  }
+  return ids.length;
 }
 
 export async function checkSafety(
@@ -399,7 +443,7 @@ export async function checkSafety(
       check(!info.isSymbolicLink(), "禁止符号链接");
       if (info.isDirectory()) {
         if (name === ".git") {
-          commits = checkHistory(base);
+          commits = await checkHistory(base);
           continue;
         }
         if (name === "node_modules" || (sourceOnly && name === "dist")) continue;
