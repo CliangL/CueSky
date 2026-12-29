@@ -1,0 +1,353 @@
+.cityPicker,
+.cityInput {
+  min-width: 0;
+}
+.cityInput {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 0 5px 0 11px;
+  border: 1px solid #ffffff29;
+  border-radius: 13px;
+  background: #071c333d;
+  color: #c7e6ff;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.cityInput:focus-within {
+  border-color: #9cdcffc2;
+  box-shadow: 0 0 0 3px #87cfff19;
+}
+.cityInput[data-invalid="true"] {
+  border-color: #ffb1969c;
+}
+.cityInput input {
+  flex: 1;
+  width: 0;
+  min-height: 41px;
+  padding: 0;
+  background: none;
+  color: white;
+  border: none;
+  outline: none;
+  text-overflow: ellipsis;
+}
+.cityInput button {
+  flex-shrink: 0;
+  width: 30px;
+  height: 32px;
+  border-radius: 9px;
+}
+.cityRegion,
+.cityHeading span {
+  font-size: 12px;
+  color: #d5e9ffbb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 43%;
+}
+.cityRegion {
+  pointer-events: none;
+}
+.cityUp {
+  transform: rotate(180deg);
+}
+.cityPicker .cityWarning {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  color: #ffc5b2;
+}
+.cityWarning button,
+.cityStatus button {
+  color: #ade1ff;
+  padding: 4px;
+  border-radius: 5px;
+}
+.cityPopup {
+  position: fixed;
+  z-index: 150;
+  border: var(--line);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #2f4b6cef, #10243aed);
+  backdrop-filter: blur(28px) saturate(1.25);
+  box-shadow:
+    inset 0 1px #ffffff20,
+    0 15px 40px #03112859;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 6px;
+}
+.cityHeading {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px 7px;
+  gap: 10px;
+  font-size: 12px;
+  color: #bddcf1;
+}
+.cityOption {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  padding: 8px 10px;
+  min-height: 43px;
+  font-size: 15px;
+  border-radius: 11px;
+  color: #f6faff;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cityOption small {
+  color: #c8ddef;
+  line-height: 1.4;
+}
+.cityOption svg {
+  color: #9ae6df;
+}
+.cityOption[aria-selected="true"] {
+  color: #a9efe7;
+}
+.cityActive {
+  background: #afddff2b;
+  color: white;
+}
+@media (hover: hover) {
+  .cityOption:hover {
+    background: #dff6ff1e;
+  }
+}
+.cityStatus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 6px 20px;
+  font-size: 13px;
+  color: #e1edfb;
+}
+@media (max-width: 540px) {
+  .field.cityPicker {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .cityInput {
+    gap: 3px;
+  }
+  .cityInput input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .cityInput button {
+    width: 34px;
+    height: 38px;
+  }
+  .cityOption {
+    min-height: 47px;
+  }
+}
+
+/* The desktop chooser keeps the search field and location action visible. */
+.field.cityPicker.placesField {
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: 12px;
+}
+.placesField .locateCity {
+  height: 34px;
+  min-width: 74px;
+  gap: 5px;
+  color: var(--blue, #cce6ff);
+}
+.placesField .locationNote,
+.placesField .cityWarning {
+  grid-column: 2 / -1;
+  line-height: 1.5;
+}
+.cityPopup.placesPopup {
+  padding: 0 12px 10px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 52px 10px;
+}
+.placesPopup .cityLetters,
+.placesPopup .cityHeading {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  min-height: 46px;
+  border-bottom: 1px solid #87879138;
+  background: #233951;
+  z-index: 1;
+}
+body:has(.settingsWindow) > .placesPopup :is(.cityLetters, .cityHeading) {
+  background: light-dark(white, #35353a);
+}
+.cityLetters button {
+  flex: 1;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.cityLetters button:hover {
+  background: #318bfc18;
+  color: inherit;
+}
+.cityLetters button[aria-pressed="true"] {
+  background: #087df3;
+  color: #fff;
+}
+.cityLetterRow {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  padding: 4px 0;
+}
+.cityLetterRow + .cityLetterRow {
+  border-top: 1px solid #87879125;
+}
+.cityLetterRow b {
+  text-align: center;
+  line-height: 35px;
+  color: #3391ff;
+  font-size: 13px;
+}
+.cityPopular,
+.cityLetterRow > div,
+.cityMatches {
+  display: grid;
+  gap: 3px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.cityPopular {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cityMatches {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.cityPopup.placesPopup .cityOption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 35px;
+  padding: 6px 4px;
+  text-align: center;
+  position: relative;
+}
+.cityPopup.placesPopup .cityOption svg {
+  position: absolute;
+  right: 3px;
+  top: 4px;
+  width: 11px;
+}
+.cityPopup.placesPopup .cityOption[aria-selected="true"] {
+  background: #3288fe24;
+  color: #3391ff;
+}
+.cityPopup.placesPopup .cityOption.cityActive {
+  box-shadow: inset 0 0 0 1.5px #228eff;
+}
+.placesPopup .cityMatches .cityOption small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* The weather shortcut keeps search and results in one anchored surface. */
+.cityPopup.weatherCities {
+  display: flex;
+  padding: 12px;
+  background: linear-gradient(140deg, #273f59ed, #142a40f5);
+}
+.weatherCities[hidden] {
+  display: none;
+}
+.weatherCities .cityPicker {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+}
+.weatherCities .cityInput {
+  margin-bottom: 5px;
+  border-radius: 10px;
+}
+.weatherCities .cityInput input {
+  border-radius: 0;
+  min-height: 36px;
+  font-size: 14px;
+}
+.weatherCities .cityChoices {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-top: 48px;
+}
+.weatherCities :is(.cityLetters, .cityHeading) {
+  background: #233951;
+  gap: 3px;
+}
+.weatherCities .cityLetters button {
+  font-size: 12px;
+}
+.weatherCities .cityOption {
+  font-size: 14px;
+}
+.weatherCities .cityLetterRow > div {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cityPopup.weatherCities .cityOption[aria-selected="true"] {
+  color: #b5ddff;
+  background: #399cff42;
+}
+
+/* The phone card opens with the directory visible, before a keyboard is needed. */
+.cityPopup.phoneCities {
+  padding: 10px;
+}
+.phoneCities .cityPicker {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: 8px;
+}
+.phoneCities .cityInput input {
+  min-height: 42px;
+  font-size: 16px;
+}
+.phoneCities .locateCity {
+  height: 44px;
+  border-radius: 12px;
+  padding: 0 11px;
+  gap: 4px;
+}
+.phoneCities .locationNote {
+  grid-area: 2 / 1 / 3 / -1;
+  padding: 4px;
+}
+.phoneCities .cityChoices {
+  grid-area: 3 / 1 / 4 / -1;
+  min-width: 0;
+}
+.phoneCities .cityLetters button {
+  flex: 1 0 auto;
+  height: 40px;
+}
+.cityPopup.phoneCities .cityOption {
+  min-height: 44px;
+}
+.phoneCities[data-compact] .cityHeading {
+  display: none;
+}
+.phoneCities[data-compact] .cityLetters {
+  position: static;
+}

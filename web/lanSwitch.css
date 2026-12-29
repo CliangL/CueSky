@@ -1,0 +1,68 @@
+.deskTop .actions .lanToggle {
+  overflow: visible;
+}
+.lanToggle span {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 13px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  color: white;
+  background: #10253ee8;
+  box-shadow: 0 3px 14px #00153333;
+  opacity: 0;
+}
+.lanToggle:focus-visible span { opacity: 1; }
+@media (hover: hover) {
+  .lanToggle:hover span { opacity: 1; }
+}
+.lanPrefs {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+}
+.lanPrefs small {
+  display: block;
+  line-height: 1.52;
+  opacity: 0.78;
+}
+.lanPrefs select {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: #8c9db02b;
+  padding: 7px;
+  border-radius: 8px;
+}
+.lanPrefs option {
+  color: CanvasText;
+  background: Canvas;
+}
+.lanModes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  background: #8899ab30;
+  padding: 3px;
+  border-radius: 12px;
+}
+.lanPrefs .lanModes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  font-size: 13px;
+  gap: 4px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+}
+.lanPrefs .lanModes button[aria-pressed="true"] {
+  background: #0675e4;
+  color: #fff;
+  box-shadow: 0 1px 5px #101c3026;
+}

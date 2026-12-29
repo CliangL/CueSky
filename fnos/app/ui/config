@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "com.cliang.cuesky.main": {
+      "title": "CueSky",
+      "icon": "images/icon_{0}.png",
+      "type": "url",
+      "protocol": "",
+      "gatewayPrefix": "/app/com-cliang-cuesky",
+      "gatewaySocket": "app.sock",
+      "url": "/app/com-cliang-cuesky",
+      "allUsers": true
+    }
+  }
+}

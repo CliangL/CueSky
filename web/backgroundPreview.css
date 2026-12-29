@@ -1,0 +1,268 @@
+/* Keep the live wallpaper visible behind a single row of each control type. */
+body:has(> .scenePreview[open]) {
+  overflow: hidden;
+}
+body:has(> .scenePreview[open]) #root > :not(.atmos) {
+  opacity: 0;
+  pointer-events: none;
+}
+dialog.scenePreview[open] {
+  padding: 6px max(8px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  touch-action: auto;
+}
+.sceneDock {
+  width: min(736px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+  border-radius: 18px;
+  border: 1px solid #e2f3ff42;
+  background: linear-gradient(110deg, #10243a82, #07162494);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  box-shadow: 0 4px 18px #05101f26;
+  color: #f8fbff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #07162685;
+}
+.sceneDock[data-folded] {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 32px;
+  padding: 4px;
+}
+.sceneDock button {
+  min-height: 29px;
+  gap: 4px;
+  border-radius: 10px;
+  text-shadow: inherit;
+}
+.sceneDock button:enabled:hover {
+  background-color: #ffffff26;
+  color: white;
+}
+.sceneDock .scenePlay,
+.sceneDock button[aria-pressed="true"],
+.sceneDock button[aria-pressed="true"]:hover {
+  background: #d4edff;
+  color: #103352;
+  font-weight: 550;
+  text-shadow: none;
+}
+.sceneBar, .scenePicker, .scenePresets, .sceneFooter, .sceneWind,
+.sceneBearing, .sceneBearing label, .sceneClouds, .sceneClouds [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.sceneBar > button, .scenePresets button {
+  flex: none;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 20px;
+}
+.sceneBar .scenePlay {
+  width: 30px;
+}
+.sceneClock {
+  padding: 0 3px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -.4px;
+}
+.sceneCondition {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sceneCondition svg { vertical-align: middle; margin-right: 4px; }
+.scenePicker {
+  margin: 0 auto;
+  gap: 2px;
+  background: #0413263d;
+  border-radius: 20px;
+}
+.scenePicker button {
+  display: block;
+  flex: 1 1 auto;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 20px;
+}
+.scenePicker select {
+  max-width: 150px;
+  padding: 4px;
+}
+.scenePresets button {
+  padding: 0 9px;
+  background: #ffffff13;
+}
+.scenePresets:first-of-type { margin-left: auto; }
+@media (min-width: 720px) {
+  .sceneBar .scenePicker { flex-shrink: 0; }
+  .sceneBar:has(.sceneSun) .sceneCondition { flex: 1 1 auto; }
+  .sceneDock:not([data-folded]) .sceneBar:has(.sceneSun) .scenePresets { width: auto; }
+  .sceneDock:not([data-folded]) .sceneCondition { width: 200px; }
+  .sceneDock:not([data-folded]) .scenePresets { justify-content: flex-end; width: 167px; }
+}
+.sceneExit { background: #ffffff15; }
+.sceneBar .sceneSun {
+  padding-inline: 8px;
+  background: #ffc26f24;
+  color: #ffdfa7;
+}
+@media (max-width: 719px) {
+  .sceneSun span { display: none; }
+}
+.sceneTimeline, .sceneTimes, .sceneWeather, .sceneSeasons, .sceneAdjust {
+  display: grid;
+  align-items: center;
+  gap: 4px;
+}
+.sceneTimeline {
+  grid-template-columns: minmax(0, 1.27fr) minmax(0, 1fr);
+  gap: 12px;
+  margin: 3px 0;
+}
+.sceneTimes {
+  grid-template-columns: repeat(6, 1fr);
+}
+.sceneTimes button { min-height: 27px; }
+.sceneWeather {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+.sceneWeather button, .sceneSeasons button, .sceneClouds button,
+.sceneBearing button, .sceneResetWind {
+  background: #ffffff17;
+}
+.sceneClouds {
+  margin-top: 5px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.sceneClouds button, .sceneBearing button, .sceneResetWind {
+  padding: 0 7px;
+}
+.sceneAdjust {
+  grid-template-columns: 168px minmax(0, 1fr) minmax(0, 1.22fr);
+  gap: 14px;
+  margin-top: 7px;
+}
+.sceneSeasons {
+  grid-template-columns: repeat(4, 1fr);
+}
+.sceneWind, .sceneBearing label {
+  flex: 1;
+  white-space: nowrap;
+}
+.sceneWind span, .sceneBearing span {
+  text-align: right;
+}
+.sceneWind span { min-width: 53px; }
+.sceneBearing span { min-width: 68px; }
+.sceneWind input, .sceneBearing input {
+  flex: 1;
+  min-width: 0;
+}
+.sceneDock input[type="range"] {
+  display: block;
+  padding: 0;
+  border: 0;
+  height: 22px;
+  margin: 0;
+  appearance: none;
+  background: var(--track, linear-gradient(#cfe6faba, #cfe6faba)) center / 100%
+    4px no-repeat;
+  cursor: pointer;
+}
+.sceneDock input:focus-visible {
+  outline: 2px solid #c5edff;
+}
+.sceneDock input.sceneTime {
+  --track: linear-gradient(
+    to right,
+    #697fb7,
+    #c291aa calc(var(--rise, 25%) - 4%),
+    #ffca88 var(--rise, 25%),
+    #97dbff calc(var(--rise, 25%) + 10%),
+    #9cdeff calc(var(--set, 75%) - 12%),
+    #ffbb75 var(--set, 75%),
+    #d68892 calc(var(--set, 75%) + 4%),
+    #647aba
+  );
+}
+.sceneDock input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 6px #0a254f88;
+}
+.sceneDock input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+}
+.sceneDock[data-folded] .sceneBar { gap: 3px; }
+.sceneDock[data-folded] .sceneClock { font-size: 15px; }
+.sceneDock[data-folded] .scenePicker button { padding: 0 7px; }
+@media (max-width: 719px) {
+  .sceneDock { padding-inline: 8px; }
+  .sceneAdjust { grid-template-columns: 1fr 1.17fr; gap: 5px 14px; }
+  .sceneSeasons { grid-column: 1 / -1; }
+  .scenePicker button { padding-inline: 8px; }
+  .sceneCondition span { display: none; }
+  .sceneWeather button { gap: 2px; }
+  .sceneWeather svg { width: 14px; }
+}
+@media (max-width: 629px) {
+  .sceneWeather { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .sceneTimeline { grid-template-columns: 1fr; gap: 0; }
+  .sceneBar { gap: 3px; }
+  .sceneClock { font-size: 16px; }
+  .scenePresets button { padding: 0; }
+  .scenePresets span { display: none; }
+  .sceneClouds { gap: 4px; }
+}
+@media (max-width: 519px) {
+  .sceneAdjust { grid-template-columns: 1fr; }
+  .sceneCondition { display: none; }
+  .sceneDock .scenePicker button { padding: 0 6px; }
+  .sceneBar { gap: 2px; }
+  .scenePresets { gap: 0; }
+  .sceneClock { font-size: 15px; padding-inline: 2px; }
+  .sceneWeather button { flex-direction: column; min-height: 42px; gap: 0; }
+  .sceneWeather svg { width: 16px; }
+}
+@media (pointer: coarse) {
+  .sceneDock button { min-height: 36px; }
+  .sceneWeather button { min-height: 44px; }
+  .sceneBar > button, .scenePresets button { min-width: 34px; }
+  .sceneBar .scenePlay { width: 36px; }
+  .sceneDock input[type="range"] { height: 32px; }
+}
+@media (max-width: 365px) {
+  .sceneBar { gap: 1px; }
+  .sceneBar > button, .scenePresets button { min-width: 28px; }
+  .sceneBar .scenePlay { width: 30px; }
+  .sceneBar .scenePicker button { padding: 0 3px; }
+  .sceneClock { font-size: 14px; }
+}
+@media (max-height: 380px) {
+  .sceneBar {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    background: #172c42b3;
+    border-radius: 20px;
+  }
+}

@@ -1,0 +1,12 @@
+# Use with compose.yaml; the host path must already exist.
+services:
+  cuesky:
+    environment:
+      CUESKY_PHOTO_DIRS: /photos
+    volumes:
+      - type: bind
+        source: "${CUESKY_PHOTO_PATH:?Choose an existing photos folder}"
+        target: /photos
+        read_only: true
+        bind:
+          create_host_path: false

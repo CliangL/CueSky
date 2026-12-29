@@ -1,0 +1,132 @@
+#!/bin/bash
+set -u
+umask 077
+app=${TRIM_APPDEST:?}
+data=${TRIM_PKGVAR:?}
+pidfile=$data/cuesky.pid
+sock=$app/app.sock
+log=$data/cuesky.log
+portfile=$data/cuesky.port
+fail() {
+    printf '%s\n' "$1" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+}
+select_port() {
+    # Missing settings mean gateway-only, including upgrades from older releases.
+    export CUESKY_FNOS_PORT=
+    case "${wizard_lan:-off}" in
+        off) return 0 ;;
+        on)
+            [[ ${wizard_port:-} =~ ^[1-9][0-9]{3,4}$ ]] &&
+                (( wizard_port >= 1024 && wizard_port <= 65535 )) || return 1
+            CUESKY_FNOS_PORT=$wizard_port
+            ;;
+        *) return 1 ;;
+    esac
+}
+# A wizard path can narrow an fnOS grant, never create or expand one.
+select_media() {
+    local kind=$1 dir=${2%/} grants=${TRIM_DATA_ACCESSIBLE_PATHS:-} root
+    local -a roots
+    export "CUESKY_${kind}_DIRS=" "CUESKY_FNOS_${kind}_SELECTED=" "CUESKY_FNOS_${kind}_PENDING="
+    [[ $grants != *[[:cntrl:]]* ]] || grants=
+    if [[ -z ${wizard_music_dir:-} && -z ${wizard_photo_dir:-} ]]; then
+        # Existing installations link granted roots from the desktop.
+        export "CUESKY_${kind}_DIRS=$grants"
+        return
+    fi
+    [[ -n $2 ]] || return 0
+    export "CUESKY_FNOS_${kind}_PENDING=1"
+    [[ -n $grants && $dir == /* && $dir != *:* && $dir != *[[:cntrl:]]* &&
+        $dir != */.* && $dir != *//* ]] || return 0
+    IFS=: read -r -a roots <<< "$grants"
+    for root in "${roots[@]}"; do
+        root=${root%/}
+        [[ $root == /* && $root != / ]] || continue
+        [[ $dir == "$root" || $dir == "$root"/* ]] || continue
+        [[ -r $dir && -x $dir && $(cd -P -- "$dir" 2>/dev/null && pwd -P) == "$dir" ]] || continue
+        export "CUESKY_${kind}_DIRS=$dir" "CUESKY_FNOS_${kind}_SELECTED=1" "CUESKY_FNOS_${kind}_PENDING="
+        return
+    done
+}
+check_free_port() {
+    "$app/bin/node" -e '
+        const probe = require("node:net").createServer();
+        probe.once("error", () => process.exit(1));
+        probe.listen(Number(process.env.CUESKY_FNOS_PORT), "0.0.0.0", () => probe.close());
+    ' || fail "独立端口 $CUESKY_FNOS_PORT 已被占用或不可用，请更换端口或关闭独立端口。"
+}
+# The gateway socket can become ready before the separate TCP bind completes.
+port_ready() {
+    [[ -z $CUESKY_FNOS_PORT ]] && return 0
+    "$app/bin/node" --input-type=module -e '
+        const url = "http://127.0.0.1:" + process.env.CUESKY_FNOS_PORT + "/api/account";
+        const r = await fetch(url, {redirect:"error", signal:AbortSignal.timeout(1200)});
+        const ready = r.status === 403 ? (await r.text()).includes("CueSky") :
+            r.ok && (await r.json()).initialized === true;
+        if (!ready) process.exit(1);
+    ' 2>>"$log"
+}
+running() {
+    [[ -r $pidfile ]] && read -r pid < "$pidfile" &&
+        [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null &&
+        [[ /proc/$pid/exe -ef $app/bin/node ]]
+}
+stop() {
+    if running; then
+        kill -TERM "$pid" || return 1
+        for i in {1..100}; do
+            running || break
+            sleep 0.1
+        done
+        if running; then return 1; fi
+    fi
+    rm -f -- "$pidfile" "$sock" "$portfile"
+}
+case "${1:-}" in
+    configure)
+        select_port || fail '独立端口设置无效，请填写 1024 至 65535 的整数。'
+        # Reject a busy replacement port before interrupting the running instance.
+        prior=
+        if running && [[ -f $portfile ]]; then read -r prior < "$portfile" || prior=; fi
+        if [[ -n $CUESKY_FNOS_PORT && $CUESKY_FNOS_PORT != "$prior" ]]; then
+            check_free_port
+        fi
+        running || exit 0
+        stop || fail 'CueSky 未能正常退出。'
+        exec "$0" start
+        ;;
+    start)
+        if running; then [[ -S $sock ]] && exit 0; fail '网关尚未就绪，请稍后重试。'; fi
+        [[ -x $app/bin/node && -r $app/server/community/server.mjs ]] || fail '安装包缺少运行环境，请重新安装对应架构的版本。'
+        select_port || fail '独立端口设置无效，请填写 1024 至 65535 的整数。'
+        if [[ -n $CUESKY_FNOS_PORT ]]; then check_free_port; fi
+        cd "$app/server" || fail '无法进入程序目录，请检查应用权限或重新安装。'
+        mkdir -p "$data" || fail '无法创建应用数据目录。'
+        rm -f -- "$sock" || fail '无法清理旧网关连接。'
+        export HOME="$data" NODE_ENV=production CUESKY_DATA="$data"
+        select_media MUSIC "${wizard_music_dir:-}"
+        select_media PHOTO "${wizard_photo_dir:-}"
+        export CUESKY_FNOS_NATIVE=1 CUESKY_FNOS_SOCKET="$sock" CUESKY_FNOS_PREFIX=/app/com-cliang-cuesky
+        "$app/bin/node" "$app/server/community/server.mjs" </dev/null >>"$log" 2>&1 &
+        pid=$!
+        echo "$pid" > "$pidfile" || { kill -TERM "$pid"; fail '无法写入进程文件。'; }
+        for i in {1..150}; do
+            kill -0 "$pid" 2>/dev/null || break
+            if [[ -S $sock && $(stat -Lc %a "$sock") == 666 ]]; then
+                if ! port_ready; then
+                    stop
+                    fail "独立端口 $CUESKY_FNOS_PORT 无法访问，请更换端口或关闭独立端口后再启动。"
+                fi
+                printf '%s\n' "$CUESKY_FNOS_PORT" > "$portfile" || { stop; fail '无法写入端口记录，请检查应用数据目录权限。'; }
+                exit 0
+            fi
+            sleep 0.1
+        done
+        stop
+        fail 'CueSky 启动失败，请查看应用数据目录中的 cuesky.log。'
+        ;;
+    stop) stop || fail 'CueSky 未能正常退出。' ;;
+    status) running && [[ -S $sock ]] && exit 0; exit 3 ;;
+    *) fail '未知的应用操作。' ;;
+esac
