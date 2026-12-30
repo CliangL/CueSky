@@ -1,367 +1,218 @@
 name: CueSky release images
-
-# Manual release from a reviewed commit. Verify the approved signed Alpine package.
 on:
   workflow_dispatch:
     inputs:
       batch:
-        description: Reviewed release batch (64 lowercase hex characters)
+        description: Approved release batch (64 lowercase hex characters)
         required: true
-        type: string
+      release:
+        description: Published release commit (40 lowercase hex characters)
+        required: true
       promote:
-        description: Leave empty to build candidates. Only after acceptance, enter the four reviewed image digests as JSON to promote without rebuilding.
-        required: false
-        type: string
+        description: Independently reviewed OCI, file and archive digests
+        required: true
+permissions: {}
 concurrency:
   group: cuesky-image-release
   cancel-in-progress: false
 
-permissions:
-  contents: read
-
-# Configure only after the owner has created the two private container
-# packages and granted this workflow access. No implicit package creation.
-env:
-  STAGING_COMMUNITY: ${{ vars.CUESKY_STAGING_COMMUNITY }}
-  STAGING_FNOS: ${{ vars.CUESKY_STAGING_FNOS }}
-
 jobs:
-  verify:
-    if: github.repository == 'CliangL/CueSky' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+  promote:
+    if: >-
+      github.repository == 'CliangL/CueSky' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    environment: cuesky-staging
     permissions:
       contents: read
+      packages: write
+    env:
+      BATCH: ${{ inputs.batch }}
+      REVISION: ${{ inputs.release }}
+      REVIEW: ${{ inputs.promote }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm ci --ignore-scripts --include=optional --no-fund --no-audit
-      - name: Check batch identity
+      # No checkout or third-party actions. Short-lived download grants are
+      # consumed once, with no registry credentials in the download process.
+      - name: Fetch two reviewed archives before the grants expire
         env:
-          BATCH: ${{ inputs.batch }}
-        run: '[[ "$BATCH" =~ ^[0-9a-f]{64}$ ]]'
-      - run: node community/version.mjs --release
-      - run: mkdir -p wallpapers && npm run verify:fnos
-  registry:
-    needs: verify
-    runs-on: ubuntu-latest
-    environment: cuesky-staging
-    permissions: {}
-    steps:
-      # Only the owner endpoint attests private personal packages. The
-      # read-only credential never reaches a checkout, action or build job.
-      - name: Verify owner, package names and visibility
-        env:
-          PACKAGES_READ: ${{ secrets.CUESKY_PACKAGES_READ }}
+          GRANTS: ${{ secrets.CUESKY_OCI_GRANTS }}
         run: |
           exec /usr/bin/python3 -I -S - <<'PY'
-          import http.client, json, os
-          token = os.environ.pop('PACKAGES_READ', '')
-          if not token:
-              raise SystemExit('Missing package metadata grant')
-          seen = set()
-          try:
-              for role, package in [('COMMUNITY', 'cuesky'), ('FNOS', 'cuesky-fnos')]:
-                  if os.environ.get('STAGING_' + role) != package + '-staging':
-                      raise SystemExit('Wrong staging package setting')
-                  for name, visibility in [(package + '-staging', 'private'), (package, 'public')]:
-                      client = http.client.HTTPSConnection('api.github.com', timeout=20)
-                      client.request('GET', '/user/packages/container/' + name, headers={
-                          'Authorization': 'Bearer ' + token, 'User-Agent': 'CueSky-package-review',
-                          'Accept': 'application/vnd.github+json'})
-                      response = client.getresponse()
-                      if response.status != 200 or response.getheader('X-OAuth-Scopes', '').strip() != 'read:packages':
-                          raise SystemExit('Require package owner access with only read:packages')
-                      meta = json.loads(response.read())
-                      client.close()
-                      if (meta.get('package_type'), meta.get('name'), meta.get('owner', {}).get('login'), meta.get('visibility')) != ('container', name, 'CliangL', visibility):
-                          raise SystemExit('Package ownership or visibility changed')
-                      if type(meta.get('id')) is not int or meta['id'] <= 0 or meta['id'] in seen:
-                          raise SystemExit('Invalid package identity')
-                      seen.add(meta['id'])
-          except Exception:
-              raise SystemExit('Cannot verify package metadata')
-          PY
-  build:
-    if: inputs.promote == ''
-    needs: [verify, registry]
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - &verify_registries
-        name: Require the two pre-existing private staging packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/registry-check.py" <<'PY'
-          import base64, http.client, json, os
-          def get(host, path, auth=None, *, anonymous=False):
-              headers = {'User-Agent': 'CueSky-package-review'}
-              if auth:
-                  headers['Authorization'] = auth
-              client = http.client.HTTPSConnection(host, timeout=20)
-              client.request('GET', path, headers=headers)
-              response = client.getresponse()
-              status = response.status
-              payload = response.read()
-              client.close()
-              if status in (401, 403) and anonymous:
+          import concurrent.futures,hashlib,json,os,pathlib,urllib.parse,urllib.request
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):
                   return None
-              if status != 200:
-                  raise SystemExit('Cannot verify registry access')
-              data = json.loads(payload)
-              if not isinstance(data, dict):
-                  raise SystemExit('Invalid registry metadata')
-              return data
-          def readable(name, auth=None):
-              repo = 'cliangl/' + name
-              grant = get('ghcr.io', '/token?service=ghcr.io&scope=repository:' + repo + ':pull', auth, anonymous=not auth)
-              if grant is None:
-                  return False
-              data = get('ghcr.io', '/v2/' + repo + '/tags/list?n=1', 'Bearer ' + grant['token'], anonymous=not auth)
-              if data is None:
-                  return False
-              if data.get('name') != repo or not isinstance(data.get('tags'), list) or not data['tags']:
-                  raise SystemExit('Require an existing package with at least one tag')
-              return True
-          if os.environ.get('GITHUB_REPOSITORY') != 'CliangL/CueSky' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
-              raise SystemExit('Only the reviewed main branch can release images')
+          def fetch(arch):
+              url=grants[arch]
+              dest=urllib.parse.urlsplit(url)
+              if (dest.scheme!='https' or dest.port not in (None,443) or dest.username or dest.password or
+                  not dest.hostname.endswith(('.blob.core.windows.net','.actions.githubusercontent.com','.githubusercontent.com'))):
+                  raise SystemExit('Unexpected archive origin')
+              download=urllib.request.build_opener(NoRedirect)
+              path=pathlib.Path(os.environ['RUNNER_TEMP'])/(arch+'.zip')
+              digest=hashlib.sha256()
+              with download.open(url,timeout=90) as response, path.open('xb') as out:
+                  while data:=response.read(1048576):
+                      out.write(data)
+                      if out.tell()>450*1024*1024:
+                          raise SystemExit('Archive too large')
+                      digest.update(data)
+              if 'sha256:'+digest.hexdigest()!=review['archives'][arch]:
+                  raise SystemExit('Unexpected archive digest')
           try:
-              token = os.environ.pop('GH_TOKEN')
-              basic = 'Basic ' + base64.b64encode((os.environ['GITHUB_ACTOR'] + ':' + token).encode()).decode()
-              for role, package in [('COMMUNITY', 'cuesky'), ('FNOS', 'cuesky-fnos')]:
-                  stage = package + '-staging'
-                  if os.environ.get('STAGING_' + role) != stage:
-                      raise SystemExit('Wrong staging package setting')
-                  if not readable(stage, basic) or readable(stage) or not readable(package):
-                      raise SystemExit('Registry access or visibility changed')
-              if get('api.github.com', '/repos/CliangL/CueSky/commits/main', 'Bearer ' + token).get('sha') != os.environ['GITHUB_SHA']:
-                  raise SystemExit('Reviewed source changed')
+              grants=json.loads(os.environ.pop('GRANTS'))
+              review=json.loads(os.environ['REVIEW'])
+              if set(grants)!={'amd64','arm64'}: raise SystemExit('Expected two download grants')
+              with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                  list(pool.map(fetch,grants))
           except Exception:
-              raise SystemExit('Cannot verify repository and registry access')
+              raise SystemExit('Approved archive unavailable or expired')
           PY
-          /usr/bin/python3 -I -S "$RUNNER_TEMP/registry-check.py"
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - id: release
-        run: |
-          node community/version.mjs --release
-          echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
-      - name: Extract the signed Alpine build input
+      - name: Verify immutable OCI objects and release identity
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = CliangL/CueSky
-          # Read only the signed wallpaper from the pinned public multiarch
-          # image. Never start that image or use its application files.
-          source_image=ghcr.io/cliangl/cuesky@sha256:24cb600b2f76d7fbf9a2e973e69be463ffe43d8932ca2f20f129193bacaa1605
-          dest=bundled
-          mkdir "$dest"
-          pack="$dest/alpine.cuesky"
-          input=$(docker create --pull=always --network none --read-only "$source_image")
-          trap 'docker rm -v "$input" >/dev/null' EXIT
-          docker cp "$input:/app/$pack" "$pack"
-          test -f "$pack" && test ! -L "$pack" || exit 1
-          test "$(wc -c < "$pack")" -eq 55998905
-          echo 'f2b34ea08e42178cca06273cb4596fe2823ba150310fade248b218bf1777275a  bundled/alpine.cuesky' | sha256sum -c -
-      - name: Verify the unchanged gallery address
-        run: |
-          set -euo pipefail
-          node --input-type=module -e 'import {officialCenter,releaseAddress} from "./community/gallery/sources.mjs"; console.log(JSON.stringify({url:releaseAddress(officialCenter+"wallpapers/")}))' > bundled/feed.json
-          test "$(wc -c < bundled/feed.json)" -eq 55
-          echo '53b1040106e5b9b78df3a800b43d390c9617e1df3187ffa985787a3b1dd2be59  bundled/feed.json' | sha256sum -c -
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Test locally, then push batch tags to private staging only
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BATCH: ${{ inputs.batch }}
-          ARCH: ${{ matrix.arch }}
-          VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          for target in community fnos; do
-            repo="ghcr.io/cliangl/$STAGING_COMMUNITY"
-            if [ "$target" = fnos ]; then repo="ghcr.io/cliangl/$STAGING_FNOS"; fi
-            tag="$repo:candidate-$BATCH-$ARCH"
-            docker buildx build --load --provenance=false --sbom=false --platform "linux/$ARCH" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.cliang.batch=$BATCH" \
-              --build-arg CUESKY_PUBLIC_RELEASE=1 -f "$target/Dockerfile" -t "$tag" .
-            test "$(docker image inspect -f '{{.Architecture}}' "$tag")" = "$ARCH"
-            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$tag")" = "$VERSION"
-            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")" = "$GITHUB_SHA"
-            test "$(docker image inspect -f '{{index .Config.Labels "com.cliang.batch"}}' "$tag")" = "$BATCH"
-            cid=$(docker run -d --network none --read-only --tmpfs /tmp --tmpfs /data:uid=1000,gid=1000,mode=700 -e CUESKY_MODE=preview -e CUESKY_CENTER_URL=off -e CUESKY_FEED=off -e CUESKY_WEATHER=off -e CUESKY_UPDATE_HOURS=0 "$tag")
-            trap 'docker rm -fv "$cid"' EXIT
-            for attempt in $(seq 1 30); do
-              if docker exec "$cid" node -e 'fetch("http://127.0.0.1:8080/healthz").then(r=>process.exit(r.status===204?0:1))' 2>/dev/null; then break; fi
-              sleep 1
-            done
-            docker exec "$cid" node -e 'const a=require("node:assert/strict"); (async()=>{const base="http://127.0.0.1:8080";a.equal((await fetch(base+"/healthz")).status,204);a.deepEqual(await (await fetch(base+"/api/runtime")).json(),{version:process.argv[1],previewOnly:true,accounts:false})})()' "$VERSION"
-            docker rm -fv "$cid"
-            trap - EXIT
-            /usr/bin/python3 -I -S "$RUNNER_TEMP/registry-check.py"
-            docker push "$tag"
-            # RepoDigests can contain other aliases. Bind the actual uploaded
-            # manifest to the local manifest ID or legacy image config ID.
-            local_id=$(docker image inspect -f '{{.Id}}' "$tag")
-            digest=$(docker buildx imagetools inspect --raw "$tag" | /usr/bin/python3 -I -S -c '
-          import hashlib, json, sys
-          raw = sys.stdin.buffer.read()
-          doc = json.loads(raw)
-          digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-          if "manifests" in doc or sys.argv[1] not in (digest, doc["config"]["digest"]):
-              raise SystemExit("Staged image changed")
-          print(digest)' "$local_id")
-            ref="$repo@$digest"
-            [[ "${ref%@*}" == "$repo" && "${ref#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
-            printf 'CUESKY_IMAGE %s %s %s %s %s %s %s\n' "$GITHUB_RUN_ID" "$BATCH" "$GITHUB_SHA" "$VERSION" "$target" "$ARCH" "$ref"
-          done
-  promote:
-    if: inputs.promote != ''
-    needs: [verify, registry]
-    permissions:
-      contents: read
-      packages: write
-    runs-on: ubuntu-latest
-    steps:
-      - *verify_registries
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Validate all immutable candidates before changing any stable tag
-        env:
-          BATCH: ${{ inputs.batch }}
-          REVIEWED: ${{ inputs.promote }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
+          if ! command -v skopeo >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq skopeo; fi
           /usr/bin/python3 -I -S - <<'PY'
-          import hashlib,json,os,re,subprocess as sp
-          def verify_registry():
-              sp.run(['/usr/bin/python3','-I','-S',os.path.join(os.environ['RUNNER_TEMP'],'registry-check.py')],check=True)
-          def no_duplicates(items):
-              if len(dict(items))!=len(items): raise SystemExit('Duplicate review key')
-              return dict(items)
-          def semver(value):
-              if not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}',value):
-                  raise SystemExit('Stable version required')
-              return tuple(map(int,value.split('.')))
-          def index(repo,tag,allow_missing=False):
-              ref=repo+':'+tag
-              current=sp.run(['docker','buildx','imagetools','inspect','--raw',ref],capture_output=True)
-              if current.returncode:
-                  error=current.stderr.decode(errors='replace').strip()
-                  # Only an absent manifest for this exact version allows creation.
-                  if allow_missing and (re.search(r'\bmanifest unknown\b',error,re.I) or
-                          error.endswith(ref+': not found')):
-                      return None,None
-                  raise SystemExit('Cannot verify the destination tag')
-              items=json.loads(current.stdout,object_pairs_hook=no_duplicates)['manifests']
-              found=[(m['platform']['os'],m['platform']['architecture'],m['digest']) for m in items]
-              if sorted((osname,arch) for osname,arch,_ in found)!=[('linux','amd64'),('linux','arm64')] or any(
-                      not re.fullmatch(r'sha256:[a-f0-9]{64}',d) for _,_,d in found):
-                  raise SystemExit('Unexpected index platforms')
-              return 'sha256:'+hashlib.sha256(current.stdout).hexdigest(),found
-          def inspect(repo,tag,expected,allow_missing=False):
-              digest,found=index(repo,tag,allow_missing)
-              if digest is None: return None
-              if sorted(found)!=sorted(expected): raise SystemExit('Version conflict or unexpected platform digest')
+          import hashlib,json,os,pathlib,re,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          batch=os.environ['BATCH']
+          revision=os.environ['REVISION']
+          def require(ok):
+              if not ok: raise SystemExit('Unexpected release contents')
+          def unique(pairs):
+              require(len(dict(pairs))==len(pairs))
+              return dict(pairs)
+          def parse(data):
+              return json.loads(data,object_pairs_hook=unique)
+          def encode(value):
+              return json.dumps(value,sort_keys=True,separators=(',',':')).encode()
+          def sha(data):
+              return 'sha256:'+hashlib.sha256(data).hexdigest()
+          review=parse(os.environ['REVIEW'])
+          require(re.fullmatch('[0-9a-f]{40}',revision) and re.fullmatch('[0-9a-f]{64}',batch))
+          require(set(review)=={'digests','archives','files','version'} and
+                  len(review['digests'])==len(set(review['digests'].values()))==4 and
+                  len(review['archives'])==len(review['files'])==2 and
+                  re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)',review['version']))
+          targets={'community':[],'fnos':[]}
+          for target in targets:
+              (root/target/'blobs/sha256').mkdir(parents=True)
+          for arch in ['amd64','arm64']:
+              path=root/(arch+'.zip')
+              require(sha(path.read_bytes())==review['archives'][arch])
+              with zipfile.ZipFile(path) as z:
+                  names=z.namelist()
+                  require(len(names)==len(set(names)) and sum(i.file_size for i in z.infolist())<700*1024*1024)
+                  seen=set()
+                  def read(name):
+                      seen.add(name)
+                      return z.read(name)
+                  def blob(digest):
+                      require(re.fullmatch('sha256:[a-f0-9]{64}',digest))
+                      name='blobs/sha256/'+digest[7:]
+                      data=read(name)
+                      require(sha(data)==digest)
+                      (root/target/name).write_bytes(data)
+                      return data
+                  for target in targets:
+                      digest=review['digests'][target+'-'+arch]
+                      require(read(target+'.digest').decode().strip()==digest)
+                      require(sha(read(target+'.files'))==review['files'][target])
+                      data=blob(digest)
+                      manifest=parse(data)
+                      require(manifest['schemaVersion']==2 and manifest['mediaType']=='application/vnd.oci.image.manifest.v1+json')
+                      for d in [manifest['config']]+manifest['layers']:
+                          require('urls' not in d and len(blob(d['digest']))==d['size'])
+                      conf=parse(blob(manifest['config']['digest']))
+                      labels=conf['config']['Labels']
+                      require((conf['os'],conf['architecture'],conf['config']['User'],
+                          labels['org.opencontainers.image.version'],labels['org.opencontainers.image.revision'],
+                          labels['com.cliang.batch'],labels.get('org.opencontainers.image.title'))==
+                          ('linux',arch,'node',review['version'],revision,batch,'cuesky-fnos' if target=='fnos' else None))
+                      targets[target].append(dict(digest=digest,size=len(data),mediaType=manifest['mediaType'],
+                                                  platform=dict(os='linux',architecture=arch)))
+                  require(seen==set(names))
+          for target,descs in targets.items():
+              mt='application/vnd.oci.image.index.v1+json'
+              data=encode(dict(schemaVersion=2,mediaType=mt,manifests=descs))
+              digest=sha(data)
+              folder=root/target
+              (folder/'blobs/sha256'/digest[7:]).write_bytes(data)
+              ref=dict(digest=digest,size=len(data),mediaType=mt,annotations={'org.opencontainers.image.ref.name':'release'})
+              (folder/'index.json').write_bytes(encode(dict(schemaVersion=2,manifests=[ref])))
+              (folder/'oci-layout').write_bytes(encode({'imageLayoutVersion':'1.0.0'}))
+              (root/(target+'.index')).write_text(digest)
+              print('CUESKY_INDEX',target,digest)
+          PY
+      - name: Publish verified indices without candidate tags or overwrites
+        env:
+          GRANT: ${{ github.token }}
+        run: |
+          exec /usr/bin/python3 -I -S - <<'PY'
+          import hashlib,http.client,json,os,pathlib,re,subprocess as sp,tempfile
+          token=os.environ.pop('GRANT')
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          version=json.loads(os.environ['REVIEW'])['version']
+          def require(ok,msg):
+              if not ok: raise SystemExit(msg)
+          def semver(v):
+              require(re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)',v),'Expected stable version')
+              return tuple(map(int,v.split('.')))
+          def api(path):
+              conn=http.client.HTTPSConnection('api.github.com',timeout=20)
+              conn.request('GET','/repos/CliangL/CueSky/'+path,headers={'Authorization':'Bearer '+token,'User-Agent':'CueSky-release'})
+              response=conn.getresponse()
+              require(response.status==200,'Cannot check release')
+              return json.loads(response.read())
+          def guard():
+              require(api('commits/main')['sha']==os.environ['GITHUB_SHA'],'Main changed')
+              release=api('releases/latest')
+              require(release['tag_name']=='v'+version and not release['draft'] and not release['prerelease'] and
+                      api('commits/v'+version)['sha']==os.environ['REVISION'],'Release changed')
+          def inspect(ref,missing=False,config=False):
+              p=sp.run(['skopeo','inspect','--config' if config else '--raw','docker://'+ref],capture_output=True)
+              if p.returncode and missing and b'manifest unknown' in p.stderr.lower(): return None,None
+              require(not p.returncode,'Could not verify destination '+ref)
+              return 'sha256:'+hashlib.sha256(p.stdout).hexdigest(),json.loads(p.stdout)
+          def current(repo):
+              digest,index=inspect(repo+':latest')
+              items=index['manifests']
+              require(sorted((r['platform']['os'],r['platform']['architecture']) for r in items)==[('linux','amd64'),('linux','arm64')],'Platform mismatch')
+              versions=set()
+              for row in items:
+                  _,cfg=inspect(repo+'@'+row['digest'],config=True)
+                  require(cfg['architecture']==row['platform']['architecture'] and cfg['os']=='linux','Inconsistent architecture')
+                  versions.add(cfg['config']['Labels']['org.opencontainers.image.version'])
+              require(len(versions)==1,'Inconsistent latest')
+              previous=versions.pop()
+              require(semver(previous)<=semver(version) and inspect(repo+':'+previous)[0]==digest,'Refusing downgrade or mutable latest')
               return digest
-          def live_index(repo,version):
-              # Read the actual stable index and the config of each immutable
-              # child, never derive ordering from tag names or a local cache.
-              digest,children=index(repo,'latest')
-              labels=set()
-              for _,arch,child in children:
-                  config=json.loads(sp.check_output(['docker','buildx','imagetools','inspect',
-                      '--format','{{json .Image}}',repo+'@'+child]))
-                  if (config['os'],config['architecture'])!=('linux',arch):
-                      raise SystemExit('Inconsistent stable platform')
-                  labels.add(config['config']['Labels']['org.opencontainers.image.version'])
-              if len(labels)!=1: raise SystemExit('Inconsistent stable versions')
-              previous=labels.pop()
-              if semver(previous)>semver(version):
-                  raise SystemExit('Refusing to move latest to an older version')
-              if inspect(repo,previous,children)!=digest:
-                  raise SystemExit('Stable index differs from its immutable version')
-              return digest
-          def create(tag,refs):
-              sp.run(['docker','buildx','imagetools','create','-t',tag,*refs],check=True)
-          verify_registry()
-          version=json.load(open('package.json'))['version']
-          semver(version)
-          reviewed=json.loads(os.environ['REVIEWED'],object_pairs_hook=no_duplicates)
-          if not isinstance(reviewed,dict) or len(reviewed)!=4 or len(set(reviewed.values()))!=4: raise SystemExit('Need four distinct reviewed images')
-          groups={}
-          for target,suffix in [('community',''),('fnos','-fnos')]:
-              repo='ghcr.io/cliangl/cuesky'+suffix
-              staging='ghcr.io/cliangl/'+os.environ['STAGING_'+target.upper()]
-              groups[repo]=[]
-              for arch in ('amd64','arm64'):
-                  digest=reviewed[target+'-'+arch]
-                  if not re.fullmatch(r'sha256:[a-f0-9]{64}',digest): raise SystemExit('Invalid digest')
-                  ref=staging+'@'+digest
-                  raw=sp.check_output(['docker','buildx','imagetools','inspect','--raw',ref])
-                  if 'sha256:'+hashlib.sha256(raw).hexdigest()!=digest or 'manifests' in json.loads(raw):
-                      raise SystemExit('Expected a single immutable architecture')
-                  sp.run(['docker','pull','--platform','linux/'+arch,ref],check=True)
-                  info=json.loads(sp.check_output(['docker','image','inspect',ref]))[0]
-                  labels=info['Config']['Labels']
-                  if (info['Os'],info['Architecture'],labels['org.opencontainers.image.version'],labels['org.opencontainers.image.revision'],labels['com.cliang.batch'],labels.get('org.opencontainers.image.title'))!=('linux',arch,version,os.environ['GITHUB_SHA'],os.environ['BATCH'],'cuesky-fnos' if target=='fnos' else None): raise SystemExit('Wrong candidate')
-                  groups[repo].append((arch,digest,ref))
-          expected={repo:[('linux',a,d) for a,d,_ in refs] for repo,refs in groups.items()}
-          versions={}
-          live={}
-          for repo in groups:
-              live[repo]=live_index(repo,version)
-              versions[repo]=inspect(repo,version,expected[repo],allow_missing=True)
-          # Buildx copies the two immutable manifests across repositories when
-          # creating the final index. Never tag a candidate in the public package.
-          for repo,refs in groups.items():
-              if versions[repo] is None:
-                  verify_registry()
-                  if inspect(repo,version,expected[repo],allow_missing=True) is None:
-                      create(repo+':'+version,[ref for _,_,ref in refs])
-              versions[repo]=inspect(repo,version,expected[repo])
-          for repo,digest in versions.items():
-              verify_registry()
-              current,_=index(repo,'latest')
-              if current==digest: continue
-              if current!=live[repo] or inspect(repo,version,expected[repo])!=digest:
-                  raise SystemExit('Release pointer changed during review')
-              create(repo+':latest',[repo+'@'+digest])
-              if inspect(repo,'latest',expected[repo])!=digest: raise SystemExit('Stable index changed')
+          def copy(src,dest):
+              guard()
+              sp.run(['skopeo','copy','--all','--preserve-digests',src,'docker://'+dest],check=True,stdout=sp.DEVNULL)
+          guard()
+          repos={'community':'ghcr.io/cliangl/cuesky','fnos':'ghcr.io/cliangl/cuesky-fnos'}
+          before={}
+          expected={}
+          for target,repo in repos.items():
+              before[repo]=current(repo)
+              expected[repo]=(root/(target+'.index')).read_text()
+              require(inspect(repo+':'+version,missing=True)[0] in (None,expected[repo]),'Version already exists with different contents')
+          with tempfile.TemporaryDirectory() as folder:
+              os.environ['REGISTRY_AUTH_FILE']=folder+'/auth.json'
+              sp.run(['skopeo','login','--username','CliangL','--password-stdin','ghcr.io'],input=token.encode(),check=True)
+              for target,repo in repos.items():
+                  dest=repo+':'+version
+                  if inspect(dest,missing=True)[0] is None:
+                      copy('oci:'+str(root/target)+':release',dest)
+                  require(inspect(dest)[0]==expected[repo],'Version readback failed')
+              for repo in repos.values():
+                  require(inspect(repo+':'+version)[0]==expected[repo],'Release modified')
+                  now=inspect(repo+':latest')[0]
+                  if now!=expected[repo]:
+                      require(now==before[repo],'Latest changed')
+                      copy('docker://'+repo+'@'+expected[repo],repo+':latest')
+                  require(current(repo)==expected[repo],'Latest readback failed')
+                  print('CUESKY_PUBLISHED',repo,version,expected[repo])
           PY
