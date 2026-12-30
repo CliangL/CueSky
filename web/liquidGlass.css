@@ -212,14 +212,14 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
 .homeDesk .finder .search {
   position: relative;
   --frost: 15px;
-  --tint: rgb(15 34 57 / .35);
+  --tint: rgb(13 28 47 / .55);
   --rim: inset 0 -1px 3px #d2ecff42;
   transition:
     background-color 160ms,
     box-shadow 160ms;
 }
 .homeDesk .finder .search:focus-within {
-  --tint: rgb(13 32 56 / .48);
+  --tint: rgb(12 28 45 / .79);
   --rim: inset 0 -1px 5px #c5e7ff88, inset 0 2px 10px #f4fcff38;
 }
 .homeDesk .finder .search:has(input:focus-visible) {
@@ -287,7 +287,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
   mask-composite: exclude;
 }
 .categoryDock .tabs.glass {
-  --tint: #0a213c80;
+  --tint: #0b2034ac;
   --frost: 16px;
 }
 .homeDesk .bloc .widget.glass.photoAlbum {

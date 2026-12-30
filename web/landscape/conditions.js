@@ -1,3 +1,4 @@
+import { fallbackCity } from "../weatherInput.js";
 // Rendering input only. The clock and forecast always read the original
 // observation store. It already handles same-city retries and expires at 1h.
 import { climate, siderealAngle, smooth, velocity } from "./climate.js";
@@ -7,7 +8,7 @@ import { groundState } from "./plan.js";
 export function sceneObservation(live, map, config, now = Date.now()) {
   if (live?.mode) return live;
   if (!map || config.landscape === false || config.opacity === 0) return null;
-  const { sun } = climate({}, config.lat ?? 30.67, config.lon ?? 104.06, now);
+  const { sun } = climate({}, config.lat ?? fallbackCity.lat, config.lon ?? fallbackCity.lon, now);
   const night = sun.alt < -5;
   return {
     ambient: true,
@@ -37,6 +38,7 @@ const fields = [
   "fairSky",
   "humidity",
   "obscurity",
+  "skyObscurity",
   "inverseRange",
   "skyRangeKm",
   "windEast",
@@ -221,7 +223,7 @@ export function climateTrack() {
     end,
     weather,
     previewing = false;
-  const at = (ms) => climate(live, lat ?? 30.67, lon ?? 104.06, ms);
+  const at = (ms) => climate(live, lat ?? fallbackCity.lat, lon ?? fallbackCity.lon, ms);
   return (location, profile, bearing, now, tick, reduced) => {
     // Both renderers scrub the same sky. Never accelerate cloud motion,
     // rain, water or the desktop clock, or ease through an invented forecast.

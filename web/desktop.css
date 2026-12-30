@@ -210,7 +210,7 @@ button.scale {
   background: #05162c25;
 }
 .sizePicker {
-  width: min(316px, 92vw);
+  width: min(356px, 92vw);
   max-height: 90dvh;
   overflow: auto;
   position: fixed;
@@ -227,11 +227,13 @@ button.scale {
 }
 .sizeChoices {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .sizeChoices button {
   display: grid;
+  align-content: start;
+  min-width: 0;
   justify-items: center;
   gap: 4px;
   border: 1px solid #ffffff21;
@@ -267,10 +269,17 @@ button.scale {
   font-size: 14px;
   font-weight: 550;
 }
+.sizeChoices em {
+  font-style: normal;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
 .sizeChoices small {
   margin: 0;
   color: #d9e8ffbc;
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .skyStatus {
@@ -639,4 +648,31 @@ button.scale {
 @keyframes editWiggle {
   from { rotate: calc(-1 * var(--tilt)); }
   to { rotate: var(--tilt); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sizeChoices button, .widgetList button {
+    transition: border-color .18s, background-color .18s, scale .18s;
+  }
+  .sizeChoices button:active, .widgetList button:active {
+    scale: .96;
+  }
+  .sizePicker {
+    animation: openSizePicker .19s cubic-bezier(.2,.8,.2,1);
+  }
+  @keyframes openSizePicker {
+    from { opacity: 0; scale: .96; }
+  }
+}
+
+/* Animate only digits that roll over. The glyph and its glass mask
+   share a key, so the colon and the width of the clock never move. */
+@media (prefers-reduced-motion: no-preference) {
+  .glassTime .timeGlyph {
+    animation: clockStep 270ms cubic-bezier(.2,.8,.2,1);
+  }
+  @keyframes clockStep {
+    from { translate: 0 7px; opacity: .45; }
+    to { translate: 0 0; opacity: 1; }
+  }
 }

@@ -76,10 +76,13 @@ void main(){
 #ifdef PHOTO_LIGHTING
   // Absolute, disjoint pixel areas. Window coverage already excludes the
   // frame. Leave the water portion empty for the full-size resolve.
-  float outside=photoOutside(p,detail.b);
-  float skyArea=min(outside,photoAperture(p,zone.r)*features.y);
+  // The additive sky pass measures the aperture at level zero. A
+  // different mip on the land side leaves a fringe on scaled views.
+  float outside=photoOutside(p,textureLod(details,p,0.).b);
+  float skyArea=photoSkyArea(p);
   float surfaceArea=outside-skyArea;
-  float landArea=max(0.,surfaceArea-zone.g*features.z);
+  float wetArea=textureLod(zones,p,photoGrid.z).g;
+  float landArea=max(0.,surfaceArea-wetArea*features.z);
 #ifdef AIR_RECEIVER
   float cloud=airRay().a;
 #else

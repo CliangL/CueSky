@@ -1,3 +1,4 @@
+import { fallbackCity } from "./weatherInput.js";
 import { expand, project } from "./landscape/regions.js";
 import { coverCrop, landscapeLens, skyForPlate } from "./skyProjection.js";
 import { climate, sky } from "./landscape/climate.js";
@@ -55,7 +56,7 @@ export function previewDay(
   season,
   year = new Date(Date.now() + beijing).getUTCFullYear(),
 ) {
-  const lat = config.lat ?? 30.67;
+  const lat = config.lat ?? fallbackCity.lat;
   const { month: north } = seasons.find((s) => s.id === season);
   const month = lat < 0 ? ((north + 5) % 12) + 1 : north;
   return solarDay(config, season, year, month, 15);
@@ -77,8 +78,8 @@ export function calendarDay(config, date) {
 }
 
 function solarDay(config, season, year, month, day) {
-  const lat = config.lat ?? 30.67;
-  const lon = config.lon ?? 104.06;
+  const lat = config.lat ?? fallbackCity.lat;
+  const lon = config.lon ?? fallbackCity.lon;
   const { mean } = seasons.find((s) => s.id === season);
   const midnight = Date.UTC(year, month - 1, day) - beijing;
   const altitude = (minute) =>

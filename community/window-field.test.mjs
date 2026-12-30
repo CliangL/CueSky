@@ -53,6 +53,29 @@ test("no fabric footprint means no proxy. A contact in front is nearer than the 
   assert.equal(distance(), 2);
 });
 
+test("low sun at the window survives the day grade and fades with angle, horizon and cloud", () => {
+  const u = { uIncidentPass: { value: true } };
+  const field = windowField(u, open, { window: bounds, floor: { line: .8 },
+    glazing: { distance: 4 } }, 5, 3, new Uint8Array(8), 2, 1);
+  const light = { sunTint: [1, .65, .2], sceneLight: [0, .95, 0] };
+  const read = (y, cover = .18, beam = .95, z = -.99) => {
+    field.update(view, light, new Vector3(-.06, y, z), cover, null, [1, 1, 1], beam);
+    return u.uGrazingReturn.value;
+  };
+  assert.equal(read(.085), .95);
+  assert.equal(read(.008), .95);
+  assert.ok(read(.003) > 0 && read(.003) < .95);
+  assert.ok(read(.085, .54) > 0 && read(.085, .54) < .95);
+  assert.equal(read(.085, .93), 0);
+  assert.equal(read(.085, .18, 0), 0);
+  assert.equal(read(.085, .18, .95, .99), 0);
+  assert.equal(read(.57), 0);
+  assert.equal(read(-.02), 0);
+  read(.085);
+  field.update(null);
+  assert.equal(u.uGrazingReturn.value, 0);
+});
+
 test("room keeps twilight colour without a sunbeam and resets on missing or inactive probe", () => {
   const u = { uIncidentPass: { value: true } };
   assert.equal(windowField(u, null), undefined);

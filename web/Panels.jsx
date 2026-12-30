@@ -1,3 +1,4 @@
+import { fallbackCity, weatherTitle } from "./weatherInput.js";
 import { PanelLayer, SettingsPage } from "./PanelLayer.jsx";
 import { panelPath, pushPanel } from "./panelNavigation.js";
 import { wallpaperSettings } from "./layout.js";
@@ -966,9 +967,9 @@ function PanelPage({
 function weatherPlace(value, fallback = {}) {
   const place = value.city ? value : fallback;
   return {
-    city: place.city || "成都",
-    lat: place.lat ?? 30.67,
-    lon: place.lon ?? 104.06,
+    city: place.city || fallbackCity.city,
+    lat: place.lat ?? fallbackCity.lat,
+    lon: place.lon ?? fallbackCity.lon,
     region: place.region,
   };
 }
@@ -1036,9 +1037,10 @@ function WeatherField({ place, onSelect, onPending, nightSky, desktop }) {
         onPending={onPending}
       />
       {live && (
-        <small className="conditions" role="status">
+        <small className="conditions" role="status" title={weatherTitle(live)}>
           {place.city} · {live.mode} {Math.round(live.temperature_2m)}°
-          {live.stale && live.time && " · " + live.time.slice(11, 16)}
+          {live.time && <span> · {live.stale ? "缓存" : "预报"} {live.time.slice(11, 16)}</span>}
+          {Number.isFinite(live.cloud_cover) && <span> · 云量 {live.cloud_cover}%</span>}
           <WeatherCredit data={live} />
         </small>
       )}

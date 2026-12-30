@@ -446,31 +446,90 @@ function useSystem(enabled) {
     request("system").then(data => { if (active) set(data); }, () => { if (active) set(false); });
     return () => { active = false; };
   }, [enabled]);
-  return enabled ? system : null;
+  return [enabled ? system : null, set];
 }
 
-function Addresses({ system }) {
+function NativeAccess({ access, onSaved }) {
+  const [enabled, enable] = useState(!!access.configuredPort);
+  const [port, setPort] = useState(String(access.configuredPort || 18888));
+  const [url, setUrl] = useState(access.publicUrl);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const state = access.port ? "HTTP · " + access.port : access.configuredPort ? "未监听" : "已关闭";
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const patch = await request("account/network", {
+        port: enabled ? Number(port) : null, publicUrl: url.trim(),
+      });
+      onSaved(previous => ({ ...previous, ...patch }));
+      setUrl(patch.nativeAccess.publicUrl);
+      setNotice("网络设置已生效");
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!access.editable) return <div className="prefRow">
+    <span>独立端口 · {state}<small>请从飞牛桌面打开 CueSky，以管理员身份登录后修改。</small></span>
+  </div>;
+  return <details className="cueNativeAccess">
+    <summary className="prefRow">端口与公网地址 <span>{state}<ChevronRight size={16} /></span></summary>
+    <form onSubmit={submit} onChange={() => setNotice("")}>
+      <label>启用独立 HTTP 端口
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={event => enable(event.target.checked)} />
+      </label>
+      {enabled && <label>端口号
+        <input type="number" inputMode="numeric" min="1024" max="65535" required disabled={busy}
+          value={port} onChange={event => setPort(event.target.value)} />
+      </label>}
+      <small>独立端口仅供可信局域网使用。更改后旧端口断开，飞牛网关保持可用。重新保存飞牛应用配置会覆盖这里的端口设置。</small>
+      <label>公网地址
+        <input type="url" placeholder="选填，包含 http 或 https" maxLength={1024} disabled={busy}
+          value={url} onChange={event => setUrl(event.target.value)} />
+      </label>
+      <small>填写已部署的完整网址，留空使用检测到的网关地址。保存不会设置端口映射。</small>
+      <div><small role="status">{notice}</small>
+        <button className="primary" disabled={busy}>{busy ? "保存中…" : "保存网络设置"}</button>
+      </div>
+    </form>
+  </details>;
+}
+
+function Addresses({ system, onSaved }) {
   const urls = accessUrls(location.origin, appPrefix, system);
+  const access = system?.nativeAccess;
+  const lan = access?.lanUrls?.length
+    ? access.lanUrls.map(lanUrl => accessUrls(location.origin, appPrefix, { ...system, lanUrl }).lan)
+    : [urls.lan];
   return <>
     <h3>访问地址</h3>
     <div className="settingsGroup">
-      {[["lan", "局域网地址"], ["public", "公网地址"]].map(([key,label]) => (
-        <div className="prefRow cueAddress" key={key}>
-          <span>{label}</span>
-          {urls[key] ? <a target="_blank" rel="noopener noreferrer" href={urls[key]}>{urls[key]}</a>
-            : <small>{key === "lan" && system?.scope === "local" ? "仅本机访问" : "未检测到"}</small>}
+      {[...lan.map(url => ["lan", "局域网地址", url]), ["public", "公网地址", urls.public]].map(([key,label,url], index) => (
+        <div className="prefRow cueAddress" key={index}>
+          <span>{label}
+            {key === "public" && url && access && !access.configuredPublic && <small>网关网址，未验证外网连通性</small>}
+          </span>
+          {url ? <a target="_blank" rel="noopener noreferrer" href={url}>{url}</a>
+            : <small>{key === "lan" && system?.scope === "local" ? "仅本机访问"
+              : key === "public" && access ? "未配置公网地址" : "未检测到"}</small>}
         </div>
       ))}
+      {access && <NativeAccess access={access} onSaved={onSaved} />}
     </div>
   </>;
 }
 
 export function AccessSettings({ busy, push, general = false, mobile = false }) {
   const [account, update] = useSettingsAccount();
-  const system = useSystem(general && account?.admin);
+  const [system, setSystem] = useSystem(general && account?.admin);
   if (!account) return null;
   return <>
-    {general && <Addresses system={system} />}
+    {general && <Addresses system={system} onSaved={setSystem} />}
     {!mobile && <>
       <h3>主页访问权限</h3>
       <div className="settingsGroup ca-ui ca-inline">
@@ -494,7 +553,7 @@ function bytes(size) {
 export function Management({ page, push, busy }) {
   const [account, update] = useSettingsAccount();
   const operation = useAction();
-  const system = useSystem(account?.admin && page !== "permissions");
+  const [system, setSystem] = useSystem(account?.admin && page !== "permissions");
   const gateway = gatewayLabels(system?.scope);
   if (!account) return <p role="status">正在加载…</p>;
   if (!account.admin) return account.initialized ? (
@@ -506,7 +565,7 @@ export function Management({ page, push, busy }) {
     <AccessControls account={account} update={update} disabled={busy} />
   </div>;
   if (page === "network") return <>
-    <Addresses system={system} />
+    <Addresses system={system} onSaved={setSystem} />
     {system ? <div className="settingsGroup">
       {[["当前连接", location.protocol === "https:" ? "HTTPS" : "HTTP"],
         ["服务版本", system.version],

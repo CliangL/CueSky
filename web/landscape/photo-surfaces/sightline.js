@@ -104,22 +104,123 @@ export function skylineOrder(data, width, height) {
   return spans;
 }
 
+// A wall represented by one repeated elevation code and a descending
+// *ground* range is unresolved. Bound its sightline using nearby upright
+// walls with measured relief and stable depth. Never infer structure from
+// colour, screen position, a hard-coded elevation or a scene identifier.
+function facadeOrder(pixels, w, h, relief, spans) {
+  if (relief?.length !== w * h || w < 32 || h < 32 || w * h > 2**24) return [];
+  const hist = new Uint32Array(256);
+  let mode = 0, count = 0;
+  for (let i = 0; i < relief.length; ++i) {
+    const level = relief[i];
+    if (!level) continue;
+    ++count;
+    if (++hist[level] > hist[mode]) mode = level;
+  }
+  if (hist[mode] < Math.max(w, count / 8)) return [];
+  for (let k = 1; k < hist.length; ++k)
+    if (k !== mode && 2 * hist[k] >= hist[mode]) return [];
+
+  // Estimate a sparse local range field. The footprint is wider than it
+  // is tall: buildings side by side share more depth than stacked roofs.
+  const dx = Math.max(8, Math.round(h / 8)), dy = Math.max(3, Math.round(h / 48));
+  const cols = Math.ceil(w / dx) + 1, rows = Math.ceil(h / dy) + 1;
+  const field = new Float32Array(cols * rows).fill(255);
+  const step = Math.max(1, Math.floor(dy / 10));
+  // Short horizontal ledges are absent from the upright-height plane.
+  // Learn their possible light/occlusion pair from the unresolved walls
+  // themselves. A uniform or weakly supported pair is not evidence.
+  const exposure = i => (pixels[4 * i + 1] << 8) | pixels[4 * i + 2];
+  const pairs = new Uint32Array(65536);
+  let peak = 0, samples = 0;
+  for (let row = 0; row < rows; ++row) {
+    for (let col = 0; col < cols; ++col) {
+      const x0 = col * dx, y0 = row * dy;
+      let n = 0, sum = 0;
+      for (let y = Math.max(0, y0 - dy); y < Math.min(h - step, y0 + 2 * dy); y += step)
+        for (let x = Math.max(0, x0 - dx); x < Math.min(w, x0 + dx); x += step) {
+          const i = y * w + x, j = i + step * w;
+          if (relief[i] === mode) {
+            const pair = exposure(i);
+            if (++pairs[pair] > pairs[peak]) peak = pair;
+            ++samples;
+            continue;
+          }
+          if (!relief[i] || !relief[j] || relief[i] === relief[j]) continue;
+          const z = pixels[4 * i];
+          if (z === 255 || pixels[4 * i + 3] !== 255 || z !== pixels[4 * j]) continue;
+          sum += z;
+          ++n;
+        }
+      if (n * step * step > dx * dy / 8) field[row * cols + col] = sum / n;
+    }
+  }
+  const ledge = pairs[peak] < samples && 4 * pairs[peak] >= samples ? peak : -1;
+
+  // Record only changed R8 samples. A scene map is at most 12 MP,
+  // so the linear pixel index fits beside the new value in 32 bits.
+  // Scan row-first to avoid full-height strides through both bitmaps.
+  const edits = [], columns = new Array(w);
+  for (const span of spans) columns[span.x] = span;
+  const lerp = (a, b, t) => a + t * (b - a);
+  const margin = Math.max(2, Math.round(dy / 4)), gap = margin * w;
+  const first = Math.max(0, Math.floor(relief.indexOf(mode) / w) - margin);
+  const last = Math.min(h - 1, Math.floor(relief.lastIndexOf(mode) / w) + margin);
+  for (let y = first; y <= last; ++y) {
+    const row = Math.floor(y / dy), v = y / dy - row;
+    for (let x = 0, i = y * w; x < w; ++x, ++i) {
+      if (relief[i] !== mode && (relief[i] || exposure(i) !== ledge)) continue;
+      if (pixels[4 * i + 3] !== 255) continue;
+      const z = pixels[4 * i];
+      if (!z || z === 255) continue;
+      // Both ledges and walls require an upright match on this ramp.
+      if (!(relief[i - gap] === mode && pixels[4 * (i - gap)] > z ||
+            relief[i + gap] === mode && pixels[4 * (i + gap)] < z)) continue;
+      const col = Math.floor(x / dx), u = x / dx - col, k = row * cols + col;
+      const near = lerp(lerp(field[k], field[k+1], u),
+                        lerp(field[k+cols], field[k+cols+1], u), v);
+      // Keep the unknown wall behind its likely occluder. Fade the
+      // constraint out when neighbouring depth is close or unsupported.
+      const weight = Math.min(1, (1 - near / z - .12) / .28);
+      if (weight <= 0) continue;
+      const code = Math.round(lerp(z, near, .75 * weight));
+      if (code === z) continue;
+      let span = columns[x];
+      if (!span) {
+        span = columns[x] = { x, top: y, end: y + 1 };
+        spans.push(span);
+      } else if (span.back) {
+        // A skyline already carrying an explicit occlusion constraint
+        // takes precedence. Extend only the saved original below it.
+        span.skyEnd ??= span.end;
+        if (y < span.skyEnd) continue;
+      }
+      span.end = y + 1;
+      edits.push((i << 8) | code);
+    }
+  }
+  return edits;
+}
+
 // Change R only, for the duration of the synchronous upload. Depth can
 // share a decode with other roles or another renderer. Restore on failure.
-export function withOrderedDepth(pixels, width, height, upload) {
+export function withOrderedDepth(pixels, width, height, upload, relief) {
   if (pixels?.length !== width * height * 4) return upload();
   const spans = skylineOrder(pixels, width, height);
+  const edits = facadeOrder(pixels, width, height, relief, spans);
   if (!spans.length) return upload();
   const saved = new Uint8Array(spans.reduce((sum, s) => sum + s.end - s.top, 0));
   let i = 0;
-  for (const { x, top, end, back } of spans) {
+  for (const { x, top, end, back, skyEnd = end } of spans) {
     for (let y = top; y < end; ++y) {
       const index = (y * width + x) * 4;
       saved[i++] = pixels[index];
-      pixels[index] = Math.max(pixels[index], back);
+      if (back && y < skyEnd) pixels[index] = Math.max(pixels[index], back);
     }
   }
   try {
+    for (const edit of edits) pixels[(edit >>> 8) * 4] = edit & 255;
     // A water ray needs the authored range. Send only the overwritten
     // columns, never the temporary order values as a distance estimate.
     return upload({ spans, saved });

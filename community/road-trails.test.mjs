@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepareRoads, roadFlow, trafficVolume, trailLength } from "../web/landscape/road-trails.js";
+import { excludeTraffic, measureRoads, prepareRoads, roadFlow, trafficVolume, trailLength } from "../web/landscape/road-trails.js";
 import { bankSources } from "../web/landscape/city-irradiance.js";
 import { prepareRiverAtlas } from "../web/landscape/river-bank.js";
 
@@ -415,4 +415,58 @@ test("traffic restores both registered paths from a clean native-resolution GPU 
   assert.deepEqual(copies[2],copies[1]);
   assert.deepEqual(copies[3],copies[0]);
   assert.deepEqual(binds.at(-1),[1,"scene"]);
+});
+
+test("day traffic excludes only surveyed pavement from the static luminance guide", () => {
+  const {plan,data,values,pixels}=fixture();
+  const guide=new Uint8Array(data.width*data.height*4).fill(121);
+  const apply=()=>excludeTraffic(guide,data.width,data.height,prepareRoads(plan,data,values,pixels));
+  apply();
+  assert.ok(guide.every(n=>n===121));
+  Object.assign(plan.roads[0],{daylight:.9,path:[[0,10,5,1],[319,10,2,.6]]});
+  apply();
+  const sample=(x,y)=>guide[(y*data.width+x)*4+3];
+  assert.equal(sample(15,5),0);
+  assert.equal(sample(280,5),121);
+  assert.equal(sample(280,10),0);
+  assert.equal(sample(15,16),121);
+  assert.ok(guide.every((n,i)=>i%4===3 || n===121));
+  const before=guide.slice();
+  apply();
+  assert.deepEqual(guide,before);
+});
+
+test("day vehicles foreshorten end-on without shrinking across the lane or moving the lights", () => {
+  function sample(dx,dy,scale=1,camera) {
+    const {plan,data}=fixture();
+    plan.height=data.height=320;
+    Object.assign(plan.roads[0],{
+      daylight:.9,speed:28,path:[[12,12,6,scale],[12+dx,12+dy,6,scale]],
+    });
+    const flow=roadFlow(measureRoads(plan,data),137,camera);
+    const count=flow.sample(0,1,1,true);
+    const day=flow.buffer.slice(0,12*count);
+    assert.equal(flow.sample(0,1,1),count);
+    const spans=[];
+    for(let i=0;i<day.length;i+=12) {
+      assert.deepEqual(day.slice(i,i+4),flow.buffer.slice(i,i+4));
+      if(day[i+6]>.89)spans.push(day.slice(i,i+12));
+    }
+    assert.ok(spans.length>3);
+    return spans;
+  }
+  const side=sample(280,0),oblique=sample(224,168),end=sample(0,280);
+  assert.equal(end.length,side.length);
+  assert.equal(oblique.length,side.length);
+  assert.ok(end.some(b=>b[3]===1)&&end.some(b=>b[3]===-1));
+  for(const [k,profile] of side.entries()) {
+    assert.ok(end[k][4]<oblique[k][4] && oblique[k][4]<profile[4]);
+    assert.equal(end[k][5],profile[5]);
+    assert.ok(Math.abs(end[k][4]/profile[4]-profile[10])<1e-6);
+  }
+  const near=sample(0,280,1,{horizon:0,focal:500});
+  const far=sample(0,280,1,{horizon:150,focal:500});
+  assert.ok(near.every((p,i)=>p[4]>=far[i][4]));
+  assert.ok(near.some((p,i)=>p[4]>far[i][4]));
+  assert.ok(Math.max(...sample(280,0,.4).map(p=>p[4]))<Math.min(...side.map(p=>p[4])));
 });

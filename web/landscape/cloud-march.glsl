@@ -14,7 +14,7 @@ vec4 traceDeck(vec2 p,int layer){
   float sheet=layer==0?rainSheet():0.;
   vec2 drift=mid?cloudDrift.zw:cloudDrift.xy;
   float t=air.x*cloudForm.y*(ice?.00084:(mid?.0021:.0031));
-  vec2 slope=columnSlope(p);
+  vec2 slope=columnSlope(p,!ice);
   vec2 center=deckPosition(slope,float(layer))-deckTravel(drift);
   if(ice)center=iceParcel(slope);
   float depth=ice?.078:(mid?.31:cloudForm.x);
@@ -71,6 +71,11 @@ vec4 traceDeck(vec2 p,int layer){
     float fray=textureLod(shapeDetailTexture,fringe,0.).r-.71;
     float fold=billow+.44*curl+.14*fray;
     weatherUv+=broken*vec2(.036*fold,.021*(curl-billow));
+    // Reported cover is an area fraction. At low fractions the weather
+    // threshold followed by 3D erosion can erase every parcel. Compensate
+    // before erosion, less for the already biased middle channel. Keep
+    // the clear-sky fade and dense ceilings tied to the original report.
+    feed+=(mid?.17:.24)*(1.-smoothstep(.0,.56,amount));
     feed+=broken*(.35*fold-.018);
     traverse=weatherScale*(slope*depth*(.20+.23*broken)+shear/scale);
     start.xy+=vec2(.062*curl,.075*billow);
@@ -79,11 +84,15 @@ vec4 traceDeck(vec2 p,int layer){
   // Moist updrafts roll through the low deck even in still air. Sample
   // in the drifting parcel, not screen space. The sheared column keeps
   // its centroid so a wind change doesn't displace the cloud base.
+  float erosion0=0.;
   if(layer==0){
     float wet=smoothstep(.38,.91,amount)*lowerAir.z;
     vec3 parcel0=vec3(center*vec2(.41,.57)+seed,.19+1.75*t);
     float lift0=textureLod(shapeTexture,parcel0,0.).r-.8;
     float curl0=textureLod(shapeDetailTexture,parcel0.yzx*1.72+vec3(.0,-t,t),0.).r-.71;
+    // Dry eddies entrain air along the shoulders of a saturated deck.
+    // These four evolving samples are already in its advected frame.
+    erosion0=.68*eddy-.76*lift-.85*lift0+.41*curl0;
     vec2 shear0=wet*vec2(.13*curl0-.06*lift0,.14*lift0+.04*curl0);
     start.xy-=.5*shear0;
     stepV.xy+=shear0;
@@ -166,7 +175,8 @@ vec4 traceDeck(vec2 p,int layer){
   }
   float alpha=1.-trans;
   float seal=max(sheet,smoothstep(.64,.94,amount));
-  float opacity=mix(alpha,1.,seal)*smoothstep(.0,.15,amount);
+  float gap=layer==0?lowDiffuseGap(erosion0,trans,sheet):0.;
+  float opacity=mix(alpha,1.-gap,seal)*smoothstep(.0,.15,amount);
   vec3 moment=(vec3(energy,sunlit,massHeight)+vec3(.64,.5,.4)*.012)/(alpha+.012);
   float diffuse=.58+.44*lift+.19*eddy;
   float light=mix(moment.x,diffuse,seal*(.36+.64*trans));

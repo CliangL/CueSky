@@ -38,6 +38,7 @@ export function cloudModel(profile, c, motion, duskAmount = 0) {
       cloudLayout: [0, 0, 0, 0],
       windowCloud: [0, 0, 0, 0],
       cloudForm: [0, 0, 0, 0],
+      middleLift: 0,
       ...(duskAmount > 0 && cloudLighting(c)),
     };
   const bank = smooth(0.18, 0.95, c.low);
@@ -45,8 +46,13 @@ export function cloudModel(profile, c, motion, duskAmount = 0) {
   // Preserve humid dawn, twilight, fog and actual closed skies. Rise is
   // strongest for fair weather and high clouds over a broken low deck.
   const day = smooth(6, 20, c.sun.alt);
-  const clearAir =
-    day * (1 - (c.greySky ?? 0)) * (1 - (c.mist ?? 0)) * (1 - (c.rain ?? 0));
+  // A dry middle deck keeps its perspective after sunset. Only the
+  // lower air responds to solar heating and the breakup of valley fog.
+  const clearWeather =
+    (1 - (c.greySky ?? 0)) * (1 - (c.mist ?? 0)) * (1 - (c.rain ?? 0));
+  // Snow has its own flag and can arrive without greySky, mist or rain.
+  const middleLift = clearWeather * (1 - (c.snowing ?? 0));
+  const clearAir = day * clearWeather;
   const fair = Math.max(
     c.fairSky ?? 0,
     1 - smooth(0.26, 0.55, c.cover ?? c.low),
@@ -123,6 +129,7 @@ export function cloudModel(profile, c, motion, duskAmount = 0) {
     windowCloud: windowDeck(profile, c, base, wet, air),
     // Preserve legacy packet metadata, not per-wallpaper clock rates.
     cloudForm: [height, 0.78, bank, clearAir],
+    middleLift,
     cloudSky: [raised, fair, layered, detached],
     cloudLight,
     ...(duskAmount > 0 && cloudLighting(c, base, height)),

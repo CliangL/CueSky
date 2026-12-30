@@ -86,7 +86,7 @@
   margin-bottom: clamp(28px, 5.5svh, 66px);
 }
 .homeDesk .finder {
-  width: min(78%, clamp(540px, 43vw, 700px));
+  width: min(82%, clamp(530px, 45vw, 716px));
   max-width: none;
   height: clamp(46px, 5.7svh, 58px);
   justify-self: center;
@@ -194,12 +194,12 @@
   display: none;
 }
 .homeDesk .bloc .widget.glass {
-  border-radius: clamp(19px, 2vw, 30px);
+  border-radius: clamp(18px, 1.6vw, 25px);
 }
 /* Keep the selected day distinct without colouring the whole month. */
 .homeDesk .monthHead b,
 .homeDesk .calendar .today {
-  color: #fff;
+  color: var(--card-accent);
 }
 .homeDesk .taskCard .noTasks {
   font-size: 12px;
@@ -226,7 +226,7 @@
   margin-top: 0;
   border: 0;
   border-radius: 15px;
-  background: #07173338;
+  background: transparent;
 }
 .homeDesk .newsTabs button {
   flex: 1;
@@ -235,11 +235,9 @@
   padding: clamp(5px, 2.2cqh, 10px) 0;
 }
 .homeDesk .newsTabs button.active {
-  background: #ffffff36;
-  box-shadow:
-    0 1px 3px #0a1d3f18,
-    inset 0 1px #ffffff33;
-  color: white;
+  background: #90e3d11b;
+  color: var(--card-accent);
+  box-shadow: inset 0 0 0 1px #89dfd015;
 }
 .homeDesk .newsTabs button.active::after {
   display: none;
@@ -360,11 +358,25 @@
   height: 19px;
   stroke-width: 1.9;
 }
+.categoryDock .tabs.glass > div button {
+  position: relative;
+  isolation: isolate;
+}
 .categoryDock .tabs.glass > div button.active {
-  background: var(--cue-action);
-  box-shadow:
-    inset 0 1px 1px #ffffff57,
-    0 3px 8px #0b34833d;
+  color: #10232a;
+  text-shadow: none;
+  background: transparent;
+}
+.categoryDock .tabs.glass > div button.active::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  border: 1px solid;
+  background: var(--desk-accent, #a5f1dd);
+  box-shadow: inset 0 1px 1px #ffffff57, 0 3px 9px #041c2633;
   border-color: #e9f7ff45;
 }
 .categoryDock .tabs.glass > div button.active svg {
@@ -375,7 +387,7 @@
   > div
   button.active
   svg:is(.lucide-star, .lucide-layout-grid, .lucide-folder, .lucide-cloud) {
-  fill: white;
+  fill: currentColor;
 }
 .categoryDock .tabs.glass > div button span {
   flex: 1;
@@ -544,4 +556,149 @@ body[data-desk-idle] .homeDesk .finder {
   body:has(.phoneDesk) .deskTop .actions:has(.wallpaperUpdate) .pill {
     width: clamp(32px, 10vw, 42px);
   }
+}
+
+/* Keep the wallpaper visible around the grid. Higher contrast belongs to
+   the type and to the surfaces carrying text, not to the whole window. */
+.homeDesk {
+  --desk-accent: #a5f1dd;
+  --cue-widget-bg: rgb(14 30 47 / .77);
+  --cue-widget-line: #d7f1ff32;
+  --cue-widget-muted: #c7d7e7;
+  --cue-widget-ink: #f7fbff;
+}
+.homeDesk .news .headlines > a b {
+  font-size: .86em;
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet);
+  font-weight: 520;
+}
+.homeDesk .news .headlines > a:nth-child(-n+3) b {
+  color: var(--card-accent);
+  font-weight: 700;
+}
+.homeDesk .news .bottom {
+  border-top: 1px solid #d5eaff26;
+}
+.homeDesk .newsTabs button.active svg { color: currentColor; }
+.homeDesk .feedEmpty span::before,
+.homeDesk .feedEmpty > span > svg {
+  background: linear-gradient(140deg, #c4f2ea, #80cbc8);
+  box-shadow: inset 0 1px 0 #fff5, 0 4px 15px #10233438;
+  color: #1a3b48;
+}
+.homeDesk .calendar .dates > small {
+  font-weight: 520;
+  color: var(--quiet);
+}
+.homeDesk .calendar .calendarDay strong { color: var(--card-accent); }
+.homeDesk .calendar .monthHead > div button { background: #ffffff0b; }
+.homeDesk .calendar .monthHead > div { gap: 4px; }
+.homeDesk .calendar .monthHead > div button:hover { background: #ffffff1c; }
+.homeDesk .calendar .dates button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.homeDesk .openCommands {
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+.openCommands:is(:hover, [aria-expanded=true]) kbd {
+  background: var(--desk-accent);
+  color: #10232a;
+}
+.homeDesk .finder .results {
+  --tint: rgb(10 25 42 / .93);
+  --reflection: linear-gradient(145deg,#d4eeff0c,transparent 65%);
+  border-radius: 20px;
+  max-height: min(50svh, 468px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 15px 36px #000f2345, inset 0 0 0 1px #ffffff26;
+  scrollbar-width: thin;
+  padding: 8px;
+}
+.homeDesk .results .resultTitle {
+  padding: 8px 13px 5px;
+  font-size: 12px;
+  font-weight: 520;
+  color: #b6c8d8;
+  text-align: left;
+}
+.homeDesk .results :is(.wide,.quickAction) {
+  display: flex;
+  justify-content: start;
+  align-items: center;
+  width: 100%;
+  min-height: var(--cue-tap, 44px);
+  border-radius: 12px;
+  padding-inline: 12px;
+  gap: 12px;
+  font-size: 14px;
+  text-align: left;
+}
+.homeDesk .results .quickAction svg:first-child {
+  margin-inline: 7px;
+  color: var(--desk-accent);
+}
+.homeDesk .results .quickAction svg:last-child { margin-left: auto; color: #b5c4d2; }
+.homeDesk .results :is(.wide,.quickAction):is(:hover,:focus-visible) {
+  background: #d1f4ff15;
+  outline: none;
+  box-shadow: inset 0 0 0 1px #b5e4fa26;
+}
+.homeDesk .results :is(.wide,.quickAction):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--desk-accent);
+}
+.deskToast.toast {
+  background: #0e2034f7;
+  color: #f6fbff;
+  gap: 12px;
+  padding: 7px 8px 7px 17px;
+  border: 1px solid #d7f1ff32;
+  border-radius: 16px;
+  text-align: left;
+  bottom: max(28px,env(safe-area-inset-bottom));
+  box-shadow: 0 10px 30px #00122945;
+}
+.deskToast button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: #d5e9f6;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.deskToast button:hover { background: #ffffff20; }
+.homeDesk.editing .bloc:is(.held,.chosen) {
+  outline-color: var(--desk-accent);
+  box-shadow: 0 0 0 5px #99efd924, 0 10px 22px #0423312b;
+}
+.homeDesk .editFace:focus-visible { outline: 2px solid var(--desk-accent); }
+@media (any-pointer: coarse), (max-width: 767px) {
+  .homeDesk .openCommands { display: none; }
+  .deskToast button { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .homeDesk .finder .results {
+    transform-origin: top center;
+    animation: revealResults 160ms cubic-bezier(.2,.8,.2,1);
+  }
+  .homeDesk .calendar .dates, .homeDesk .headlines:not([aria-busy=true]) {
+    animation: revealResults 170ms cubic-bezier(.2,.8,.2,1);
+  }
+  .deskToast { animation: showFeedback 220ms cubic-bezier(.18,.86,.24,1); }
+  @keyframes revealResults {
+    from { opacity: 0; transform: translateY(-3px) scale(.992); }
+  }
+  @keyframes showFeedback {
+    from { opacity: 0; translate: 0 9px; }
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .homeDesk .finder .results { background: #102037; box-shadow: none; }
+  .homeDesk { --cue-widget-muted: #fff; --cue-widget-bg: #102037; }
 }

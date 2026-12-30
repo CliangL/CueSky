@@ -108,7 +108,7 @@ export function atlasPass(gl,own,program,{data,values,pixels,diagnostic,trails})
   gl.bindTexture(tx,original);
   // The atlas and moving headlights draw into the uncropped photo after
   // land extinction. Borrow its existing depth unit and linear path.
-  // Dense fog is composited later, once, over the entire outdoor image.
+  // The underlying image already contains fog. Attenuate only new flux.
   const emitted=`precision highp float;
     ${opticalPath}
     const float catalogGain=${catalogGain};
@@ -117,7 +117,7 @@ export function atlasPass(gl,own,program,{data,values,pixels,diagnostic,trails})
     float lampTransmission(){
       if(airOptics.z<=0.)return 1.;
       float z=texelFetch(depthData,ivec2(gl_FragCoord.xy),0).r;
-      return sourceT(z,airOptics);
+      return sourceT(z,airOptics,gl_FragCoord.xy/vec2(textureSize(depthData,0)));
     }
   `;
   function lightProgram(source, geometry, atlasName){
@@ -189,14 +189,14 @@ export function atlasPass(gl,own,program,{data,values,pixels,diagnostic,trails})
   }
   return {count,update,get field(){return active?energy.field:null},
     roadBounds: moving ? trails.bounds : null,
-    traffic(budget,airOptics) {
+    traffic(budget,airOptics,uFogFrame) {
       if(!active || !animate)return;
       gl.activeTexture(gl.TEXTURE0+15);
       gl.enable(gl.BLEND);
-      try{moving(budget,receipt,energy.field,controls.fluxB[3],controls.visibility[0],airOptics??[0,0,0,0]);}
+      try{moving(budget,receipt,energy.field,controls.fluxB[3],controls.visibility[0],airOptics??[0,0,0,0],uFogFrame??[0,0,0,0]);}
       finally{gl.disable(gl.BLEND);gl.bindVertexArray(null);}
     },
-    draw(budget,dims,crop,airOptics) {
+    draw(budget,dims,crop,airOptics,uFogFrame) {
     if(crop || !active)return;
     // Pulse only on scheduled environment frames. While the water reuses
     // a previous scene, its direct and indirect light must remain paired.
@@ -214,6 +214,7 @@ export function atlasPass(gl,own,program,{data,values,pixels,diagnostic,trails})
     gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     try{
       controls.airOptics=airOptics??[0,0,0,0];
+      controls.uFogFrame=uFogFrame??[0,0,0,0];
       sprites(controls,0,false,count);
     }
     finally{gl.disable(gl.BLEND);gl.bindVertexArray(null);}

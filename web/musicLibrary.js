@@ -72,3 +72,53 @@ export function filterSongs(tracks, term) {
     return words.every(word => text.includes(word));
   });
 }
+
+// Local LRC and plain-text imports share one representation. Parse only on
+// track change. Multiple stamps can repeat a line or pair it with a translation.
+export function lyricSheet(input) {
+  const timed = [], plain = [];
+  let offset = 0;
+  for (const row of input.split(/\r\n?|\n/)) {
+    const line = row.trim();
+    if (!line) continue;
+    const shift = /^\[offset:\s*([+-]?\d+)\]$/i.exec(line);
+    if (shift) {
+      offset = Number(shift[1]) / 1000;
+      if (!Number.isFinite(offset)) offset = 0;
+      continue;
+    }
+    if (/^\[(?:ar|al|ti|au|length|by|re|ve|tool|language):.*\]$/i.test(line)) continue;
+    const stamp = /\[(\d{1,4}):([0-5]?\d)(?:[.:](\d{1,3}))?\]/g;
+    const text = line.replace(stamp, "").replace(/<\d{1,4}:\d{1,2}(?:[.:]\d{1,3})?>/g,"").trim();
+    if (!text) continue;
+    let stamps = 0;
+    for (const [,minute,second,fraction] of line.matchAll(stamp)) {
+      timed.push({time: Number(minute)*60 + Number(second) + Number("0." + (fraction || 0)), text});
+      if (++stamps === 32 || timed.length === 4096) break;
+    }
+    if (!stamps && plain.length < 4096) plain.push({time:null, text});
+    if (timed.length === 4096) break;
+  }
+  if (!timed.length) return plain;
+  timed.sort((a,b) => a.time-b.time);
+  const result = [];
+  for (const item of timed) {
+    const previous = result.at(-1);
+    const time = Math.max(0, item.time - offset);
+    if (time === previous?.time) {
+      if (previous.text !== item.text) previous.text += " · " + item.text;
+    } else result.push({time, text:item.text});
+  }
+  return result;
+}
+
+export function activeLyric(lines, time) {
+  if (!lines.length || lines[0].time === null) return -1;
+  let start = 0, end = lines.length;
+  while (start < end) {
+    const middle = (start + end) >> 1;
+    if (lines[middle].time <= time) start = middle + 1;
+    else end = middle;
+  }
+  return start - 1;
+}

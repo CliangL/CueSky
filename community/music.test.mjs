@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import {filterSongs, mediaFolder} from "../web/musicLibrary.js";
+import {activeLyric, filterSongs, lyricSheet, mediaFolder} from "../web/musicLibrary.js";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {existsSync} from "node:fs";
@@ -10,6 +10,8 @@ import {createHash, randomUUID} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {createCueServer} from "./server.mjs";
 import {accountProfile, portable} from "../web/desktopBackup.js";
+import fs from "node:fs/promises";
+import {syncBuiltinESMExports} from "node:module";
 
 async function setup(t, legacy = false, photos = false) {
   const dir=await realpath(await mkdtemp(join(tmpdir(),"cue-music-")));
@@ -102,6 +104,49 @@ test("music removes legacy grants and only streams linked directories to the def
   assert.equal((await request(path,owner)).status,403);
   assert.deepEqual((await request("music",owner).then(r=>r.json())).songs,[]);
   assert.equal((await request("music/search?q=Test",owner)).status,404);
+});
+
+test("lyrics require a linked readable song and a same-name, bounded, regular LRC sidecar",async t=>{
+  const {request,owner,root,id}=await setup(t);
+  await request("music/link",owner,{id,enabled:true});
+  const {songs}=await request("music",owner).then(r=>r.json());
+  const route=songs[0].stream.slice(5).replace("/file/","/lyrics/");
+  const side=join(root,"album","A - B.LRC");
+  const text="[00:01.20]测试行 01";
+  assert.equal((await request(route)).status,401);
+  assert.deepEqual(await request(route,owner).then(r=>r.json()),{lrc:""});
+  await writeFile(side,Buffer.from("\ufeff"+text,"utf16le"));
+  const result=await request(route,owner);
+  assert.match(result.headers.get("cache-control"),/no-store/);
+  assert.deepEqual(await result.json(),{lrc:text});
+  assert.ok(!(await request("music",owner).then(r=>r.text())).includes(text));
+  await fs.link(side,join(root,"copy.lrc"));
+  assert.equal((await request(route,owner)).status,403);
+  await rm(side);
+  await symlink(join(root,"copy.lrc"),side);
+  assert.equal((await request(route,owner)).status,403);
+  await rm(side);
+  await writeFile(side,Buffer.alloc(256*1024+1,65));
+  assert.deepEqual(await request(route,owner).then(r=>r.json()),{lrc:""});
+  await writeFile(side,text);
+  await rm(join(root,"album","A - B.mp3"));
+  assert.equal((await request(route,owner)).status,404);
+  await request("music/link",owner,{id,enabled:false});
+  assert.equal((await request(route,owner)).status,403);
+});
+
+test("lyric lines follow offsets, repeated stamps, translations and seeking without timing plain text",()=>{
+  const lines=lyricSheet("[ar:test]\r\n[00:07:50]测试行 2\n[00:01.20][00:05.200]<00:01.2>测试行 1\n[00:05.20]另一行\n[offset:+200]");
+  assert.deepEqual(lines,[
+    {time:1,text:"测试行 1"},
+    {time:5,text:"测试行 1 · 另一行"},
+    {time:7.3,text:"测试行 2"},
+  ]);
+  assert.deepEqual([0,1,5.4,9,1.1].map(t=>activeLyric(lines,t)),[-1,0,1,2,0]);
+  const plain=lyricSheet("[ti:test]\n文字 A\n文字 B");
+  assert.equal(plain.length,2);
+  assert.equal(activeLyric(plain,500),-1);
+  assert.equal(lyricSheet("[offset:-200]\n[00:00]测试")[0].time,.2);
 });
 
 test("local music search combines artist, song, album and folder without altering the playlist", () => {
@@ -221,6 +266,115 @@ test("subdirectories, overlapping roots, offline recovery and the five minute mu
   assert.deepEqual((await list()).songs,[]);
 });
 
+// Simulate per-entry NAS ACLs independently of the user running the tests.
+function simulateACL(t) {
+  const denied = new Map();
+  const hooks = ["access","opendir","open"].map(name => {
+    const original=fs[name];
+    return t.mock.method(fs,name,async(path,...args)=>{
+      if (denied.get(path)===name)
+        throw Object.assign(new Error("denied"), {code:name==="opendir"?"EACCES":"EPERM"});
+      return original(path,...args);
+    });
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{ for(const hook of hooks) hook.mock.restore(); syncBuiltinESMExports(); });
+  return denied;
+}
+
+test("private children do not revoke a readable music library or survive from a cached scan", async t=>{
+  const {request,owner,root,id}=await setup(t);
+  const denied=simulateACL(t);
+  const hidden=join(root,"private.flac"), album=join(root,"album");
+  await writeFile(join(root,"ok.mp3"),Buffer.from([4]));
+  await writeFile(hidden,Buffer.from([5]));
+  assert.equal((await request("music/link",owner,{id,enabled:true})).status,200);
+  const list=async()=>(await request("music?refresh=1",owner)).json();
+  const initial=await list();
+  assert.equal(initial.songs.length,3);
+  const old=initial.songs.find(s=>s.title==="B").stream.slice(5);
+  denied.set(album,"opendir");
+  denied.set(hidden,"open");
+  const deep=join(root,"deep");
+  await mkdir(join(deep,"x/".repeat(22)),{recursive:true});
+  const limited=await list();
+  assert(limited.folders[0].truncated);
+  assert.deepEqual(limited.songs.map(s=>s.title),["ok"]);
+  await rm(deep,{recursive:true});
+  const visible=await list(), folder=visible.folders[0];
+  assert(folder.active && !folder.revoked && !folder.failed && !folder.truncated);
+  assert.equal(folder.skipped,2);
+  assert.equal(folder.count,1);
+  assert.match(folder.error,/2 项不可读/);
+  assert.deepEqual(folder.coverage, {
+    complete:false, directories:1, lyrics:0, deniedDirectories:1,
+    deniedTracks:1, deniedLyrics:0, parents:[""],
+  });
+  assert.deepEqual(visible.songs,limited.songs);
+  assert.equal((await request(old,owner)).status,404);
+  const survivor=visible.songs[0].stream.slice(5);
+  assert.equal((await request(survivor,owner)).status,200);
+  denied.set(root,"opendir");
+  const blocked=await list();
+  assert.deepEqual(blocked.songs,[]);
+  assert(blocked.folders[0].revoked);
+  assert.equal(blocked.folders[0].error,"没有目录读取权限");
+  assert.equal((await request(survivor,owner)).status,403);
+  denied.clear();
+  const restored=await list();
+  assert.deepEqual(restored.songs,initial.songs);
+  assert.equal(restored.folders[0].skipped,undefined);
+  assert.equal(restored.folders[0].coverage.complete,true);
+});
+
+test("one root association checks every nested music file and lyric with real opens, including later additions",async t=>{
+  const {request,owner,root,id}=await setup(t);
+  const denied=simulateACL(t);
+  const folder=join(root,"album","disc 1","archive");
+  await mkdir(folder,{recursive:true});
+  const track=join(folder,"track.flac"), lyrics=join(folder,"track.lrc");
+  await writeFile(track,Buffer.from([9]));
+  await writeFile(lyrics,"");
+  // A preflight access probe may disagree with the operation itself.
+  denied.set(root,"access");
+  denied.set(folder,"access");
+  denied.set(track,"access");
+  assert.equal((await request("music/link",owner,{id,enabled:true})).status,200);
+  const list=async()=>(await request("music?refresh=1",owner)).json();
+  const first=await list();
+  assert.equal(first.folders.length,1);
+  assert.equal(first.songs.length,2);
+  assert.deepEqual(first.folders[0].coverage,{
+    complete:true,directories:4,lyrics:1,deniedDirectories:0,deniedTracks:0,deniedLyrics:0,
+  });
+  const song=first.songs.find(x=>x.title==="track");
+  assert.deepEqual(song.folderIds,[id]);
+  const url=song.stream.slice(5);
+  assert.equal((await request(url,owner)).status,200);
+  denied.set(lyrics,"open");
+  const noLyrics=await list();
+  assert.equal(noLyrics.songs.length,2);
+  assert.equal(noLyrics.folders[0].coverage.deniedLyrics,1);
+  assert.equal(noLyrics.folders[0].coverage.complete,false);
+  assert.deepEqual(noLyrics.folders[0].coverage.parents,["album/disc 1/archive"]);
+  assert.equal((await request(url.replace("/file/","/lyrics/"),owner)).status,403);
+  denied.set(track,"open");
+  const blocked=await list();
+  assert.equal(blocked.folders[0].coverage.deniedTracks,1);
+  assert.equal(blocked.songs.length,1);
+  assert(!JSON.stringify(blocked).includes("track.flac"));
+  assert.equal((await request(url,owner)).status,404);
+  denied.clear();
+  await writeFile(join(folder,"later.mp3"),Buffer.from([10]));
+  const current=await list();
+  assert.equal(current.songs.length,3);
+  assert.equal(current.folders[0].coverage.complete,true);
+  assert.equal(current.folders[0].coverage.lyrics,1);
+  assert.equal((await request(url,owner)).status,200);
+  await request("music/link",owner,{id,enabled:false});
+  assert.equal((await request(url,owner)).status,403);
+});
+
 test("only a saved album grants photo reads, and replacing the same card revokes old URLs", async t => {
   const {request,owner,root,id}=await setup(t,false,true);
   const photoRoot=join(root,"album");
@@ -255,6 +409,14 @@ test("only a saved album grants photo reads, and replacing the same card revokes
   const two=await list();
   assert.equal(two.photos.length,2);
   assert.equal(first.photos[0].id,two.photos[0].id);
+  const denied=simulateACL(t);
+  denied.set(join(photoRoot,"1.jpg"),"access");
+  const partial=await list();
+  assert.equal(partial.folders[0].skipped,1);
+  assert.deepEqual(partial.photos,[two.photos[1]]);
+  assert.equal((await request(url,owner)).status,404);
+  denied.clear();
+  assert.deepEqual((await list()).photos,two.photos);
   await rm(join(photoRoot,"1.jpg"));
   await symlink(join(root,"album","2.png"),join(photoRoot,"1.jpg"));
   assert.equal((await request(url,owner)).status,403);

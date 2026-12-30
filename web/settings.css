@@ -762,6 +762,18 @@ body:has(.settingsWindow) > .cityPopup :is(.cityActive, .cityOption:hover) {
 .musicTabs [aria-pressed=true] {background:light-dark(#fff,#ffffff23);box-shadow:0 1px 4px #0002;font-weight:600}
 
 .cueAddress > span { flex-shrink: 0; }
+.cueNativeAccess { border-top: 1px solid var(--line-soft); margin-inline: 15px; }
+.cueNativeAccess summary.prefRow { padding-inline: 0; cursor: pointer; }
+.cueNativeAccess summary span { color: var(--blue); display: flex; align-items: center; gap: 3px; }
+.cueNativeAccess[open] summary svg { transform: rotate(90deg); }
+.cueNativeAccess form { display: grid; gap: 10px; padding-block: 4px 14px; }
+.cueNativeAccess :is(label, form > div) {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.cueNativeAccess input[type="number"] { width: 100px; }
+.cueNativeAccess input[type="url"] { min-width: 0; flex: 1; }
+.cueNativeAccess small { line-height: 1.5; color: var(--muted); }
+.cueNativeAccess button { flex-shrink: 0; }
 .cueAddress a {
   color: var(--blue);
   overflow-wrap: anywhere;

@@ -6,7 +6,32 @@ import { twilightLight, meterView, sceneLevel } from "../web/landscape/twilight.
 import { lightField, catalogGain } from "../web/landscape/city-irradiance.js";
 import { climateTrack } from "../web/landscape/conditions.js";
 import { weatherProfile } from "../web/weatherProfile.js";
+import { previewDay, previewReading } from "../web/previewConditions.js";
+import { citySlot } from "../web/landscape/light-demand.js";
 import { wallHeights, opticalRange, frameOptics, opticalColumn, sourceDepth, surfaceRatios, packViewZones, fitWaterPlane } from "../web/landscape/photo-surfaces/segment.js";
+
+test("day traffic, headlights and the city atlas follow the same moving fog as their background", () => {
+  const calls = [];
+  const record = (name) => (...args) => calls.push([name, ...args.slice(-2)]);
+  const scope = (build) => ({ value: build(), close() {} });
+  const dispose = [];
+  const slot = citySlot(null, scope, dispose, { budget: { lookAhead: 0 }, status: {} }, {
+    dayTraffic: () => ({ render: record("day") }),
+    initial: {
+      table: {},
+      factory: () => ({ traffic: record("night"), draw: record("atlas") }),
+    },
+  });
+  const air = [0.05, 2.4, 2, 0];
+  const budget = { climate: { sun: { alt: -1 } } };
+  slot.update(budget, true);
+  for (const frame of [[0, 0, .46, 1.5], [.2, -.1, .46, 1.5]]) {
+    slot.draw(budget, [1800, 1200], null, air, frame);
+    slot.traffic(budget, air, frame);
+    assert.deepEqual(calls.splice(0), ["atlas", "day", "night"].map(name => [name, air, frame]));
+  }
+  dispose.forEach(close => close());
+});
 
 test("relative depth has a bounded clear reference, independent of cloud amount", () => {
   const ranges = [0, 250, 1500, 5000, 10000, 20000, 50000, 130000];
@@ -35,6 +60,29 @@ test("a partial or invalid exposure never enables the new transfer", () => {
   assert.equal(surfaceRatios({...groups, rock: [1, NaN, 1]}), undefined);
   assert.equal(surfaceRatios({...groups, rock: [-1, 1, 1]}), undefined);
   assert.deepEqual(surfaceRatios({...groups, rock: white}).gain_structure, [1, 1, 1, 0]);
+});
+
+test("a registered facade removes only the proxy column and keeps the measured beam", () => {
+  const white = [1, 1, 1];
+  const groups = { structure: white, glazing: white, canopy: white, rock: white };
+  const day = previewDay({ lat: 31, lon: 104 }, "summer", 2026);
+  const { live } = previewReading({ weather: "clear", minute: 720 }, day);
+  const { gain_structure, gain_glazing } = surfaceRatios(groups, .87);
+  assert.deepEqual(gain_structure, [1, 1, 1, .87]);
+  assert.equal(gain_glazing[3], frameOptics(live, {})[0]);
+  assert.equal(white.length, 3);
+  assert.deepEqual(surfaceRatios(groups, .87).gain_rock,[1,1,1,0]);
+  assert.deepEqual(surfaceRatios(groups, .87, true).gain_rock,[1,1,1,1]);
+  assert.deepEqual(surfaceRatios(groups, 0, true).gain_rock,[1,1,1,0]);
+  for (const invalid of [undefined, 0, NaN, 2.1, -1]) {
+    assert.deepEqual(surfaceRatios(groups, invalid), surfaceRatios(groups));
+  }
+  for (const path of [.12, 1, 2.5, 4.37]) {
+    const transfer = visibility => Math.min(1, Math.exp((gain_glazing[3] - opticalColumn(visibility, 0)[0]) * path));
+    assert.equal(transfer(live.visibility), 1);
+    assert.equal(transfer(130000), 1);
+    assert.ok(transfer(3000) < transfer(9000) && transfer(9000) < 1);
+  }
 });
 
 test("optical view preserves sky, water, opacity and the original mask", () => {
@@ -251,8 +299,8 @@ test("terrain meters the atmosphere at ground height and keeps solar and diffuse
 test("wet windows retain finite visibility from a nearby bridge out to an obscured ridge", () => {
   const transmission = (v, rain, z) => {
     const [x, , , w] = frameOptics({visibility:v}, {windowWeather:{heightM:80}, rain});
-    const u = Math.max(0,Math.min(1,(z-.45)/.55));
-    const wet = z*(.62+.38*u*u*(3-2*u));
+    const u = Math.max(0,Math.min(1,(z-.28)/.54));
+    const wet = z*(.36+.64*u*u*(3-2*u));
     return Math.exp(-x*(.52*z+2.05*z*z+1.8*z**4)-w*wet);
   };
   for (const v of [500, 2100, 3100, 5000, 20000, 130000]) {
@@ -270,6 +318,26 @@ test("wet windows retain finite visibility from a nearby bridge out to an obscur
   assert(transmission(2100,1,.92) < .05);
   assert(transmission(2100,1,.25) > .5);
   assert(transmission(20000,1,.92) > .4);
+});
+
+test("dense window fog keeps responding to measured range after the mist fraction saturates", () => {
+  const fog = visibility => frameOptics({visibility}, {windowWeather:{}, rain:0, mist:1});
+  const transmission = (v,z) => Math.exp(-fog(v)[1]*(.52*z+2.05*z*z+1.8*z**4));
+  assert(transmission(250,.20) > .55);
+  assert(transmission(250,.60) < .05);
+  for (const z of [.05,.25,.5,.9]) {
+    assert(transmission(100,z) < transmission(250,z));
+    assert(transmission(250,z) < transmission(500,z));
+  }
+  // An outdoor camera has no wet-window remap, but sees the same fog.
+  for (const v of [100, 250, 500, 850, 3100]) {
+    for (const alt of [-40, 0, 55]) {
+      const outside = frameOptics({visibility:v}, {mist:1, sun:{alt}});
+      assert.deepEqual(outside, [0, fog(v)[1], 1, 0]);
+      assert.equal(frameOptics({visibility:v}, {mist:0, sun:{alt}})[1], 0);
+    }
+  }
+  assert.deepEqual(frameOptics({visibility:500},{mist:1,windowWeather:{},inverseRange:1/250}),fog(250));
 });
 
 test("a planar skyline occluded by an inverted roof is ordered once for both GL contexts", async () => {
@@ -325,6 +393,44 @@ test("a sloping roof keeps both edges, including isolated sky coverage and two-c
   assert.equal(spans.at(-1).x,34);
 });
 
+test("only a descending, unresolved facade beside measured walls inherits their depth order", () => {
+  const w = 160, h = 120;
+  for (const level of [7, 37]) {
+    const raw = new Uint8Array(w*h*4).fill(255);
+    const relief = new Uint8Array(w*h);
+    for (let y=0;y<h;++y) for (let x=0;x<w;++x) {
+      const i = y*w+x;
+      const wall = x<32 || x>=43 && x<62;
+      // Two known walls bracket an unresolved strip. Another strip has
+      // no neighbours and the adjacent upright face has constant range.
+      relief[i] = wall ? 240-y : level;
+      raw[4*i] = wall ? 52 : x>=62 && x<76 ? 165 : 200-Math.floor(y/2);
+      raw[4*i+1] = x%3 ? 150 : 175;
+    }
+    relief[50*w+38] = 0;
+    relief[50*w+39] = 0;
+    raw[4*(50*w+40)+3] = 128;
+    const original = raw.slice();
+    const unchanged = () => assert.deepEqual(raw,original);
+    withOrderedDepth(raw,w,h,unchanged);
+    withOrderedDepth(raw,w,h,unchanged,new Uint8Array(w*h).fill(level));
+    assert.throws(() => withOrderedDepth(raw,w,h,patch => {
+      const z = raw[4*(50*w+37)];
+      assert(z>52 && z<120);
+      assert.equal(raw[4*(50*w+38)],z);
+      for (const x of [20,39,40,48,70,140])
+        assert.equal(raw[4*(50*w+x)],original[4*(50*w+x)]);
+      let offset=0;
+      for (const {x,top,end} of patch.spans)
+        for (let y=top;y<end;++y)
+          assert.equal(patch.saved[offset++],original[4*(y*w+x)]);
+      assert.equal(offset,patch.saved.length);
+      throw Error("GPU upload");
+    },relief),/GPU upload/);
+    unchanged();
+  }
+});
+
 // Ray intersections on a synthetic range plate.
 {
   const w = 32,
@@ -375,6 +481,21 @@ test("a sloping roof keeps both edges, including isolated sky coverage and two-c
       assert.equal(staged[30 * w + 10], 109);
     });
     assert.deepEqual(raw, before);
+  });
+  test("a foreground adjustment never suppresses fine tracing over the far bank", () => {
+    const {depth,paint,project} = fixture();
+    paint(10,25,60,80);
+    const staged = depth.slice();
+    for(let y=25;y<60;y++) staged[y*w+10]=109;
+    for(let y=100;y<110;y++) staged[y*w+10]=45;
+    const patch = {
+      spans:[{x:10,top:25,end:110}],
+      saved: Uint8Array.from({length:85},(_,i) => depth[(25+i)*w+10]),
+    };
+    const data = project(staged,patch);
+    assert.deepEqual(planes(data,10),[[25,60,80,109]]);
+    const header=4*(3*w+10);
+    assert.deepEqual(Array.from(data.slice(header+1,header+3)),[25,60]);
   });
   test("profiles follow arbitrary column positions and rank by contact instead of height", () => {
     const { paint, project } = fixture();

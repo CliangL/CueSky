@@ -7,16 +7,30 @@ uniform vec4 opticalAtlas; // cirrus and deck extents in normalised texture rows
 uniform vec4 lensWarp; // vertical limit, radians per unit, forward surface drift, surface gust
 uniform vec4 lowerAir; // ceiling descent, scud, moisture, mixing
 uniform vec4 deckDay, deckWarm, deckMoon; // low, middle, high, ground fog
-// Humid rain with a broad low deck forms a continuous underside. A dry
-// column, a local shower in sparse cloud or a missing low deck cannot seal
-// the sky. Use the same fraction for the volume, highlights and receivers.
-float rainSheet(){
-#ifdef VOLUME_CLOUDS
+// Humid rain with a broad low deck blocks the direct beam. A local
+// shower in sparse cloud or a missing low deck cannot seal the sky.
+float humidSheet(){
   float wet=smoothstep(.0,.14,climate.y)*smoothstep(.40,.92,lowerAir.z);
   return wet*smoothstep(.40,.67,cover.y)*smoothstep(.50,.82,cover.x);
+}
+float rainSheet(){
+#ifdef VOLUME_CLOUDS
+  return humidSheet();
 #else
   return 0.;
 #endif
+}
+// Scattered light can reach the eye through thinner portions of a low
+// deck even when the full column blocks the sun. Keep both the regular
+// and reduced-detail paths bounded by the same humid optical floor.
+float lowCanopy(){
+  return smoothstep(.32,.94,max(humidSheet(),smoothstep(.64,.94,cover.y)));
+}
+float lowDiffuseGap(float erosion,float transmission,float rain){
+  float dry=smoothstep(-.18,.29,erosion);
+  // Concentrate the opening at the driest edge of a moving roll.
+  // Rain still leaves a denser veil between us and the middle layer.
+  return mix(.72,.52,rain)*dry*dry*(.48+.52*transmission);
 }
 // Two polar endpoints per deck (bottom, top). The alpha lanes hold
 // weather transmission and the reference overhead illuminance.
@@ -56,6 +70,7 @@ vec4 skyStrip(vec2 q,float lod) {
 // near the ridge and the exact bearing across the horizontal field.
 uniform highp sampler2D volumeAtlas;
 uniform vec4 cloudLayout, cloudForm; // form: thickness, evolution, bank, clear daylight
+uniform float middleLift; // weather only, independent of the illuminating body
 uniform vec4 cloudSky; // lift, fair, upper cloud presence, detached low cloud
 uniform vec4 cloudLight;
 uniform vec4 windowCloud; // wet overlap, fractional eye rise, fringe, base/range
@@ -91,7 +106,7 @@ float skyYaw(float x){
   return skyCamera.x>0. ? atan(x-.5,skyCamera.x) : (x-.5)*skyFov();
 }
 float rayElevation(vec2 p){return asin(clamp(skyRay(p).z,-1.,1.));}
-vec2 columnSlope(vec2 p){
+vec2 columnSlope(vec2 p,bool lowerDeck){
   vec3 ray=skyRay(p);
   float s=max(-.08,ray.z),up=max(0.,s);
   float spread=up*up;
@@ -105,7 +120,18 @@ vec2 columnSlope(vec2 p){
   float tail=max(0.,1.-up/grazing);
   spread+=grazing*s*tail*tail;
 #endif
-  return ray.xy*inversesqrt(.045+spread);
+  vec2 slope=ray.xy*inversesqrt(.045+spread);
+#ifdef PORTABLE_CLOUDS
+  // The bounded ray flattens near the horizon. Restore a finite radial
+  // gradient for liquid droplets so distant banks foreshorten instead
+  // of stretching vertically. Fade to the original slope with zero
+  // derivative. Never scale wind travel or reproject the ice layer.
+  if(lowerDeck){
+    float grazingTail=max(0.,1.-s/.37);
+    slope*=1.+1.08*grazingTail*grazingTail;
+  }
+#endif
+  return slope;
 }
 // Follow the same horizontal distance through a cloud in either wind
 // direction. The angular displacement is set by the ray/height ratio.
@@ -116,7 +142,7 @@ vec2 deckTravel(vec2 drift){return 3.25*drift;}
 // The near limit keeps the turnover above the camera outside the kernel.
 vec3 parcelLens(vec2 p,float span){
 #ifdef VOLUME_CLOUDS
-  vec2 ray=columnSlope(p);
+  vec2 ray=columnSlope(p,true);
   float inverseRange=inversesqrt(.87+dot(ray,ray));
   vec2 axis=ray*inversesqrt(.002+dot(ray,ray));
   return vec3(1.25*inverseRange*axis,span/skyFov());
@@ -156,7 +182,7 @@ vec4 parcel(vec2 q,vec2 wind,vec3 lens,float extent,float lod){
 const float cloudPhaseRange=6.;
 vec4 volumeAt(vec2 p,float layer,out float sunlight){
   vec2 q=vec2(p.x,(p.y+.036)/max(.15,skyHorizon()+.067));
-  vec2 slope=columnSlope(p);
+  vec2 slope=columnSlope(p,layer<1.5);
   vec2 v=layer==2.?iceWorld(slope)-deckTravel(iceFrame.zw):
       deckPosition(slope,layer)-deckTravel(mix(cloudDrift.xy,cloudDrift.zw,layer));
   vec2 flow=vec2(.0041,-.0031)*air.x*cloudForm.y;
@@ -175,7 +201,10 @@ vec4 volumeAt(vec2 p,float layer,out float sunlight){
   a.x=mix(a.x,body,duskMix());
   float softness=4.*a.y*(1.-a.y);
   a.x+=detail*(.082+.10*softness);
-  a.y=sat(a.y+softness*detail*.55);
+  // Preserve thin banks without letting the high-frequency detail
+  // punch clear holes in a continuous rain cloud.
+  float strength=layer==0.?1.-.74*lowCanopy():1.;
+  a.y=sat(a.y+softness*detail*.55*strength);
   return a;
 }
 vec4 volumeAt(vec2 p,float layer){
@@ -268,7 +297,7 @@ float iceCloud(vec2 p,out vec3 structure){
   float amount=cover.w;
   if(amount<=.0)return 0.;
   // Advection moves the entire parcel. Local evolution never rescales travel.
-  vec2 parcel=iceParcel(columnSlope(p));
+  vec2 parcel=iceParcel(columnSlope(p,false));
 #ifdef VOLUME_CLOUDS
   float t=air.x*cloudForm.y;
   vec4 veil=volumeAt(p,2.);
@@ -313,8 +342,13 @@ float iceCloud(vec2 p,out vec3 structure){
   float vane=field((q+.051*bend)*vec2(2.3,5.7)+.035*edge+.47);
   float fray=smoothstep(.40,.76,vane+.29*rim)*vapor*(1.-core);
   fray*=clamp(1.05+.28*iceCycle.w-.19*broken-.48*sheet,.5,1.25);
+  // At low optical depth the long fibres survive after the broad
+  // sheet thins. Reuse the same advected samples and optical budget.
+  float wisps=(1.-smoothstep(.18,.42,amount))*smoothstep(.12,.65,vapor);
+  float textureWeight=mix(.33,.12,wisps);
   float patches=smoothstep(.0,.22,amount)*(.54+.40*amount)*
-      (.33*vapor+.67*core+.40*fray);
+      (textureWeight*vapor+.67*core+(.40+.82*wisps)*fray);
+  patches=min(1.,patches);
   float depth=veilDepth*clamp(1.+.95*bank+.35*edge+.53*(veil.z-.5),.48,1.6);
   // Compare with the neighbouring sunward (or moonward) column. This
   // changes shading only, even when the light crosses the horizon.
@@ -380,7 +414,7 @@ vec2 middleCloud(vec2 p){
 #ifdef VOLUME_CLOUDS
     // Raise the deck mainly by translation. Compressing the full
     // texture with altitude would flatten the billows into streaks.
-    h+=cloudForm.w*(.014+.032*h+cloudSky.y*(.009+.07*h));
+    h+=middleLift*(.014+.032*h+cloudSky.y*(.009+.07*h));
 #endif
     float t=.023+.94*min(h,.30)+.112*(1.-exp(-8.39*max(.0,h-.30)));
     vec2 q=vec2(.044+p.x*.909+.005*roll,t+.007*eddy+.005*roll);
@@ -416,14 +450,14 @@ vec2 middleCloud(vec2 p){
   float at=.825-.766*cover.z;
 #ifdef VOLUME_CLOUDS
   mass+=.37*(medium.y-cover.z);
-  mass+=cloudForm.w*(.05*cloudSky.y-.075*cloudSky.z*cover.y);
+  mass+=middleLift*(.05*cloudSky.y-.075*cloudSky.z*cover.y);
   brightness+=.38*(medium.x-.64)*medium.y;
 #endif
   float coverage=smoothstep(at-.28,at+.28,mass);
   float opacity=mix(coverage,1.,smoothstep(.71,.99,cover.z));
 #ifdef VOLUME_CLOUDS
   float altitude=(skyHorizon()-p.y)/max(.12,skyHorizon());
-  opacity*=mix(1.,smoothstep(.17,.63,altitude),cloudForm.w*(1.-smoothstep(.62,.95,cover.z)));
+  opacity*=mix(1.,smoothstep(.17,.63,altitude),middleLift*(1.-smoothstep(.62,.95,cover.z)));
 #endif
   return vec2(brightness,opacity*smoothstep(.0,.15,cover.z));
 }
@@ -541,6 +575,7 @@ vec4 lowCloud(vec2 p,out float aspectLight){
   float relief=fine-body;
 #ifdef PORTABLE_CLOUDS
   vec2 deck=cloudRelief(m,fine,body);
+  deck.y=mix(deck.y,m.y,.66*lowCanopy());
   float face=(cloudForm.w+3.*deckMoon.x)*cloudFace(p,0.,m);
   aspectLight=.78*aspectLight+.42*(m.z-.46)*m.y+.41*face;
   // Keep the old base height: changing light must not uncover terrain.
@@ -575,14 +610,27 @@ vec4 lowCloud(vec2 p,out float aspectLight){
   // Thin vapour still scatters in the gaps between denser rolls.
   opacity=mix(opacity,m.y,.14-.11*cloudSky.w);
 #endif
-  opacity=mix(opacity,1.,smoothstep(.57,.93,cover.y));
+  // Hand off to the moving volume instead of sealing its thin patches
+  // again. With no 3D textures use the moving roll and scud already here.
+  float ceiling=smoothstep(.57,.93,cover.y);
+#ifdef VOLUME_CLOUDS
+  opacity=mix(opacity,1.,ceiling);
+  opacity=mix(opacity,m.y,lowCanopy());
+#else
+  float gap=lowDiffuseGap(-roll-.54*scud+.35*relief,1.-opacity,humidSheet());
+  opacity=mix(opacity,1.-gap,max(ceiling,humidSheet()));
+#endif
   return vec4(fine,opacity*smoothstep(.0,.14,cover.y),relief,roll+.48*scud);
 #endif
 }
 
 vec4 lowCloud(vec2 p){
   float unused;
-  return lowCloud(p,unused);
+  vec4 deck=lowCloud(p,unused);
+  // Only the two-argument overload sees diffuse transmission. Shadows,
+  // water glints and star visibility traverse the complete column.
+  deck.y=mix(deck.y,1.,lowCanopy());
+  return deck;
 }
 
 // Single light response for all atmospheric media. Each receives a

@@ -76,11 +76,15 @@ const floorShader = `
     }
     #if NUM_DIR_LIGHTS > 0
       // The directional light is already attenuated by the measured
-      // solar aperture and weather. A single view supplies no sill depth
-      // with which to occlude that finite disk a second time. Compress
-      // only its HDR peak before mixing with the display-referred plate.
+      // solar aperture and weather. Only the near sill still intervenes.
+      // Trace the local clearance to the registered base of the glazing
+      // and soften its cutoff over the slope distribution of the finish.
       vec3 solar=(1.-coated)*reflectedLight.directSpecular+material.clearcoat*clearcoatSpecularDirect;
-      light+=solar/(1.+max3(solar)/max(material.clearcoat,material.clearcoatF0.r));
+      float sill=max(0.,uRoomFloor-uOpening.w)*uWall.y;
+      float rise=gap*max(0.,uRaySun.y)/max(.001,-uRaySun.z);
+      float width=max(.001,gap*alpha);
+      float clearance=sill>0.?smoothstep(sill-width,sill+width,rise):1.;
+      light+=clearance*solar/(1.+max3(solar)/max(material.clearcoat,material.clearcoatF0.r));
     #endif
     gl_FragColor=coverage*visible*vec4(light,opacity);
   }
@@ -118,7 +122,8 @@ export function floorFinish({
       floorProjection=uProjection*vec4(position,1.);`,
       );
     s.fragmentShader =
-      `uniform vec3 uWall;
+      `uniform vec3 uWall,uRaySun;
+      uniform float uRoomFloor;
       uniform sampler2D uVisibility,uReflection;
       uniform vec4 uOpticalLens;
       uniform bool uPlanar;

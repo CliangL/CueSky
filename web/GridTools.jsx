@@ -122,6 +122,24 @@ function CategoryDock({ children, label, mobile }) {
 
 export function Categories({ data, drop, tab, choose, add, change, editing, mobile = false }) {
   const active = useRef(null);
+  const last = useRef(null);
+  React.useLayoutEffect(() => {
+    const from = last.current;
+    const to = active.current;
+    last.current = to;
+    if (!from?.isConnected || !to?.animate || to === from || editing || mobile ||
+        !window.KeyframeEffect || !("pseudoElement" in KeyframeEffect.prototype) ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const shift = from.offsetTop - to.offsetTop;
+    // Travel just the active pill. Labels, pointer targets and keyboard
+    // focus stay registered to their actual positions in the scroll rail.
+    if (!shift || Math.abs(shift) > to.parentElement.clientHeight) return;
+    const move = to.animate(
+      [{ translate: "0 " + shift + "px" }, { translate: "0 0" }],
+      { pseudoElement: "::before", duration: 245, easing: "cubic-bezier(.2,.8,.2,1)" },
+    );
+    return () => move.cancel();
+  }, [tab, editing, mobile]);
   useEffect(() => {
     const row = active.current;
     if (!row) return;
@@ -207,16 +225,40 @@ export function Categories({ data, drop, tab, choose, add, change, editing, mobi
   );
 }
 
+// Both the new-widget dialog and the desktop size picker describe the
+// actual contents of each footprint, including equal-height alternatives.
+const timerViews = ["天数", "天数和周数", "目标周对照"];
+const frameViews = ["快速缩放", "刷新预览", "分级缩放"];
+const cardViews = {
+  资讯聚合: ["榜单速览", "未读筛选", "来源与搜索"],
+  音乐: ["切歌与歌词", "搜索与随机", "歌单与歌词"],
+  照片: ["方形轮播", "宽幅轮播", "大图轮播"],
+  日历: ["本周", "月历", "农历与跳转"],
+  待办: ["快速添加", "状态筛选", "分组与编辑"],
+  备忘录: ["速记", "插入日期", "列表与保存"],
+  计算器: ["基础运算", "回用算式", "快捷运算"],
+  倒计时: timerViews,
+  正计时: timerViews,
+  内嵌网页: frameViews,
+  "自定义 HTML": frameViews,
+  时钟: ["表盘", "时区偏移", "双城对照"],
+  天气: ["当前天气", "三天预报", "趋势与风速"],
+  书签夹: ["图标", "名称与搜索", "分组与域名"],
+  "IP 信息": ["地址与复制", "类型与时间", "连接详情"],
+};
+
 export function SizeChoices({ kind, cols, value, choose }) {
   return (
     <div className="sizeChoices" role="group" aria-label="组件规格">
-      {Object.entries(sizes).map(([size, label]) => {
+      {Object.entries(sizes).map(([size, label], index) => {
+        const detail = cardViews[kind]?.[index];
         const { w, h } = cardSpan(kind, size, cols);
         return (
           <button
             type="button"
             key={size}
             aria-label={label + "号"}
+            aria-description={detail}
             aria-pressed={value === size}
             onClick={() => choose(size)}
           >
@@ -224,6 +266,7 @@ export function SizeChoices({ kind, cols, value, choose }) {
               <i style={{ width: w * 9, height: h * 9 }} />
             </span>
             <b>{label}号</b>
+            {detail && <em>{detail}</em>}
             <small>
               {w} × {h}
             </small>

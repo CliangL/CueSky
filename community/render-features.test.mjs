@@ -55,6 +55,20 @@ test("only the authenticated matching optional group can bind to its season",()=
   assert.ok(surfaceBinding(binding,map,spec));
   assert.equal(surfaceBinding({...binding},map,spec),false);
   assert.equal(surfaceBinding(binding,map,{...spec}),false);
+  // Reusing last season's albedo with a refreshed depth map is unsafe.
+  const skyline=structuredClone(data), white=[1,1,1];
+  map.resources.maps.albedo.hash=digest(7);
+  Object.assign(skyline.calibration,{
+    skylineV1:digest(7),
+    sky:{input:white,target:white,scale:white,beam:1},
+    ratios:{structure:white,glazing:white,rock:white,canopy:white}
+  });
+  assert.equal(bindSurfaces(skyline,map,map.seasonId).spec.calibration.skylineV1,digest(7));
+  for(const change of [a=>a.skylineV1=digest(9),a=>delete a.sky,a=>delete a.ratios,a=>a.skylineV1=null]){
+    const copy=structuredClone(skyline);
+    change(copy.calibration);
+    assert.throws(()=>bindSurfaces(copy,map,map.seasonId));
+  }
   for(const change of [a=>a.v++,a=>a.lens.bearing++,a=>a.source=digest(2),
     a=>a.seasonId=digest(5),a=>a.maps.plane.path="/bad",a=>a.maps.optics.width++,
     a=>a.calibration.extra=1,a=>delete a.maps.zones,a=>a.maps.transfer.raw="bad"]){

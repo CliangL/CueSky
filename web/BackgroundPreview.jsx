@@ -155,6 +155,9 @@ function Controls({ config, wallpapers = emptyScenes, mobile, show, previewSet, 
   // Loopback only. Use the same public controls and weather inputs as
   // manually selecting the view, without changing the live forecast.
   const study = new Map([
+    ["clear-day",["clear",5,null,638]], ["overcast-day",["overcast",9,null,638]],
+    ["light-rain",["drizzle",7,null,638]], ["moderate-rain",["moderate",12,null,638]],
+    ["heavy-rain",["rain",18,null,638]], ["fog-day",["fog",1,null,638]],
     ["dawn",["cloudy",10,98,334]], ["fog",["fog",1,98,1108]],
     ["thunder",["storm",28,98,1187]], ["fogday",["fog",1,98,724]],
     ["showers",["moderate",28,98,1187]], ["downpour",["rain",28,98,1187]],
@@ -164,6 +167,9 @@ function Controls({ config, wallpapers = emptyScenes, mobile, show, previewSet, 
     ["side",["rain",36,158,725]], ["rainnight",["rain",36,248,1230]],
     ["storm",["storm",49,248,1120]], ["drizzle",["drizzle",10,248,725]],
     ["still",["rain",0,248,725]], ["snow",["snow",9,null,729]],
+    ["winter-noon", ["clear", 5, 98, 12*60+40, "winter"]],
+    ["winter-low", ["clear", 5, 98, 17*60+55, "winter"]],
+    ["winter-dusk", ["clear", 5, 98, 18*60+18, "winter"]],
   ]).get(preset);
   const minutePreset = study?.[3] ?? new Map([
     ["morning", 8*60], ["rush", 18*60+20], ["afterglow", 19*60+14],
@@ -174,7 +180,7 @@ function Controls({ config, wallpapers = emptyScenes, mobile, show, previewSet, 
   ]).get(preset);
   const [folded, fold] = useState(false);
   const [playing, play] = useState(false);
-  const [season, setSeason] = useState(["rush","sunview","sunsetview","sunhigh","sunstart"].includes(preset) ? "autumn" : preset==="snow" ? "winter" : preset==="springnight" ? "spring" : "summer");
+  const [season, setSeason] = useState(study?.[4] ?? (["rush","sunview","sunsetview","sunhigh","sunstart"].includes(preset) ? "autumn" : preset==="snow" ? "winter" : preset==="springnight" ? "spring" : "summer"));
   const [weather, setWeather] = useState(study?.[0] ?? (minutePreset != null ? "clear" : "cloudy"));
   const [highCloud, setHighCloud] = useState(false);
   const [wind, setWind] = useState(study?.[1] ?? null);
@@ -290,12 +296,12 @@ function Controls({ config, wallpapers = emptyScenes, mobile, show, previewSet, 
             <Playback size={16} fill="currentColor" />
           </button>
           <strong className="sceneClock" title="北京时间">{time}</strong>
-          <span className="sceneCondition" title={condition}>
+          <span className="sceneCondition" title={"模拟天气 · " + condition}>
             {folded ? (
-              <><Weather size={16} />{condition}</>
+              <><Weather size={16} />模拟 · {condition}</>
             ) : (
               <>
-                {config.city || "成都"} · {day.date}
+                模拟 · {config.city || "成都"} · {day.date}
                 {rain && <span> · 基准雨强 {rain} mm/h</span>}
               </>
             )}

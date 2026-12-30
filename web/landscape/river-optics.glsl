@@ -229,7 +229,7 @@ void riverFaces(vec2 at, float top, float drop, float outgoing, float offset,
 // Trace from the bank towards the skyline. A disagreement in depth
 // means the finite footprint hit a silhouette. Keep the nearest
 // consistent evidence instead of assigning the whole tap to the sky.
-vec3 reachRay(vec2 at,vec4 optics,vec2 slope,vec3 sky,vec2 variance,out float confidence){
+vec3 reachRay(vec2 at,vec4 optics,vec2 slope,vec3 sky,vec2 variance,vec3 bed,out float confidence){
   int span=int(optics.a)-1;
   float top=float(span%int(riverSize.y));
   float limit=float(span/int(riverSize.y))+1.5;
@@ -254,30 +254,46 @@ vec3 reachRay(vec2 at,vec4 optics,vec2 slope,vec3 sky,vec2 variance,out float co
   vec3 sum=vec3(0.);
   bool vehicles=textureSize(riverBank,0).y>=3;
   bool geometry=textureSize(riverBank,0).y>3;
+  float edge=limit-1.5;
+  bool measured=underside && edge>H && bank.g>edge;
+  bool beyond=measured && geometry && calibrated && riverDepth.w>.5;
+  float wander=sat(1.-tan((contact-H)/focal)/max(.0001,drop));
+  // The measured deck includes a parapet, not a perfectly sharp wall.
+  float radius=max(measured ? max(.5,.10*(bank.g-edge)) : .5,
+                   2.*focal*wander*sqrt(variance.y));
+  float deckMass=0.;
   for(int i=-2;i<=2;i++){
     float a=float(i)*.5;
     vec2 axis=vec2(abs(i)==1 ? -2.*a : .5*a,a)*inversesqrt(1.25);
     vec2 facet=slope+axis*sigma;
     float outgoing=tan(angle-2.*atan(facet.y));
     float offset=-2.*focal*facet.x*sin(angle);
-    float wander=sat(1.-tan((contact-H)/focal)/max(.0001,drop));
     float rayX=at.x+offset*wander;
     float sampleY=calibrated ? reflectedRow(drop,outgoing,contact,H,focal) :
                               2.*contact-top-height;
     float support=1.,face=1.;
-    // On the near side of a bridge the ascending ray can clear the
-    // deck. Compare its height at the support plane with the measured
-    // upper silhouette. Below that, keep the established pier/soffit
-    // model. A dry island or an unsurveyed gap cannot open this path.
-    float edge=limit-1.5;
-    bool clears=geometry && calibrated && riverDepth.w>.5 && underside && edge>H && sampleY<edge;
+    // A ray can see the far bank ABOVE the upper silhouette, or BELOW
+    // the soffit in a free span. At a support, the contact is the first
+    // wet row: never trace through that pier. A dry island or an
+    // unsurveyed gap cannot open either path.
+    float mass=(i==0 ? 2. : 1.)/6.;
+    bool over=sampleY<edge;
+    bool gap=sampleY>=bank.g && top-bank.g<=1.5 && contact-top>1.5;
+    bool clears=beyond && (over || gap);
+    float blocked=0.;
+    if(measured){
+      // Integrate a finite footprint across both edges. The deck is
+      // solid even though its camera-facing road is not a valid hit.
+      blocked=smoothstep(edge-radius,edge+radius,sampleY)*
+              (1.-smoothstep(bank.g-radius,bank.g+radius,sampleY));
+      deckMass+=mass*blocked;
+    }
     if(clears){
       vec2 farHit=vec2(0.);
       support=0.;
-      riverFaces(at,edge,drop,outgoing,offset,H,focal,farHit,support,face,true);
+      riverFaces(at,edge,drop,outgoing,offset,H,focal,farHit,support,face,over);
       if(support<=0.)continue;
-      float radius=max(.5,2.*focal*wander*sqrt(variance.y));
-      support*=smoothstep(0.,2.*radius,edge-sampleY);
+      support*=1.-blocked;
       rayX=farHit.x;
       sampleY=farHit.y;
     }
@@ -341,7 +357,6 @@ vec3 reachRay(vec2 at,vec4 optics,vec2 slope,vec3 sky,vec2 variance,out float co
     // upward-facing road or the cars already composited onto it. Integrate
     // coverage across the projected footprint, with a half-pixel minimum.
     if(underside && !clears){
-      float radius=max(.5,2.*focal*wander*sqrt(variance.y));
       face=smoothstep(bank.g-radius,bank.g+radius,sampleY);
     }
     vec3 radiance=riverScene(uv);
@@ -360,7 +375,7 @@ vec3 reachRay(vec2 at,vec4 optics,vec2 slope,vec3 sky,vec2 variance,out float co
 #ifdef PHOTO_AERIAL_SEGMENT
           // This subpixel aperture may be brighter than the filtered road.
           // Give it the same camera column as its direct headlight.
-          flux*=sourceT(textureLod(depthData,ap.xy/riverSize,0.).r,airOptics);
+          flux*=sourceT(textureLod(depthData,ap.xy/riverSize,0.).r,airOptics,ap.xy/riverSize);
 #endif
           float aperture=exp(-.5*dot(delta,delta));
           radiance=max(radiance,flux*aperture);
@@ -368,9 +383,33 @@ vec3 reachRay(vec2 at,vec4 optics,vec2 slope,vec3 sky,vec2 variance,out float co
         }
       }
     }
-    float weight=support*(i==0 ? 2. : 1.)/6.;
+    float weight=support*mass;
     sum+=weight*radiance;
     total+=weight*face;
+  }
+  if(deckMass>0.){
+    // One diffuse underside estimate for the entire bundle. Use the
+    // lower rim for material colour, capped by local bounced light so
+    // neither a white road stripe nor a lamp becomes a second emitter.
+    // Reserve the sky fallback for genuinely open solid angle.
+    float thickness=bank.g-edge;
+    vec2 rim=vec2(at.x,bank.g-clamp(.18*thickness,.5,2.))/riverSize;
+    vec3 bounce=.44*bed;
+    if(riverBankSample(rim)){
+      vec3 rimLight=riverScene(rim);
+      bounce+=.36*min(rimLight,bed);
+#ifdef PHOTO_AERIAL_SEGMENT
+      // The rim already contains the camera column. Only its estimated
+      // underside contrast must disappear with the visible deck in fog.
+      if(airOptics.z>1.5){
+        float z=textureLod(depthData,rim,0.).r;
+        bounce=mix(rimLight,bounce,surfaceT(z,airOptics,rim));
+      }
+#endif
+    }
+    float shade=min(1.-sat(total),deckMass);
+    sum+=shade*bounce;
+    total+=shade;
   }
   confidence=sat(total);
   return sum+(1.-confidence)*sky;

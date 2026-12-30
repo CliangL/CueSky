@@ -143,7 +143,7 @@ export async function loadMaps(...args) {
       (clouds ? "#define VOLUME_CLOUDS\n" : "") +
       (photoBasin ? "#define PHOTO_BASIN\n" : "") +
       (portable ? "#define PORTABLE_CLOUDS\n" : "") +
-      (photo ? canopy + "\n" + segment + "\n" + photoLight + "\n" : "") +
+      segment + "\n" + (photo ? canopy + "\n" + photoLight + "\n" : "") +
       graph.sky,
   };
   return packet;
@@ -341,7 +341,7 @@ export const graph = {
       gl.bindFramebuffer(gl.FRAMEBUFFER, backdrop);
       gl.viewport(0, 0, w, h);
     }
-    let lightWidth, lightHeight, plateWidth, plateHeight;
+    let lightWidth, lightHeight, plateWidth, plateHeight, photoGrid;
     const bindLight = target(8),
       bindSky = target(3);
     const dimensions = {};
@@ -523,10 +523,22 @@ export const graph = {
           ...budget, size: dims, force: budget.force || bandChanged || resized,
         });
         const {stars,changed,amount,uniforms:skyFields}=lights(budget.climate,values.features[1]>0);
+        // Static plates may omit the motion and camera uniforms.
+        const uFogFrame = [
+          values.air?.[1] ?? 0, budget.lensWarp?.[2] ?? 0,
+          budget.skyLens[1] > 0 ? budget.skyLens[0] : (values.camera?.[1] ?? .5),
+          values.camera?.[0] ?? aspect,
+        ];
+        if (resized || !photoGrid) {
+          const [mw, mh] = dimensions.sky ?? full;
+          const mip = Math.log2(Math.max(1, mw / plate[0], mh / plate[1]));
+          const resample = mip > 0 || plate[0] !== dims[0] || plate[1] !== dims[1];
+          photoGrid = [plate[0], plate[1], mip, Number(resample)];
+        }
         const uniforms = {
-          ...values,
+          ...values, uFogFrame, photoGrid,
           ...(incident && incident.illumination(values.sun,budget.skyLens,budget.lensWarp,values.skyCamera)),
-          ...(aerial && aerial.update(budget.weather, budget.climate)),
+          ...(aerial ?? depthAir).update(budget.weather, budget.climate, uFogFrame),
           ...(channel && { riverSettings: riverControl }),
           ...(budget.appearance && { seasonRect: budget.appearance.rect }),
           skyLens: [
@@ -670,7 +682,7 @@ export const graph = {
               if (clip) gl.scissor(clip[0], 0, clip[1], dims[1]);
               gl.blitFramebuffer(0, 0, ...plate, 0, 0, ...dims, gl.COLOR_BUFFER_BIT, gl.LINEAR);
             }
-            lamps?.draw(budget,dims,null,calibrated ? uniforms.airOptics : undefined);
+            lamps?.draw(budget,dims,null,calibrated ? uniforms.airOptics : undefined,uFogFrame);
             stars?.render(uniforms, budget, dims);
             previousBand = band;
           } finally {
@@ -682,7 +694,7 @@ export const graph = {
         if (lamps && (lamps.dayBounds || lamps.roadBounds)) {
           const target = bindSky(...dims);
           if (roadLayer(target,dims,lamps,refresh) || refresh) {
-            lamps.traffic(budget,calibrated ? uniforms.airOptics : undefined);
+            lamps.traffic(budget,calibrated ? uniforms.airOptics : undefined,uFogFrame);
           }
         }
         if (refresh || lamps?.roadBounds) {

@@ -186,7 +186,7 @@ export const blendPane = `
       // Add the change in the BRDF only on the transmitted path. Never
       // subtract glass opacity from the in-scattered foreground light.
       if(uAir.z>0.){
-        float T=surfaceT(texture2D(uZone,surfacePoint).b,uAir);
+        float T=surfaceT(texture2D(uZone,surfacePoint).b,uAir,fogUV(photo));
         reflected*=T;
         offset*=T;
         paneF*=T;

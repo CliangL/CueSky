@@ -828,9 +828,9 @@ vec3 lake(vec2 p,vec3 src,float safe,vec2 pixel){
   if(climate.x>.001){
     float roll;
     float vapor=photoVapor(p,roll);
-    float transmission=photoFog(volume.r,0.,climate.x,vapor);
-    exposed=photoWaterFog(exposed,sqrt(max(reflected,vec3(0.))),
-        mistLight(p,vapor),transmission,fresnel*(1.-sheet));
+    float transmission=fogTransmission(volume.r,p,airOptics.y);
+    vec3 veil=mistLight(p,vapor);
+    exposed=sqrt(max(vec3(0.),photoWaterFog(exposed*exposed,reflected,veil*veil,transmission,fresnel*(1.-sheet))));
   }
   return exposed;
 #else

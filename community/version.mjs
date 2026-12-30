@@ -35,6 +35,19 @@ const references={
   "community/UPGRADE.md":3, "community/SERVER.md":2
 };
 const changes=new Map();
+// Keep the approved introduction and contact lines unchanged. The final
+// section is generated from this release's plain-text update notes.
+const manifest = read("fnos/manifest");
+const notes = manifest.match(/^changelog=(.+)$/m)?.[1].trim();
+assert(notes && !/[<>]/.test(notes), "Use plain text in the fnOS changelog");
+const description = manifest.match(/^desc=(.+)$/m)?.[1];
+const group = description?.match(/^(.+?<br>QQ 交流群：\d+)(?:<br>更新说明<br>.*)?$/)?.[1];
+assert(group, "Review the approved fnOS introduction and QQ line");
+const synced = group + "<br>更新说明<br>" + notes.replaceAll("&", "&amp;").replaceAll("　", "<br>");
+if (synced !== description) {
+  assert(apply, "Run npm run version:sync to update the fnOS description");
+  changes.set("fnos/manifest", manifest.replace(/^desc=.+$/m, () => "desc=" + synced));
+}
 for(const [file,count] of Object.entries(references)){
   const body=read(file);
   const install=installFiles.has(file);

@@ -68,7 +68,11 @@ export function bindSurfaces(data,map,seasonId){
   keys(g.floor,["normal","line","roughness","coat"]);
   keys(g.weave,["sheen","roughness"],["tint","sheenColor","textileColor"]);
   checkGeometry(g);
-  keys(c,["kind"],["guide","sky","ratios"]);
+  keys(c,["kind"],["guide","sky","ratios","skylineV1"]);
+  // A revised skyline may only run with the matching neutral plate.
+  if(c.skylineV1!==undefined)
+    check(typeof c.skylineV1==="string" && digest.test(c.skylineV1) &&
+      c.skylineV1===r.maps?.albedo?.hash && c.sky && c.ratios);
   check(c.kind==="daylight-proxy" && (c.guide===undefined || c.guide==="static-sqrt-y-v1"));
   const colour=a=>Array.isArray(a) && a.length===3 && a.every(n=>unit(n,0,2));
   if(c.sky!==undefined){

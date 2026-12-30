@@ -790,7 +790,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
                 force: dt === 0 || !!appearance?.changed,
                 appearance,
                 clouds,
-                skyLens: [sky.horizon, sky.fov, 0, c.obscurity],
+                skyLens: [sky.horizon, sky.fov, 0, c.skyObscurity ?? c.obscurity],
                 lensWarp: area.limit
                   ? [area.limit, Math.PI / (180 * area.scale), forward, lights.surge]
                   : [0, 0, forward, lights.surge],

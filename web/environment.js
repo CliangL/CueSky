@@ -1,5 +1,6 @@
 import { windowProfile } from "./windowWeather.js";
 import {
+  fallbackCity,
   normalizeWeather,
   observationUnits,
   weatherReading,
@@ -88,8 +89,8 @@ function observation(live, config, preview) {
     source,
     stale: !!live?.stale,
     city: config.city ?? null,
-    lat: config.lat ?? 30.67,
-    lon: config.lon ?? 104.06,
+    lat: config.lat ?? fallbackCity.lat,
+    lon: config.lon ?? fallbackCity.lon,
     zone: preview ? "Asia/Shanghai" : (live?.timezone ?? null),
     observedLocal: live?.time ?? null,
     receivedAtMs: preview ? null : weatherReceivedAt(live),
@@ -111,8 +112,8 @@ function observationSelector() {
     preview,
     zone = config.timezone ?? live?.timezone ?? null,
   ) => {
-    const lat = config.lat ?? 30.67;
-    const lon = config.lon ?? 104.06;
+    const lat = config.lat ?? fallbackCity.lat;
+    const lon = config.lon ?? fallbackCity.lon;
     if (
       previous &&
       input === live &&

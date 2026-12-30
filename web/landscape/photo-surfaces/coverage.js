@@ -150,6 +150,8 @@ export function receiverInset(width, crop, normal, fabric) {
 // room probe can still read the full-width furnishing and gain maps.
 export const receiverCoords = `
   uniform vec3 uReceiver;
+  // Three's numeric textures are uploaded with flipY, the environment is top-down.
+  vec2 fogUV(vec2 p){return vec2(p.x,1.-p.y);}
   vec2 receiverUV(vec2 p){return vec2(p.x*uReceiver.y-uReceiver.z,p.y);}
   ivec2 receiverCell(ivec2 p){return p-ivec2(int(uReceiver.x),0);}
 `;

@@ -175,7 +175,7 @@ export function createGpu(canvas, graph = null) {
       for (const k in uniforms) {
         if (!(k in loc)) loc[k] = gl.getUniformLocation(ptr, k);
         if (loc[k] !== null) {
-          if (k === "moonRoll" || k === "rainfall" || k === "veilDepth")
+          if (typeof uniforms[k] === "number")
             gl.uniform1f(loc[k], uniforms[k]);
           else gl.uniform4fv(loc[k], uniforms[k]);
         }

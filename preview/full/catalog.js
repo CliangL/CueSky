@@ -1,3 +1,4 @@
+import { fallbackCity } from "../../web/weatherInput.js";
 import { displayPath } from "../../sky/manifest.js";
 import { defaultPreferences } from "../../web/desktopBackup.js";
 import { effectsFor } from "../../web/landscape/scene-effects.js";
@@ -94,7 +95,7 @@ export function previewDirectory(catalog) {
   }
   const place = wallpapers.some(w => effectsFor(w.wallSky))
     ? defaultPreferences
-    : { city: "成都", lat: 30.67, lon: 104.06 };
+    : fallbackCity;
   return {
     home,
     linked(hash) {

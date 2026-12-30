@@ -96,7 +96,7 @@ export const gradeFragment = `
   if(uGradeLevel>0. && all(greaterThanEqual(cell,ivec2(0))) &&
      all(lessThan(cell,textureSize(uGradeMask,0)))){
     float weight=texelFetch(uGradeMask,cell,0).r*uGradeLevel;
-    if(uAir.z>0.)weight*=surfaceT(texture2D(uZone,receiverUV(uv)).b,uAir);
+    if(uAir.z>0.)weight*=surfaceT(texture2D(uZone,receiverUV(uv)).b,uAir,fogUV(uv));
     if(weight>0.){
       float stepLut=1./float(textureSize(uGradeDay,0).x);
       vec3 pos=vec3(.5*stepLut)+clamp(gl_FragColor.rgb,0.,1.)*(1.-stepLut);

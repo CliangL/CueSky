@@ -70,8 +70,15 @@ export function accessUrls(origin, prefix, system) {
       const url = new URL(value);
       if (!["https:","http:"].includes(url.protocol) || url.username || url.password ||
           url.search || url.hash || addressKind(url.hostname) !== slot) continue;
-      if (url.pathname === "/" && prefix) url.pathname = prefix + "/";
-      result[slot] ??= url.href;
+      // Native independent ports serve their own root. Administrators may
+      // also publish CueSky directly at / or a different proxy path.
+      const exact = slot === "lan" ? system?.nativeAccess?.lanUrls?.includes(value)
+        : system?.nativeAccess?.configuredPublic;
+      if (exact) result[slot] = url.href;
+      else {
+        if (url.pathname === "/" && prefix) url.pathname = prefix + "/";
+        result[slot] ??= url.href;
+      }
     } catch { /* A partial deployment URL is not a link. */ }
   }
   return result;

@@ -11,7 +11,7 @@ const interval = 5 * 60 * 1000;
 // Only a complete scan can confirm deletion. Explicit revocation always wins.
 function reconcile(old, next, field) {
   const incomplete = new Set(next.folders.filter(f =>
-    f.active && !f.revoked && (f.failed || f.truncated)).map(f => f.id));
+    f.active && !f.revoked && !f.skipped && (f.failed || f.truncated)).map(f => f.id));
   if (!old || !incomplete.size) return next;
   const files = new Map(next[field].map(row => [row.id, row]));
   for (const row of old[field])
@@ -328,7 +328,9 @@ function AlbumSettings({ widgets, patch, notify, job, busy }) {
 function RevokedMusic({ library }) {
   return library.data?.revokedLinks?.map(({ id }) =>
     <div className="row spread" key={id}>
-      <span>未授权的音乐目录<small>恢复授权后将自动恢复，取消关联可停止自动恢复。</small></span>
+      <span>未授权的音乐目录<small>{library.data.fnos
+        ? "请检查飞牛的可访问文件和音乐路径设置。更改授权后重启 CueSky，再重新扫描。"
+        : "恢复授权后将自动恢复，取消关联可停止自动恢复。"}</small></span>
       <button type="button" className="pill" disabled={library.pending}
         onClick={() => library.change({ id, enabled: false })}>取消关联</button>
     </div>);
@@ -337,7 +339,7 @@ function RevokedMusic({ library }) {
 export function MediaSettings({ m, children, ...props }) {
   if (!m.canLink) return children;
   return <div className="mediaSettings">
-    <small>每行一个目录，保存后只读扫描，包含子目录。取消关联会保留原文件。</small>
+    <small>每行填一个根目录，保存后只读扫描其下的文件夹和媒体。无需逐个关联子目录。取消关联会保留原文件。</small>
     <section className="musicSources"><MusicFolders m={m} /></section>
     <AlbumSettings {...props} />
   </div>;
@@ -355,28 +357,74 @@ export function FolderMusic({ m, onManage, children }) {
   </section>;
 }
 
+function MusicCoverage({ folder, fnos }) {
+  const { coverage, skipped, revoked, failed, truncated, error, count } = folder;
+  if (failed || revoked) return <small role="alert">{error || "目录暂时不可读"}</small>;
+  if (!coverage) return <small>{count ?? 0} 首{truncated && " · 扫描不完整"}{skipped > 0 && " · " + error}</small>;
+  const issues = [
+    [coverage.deniedDirectories, "个子目录"],
+    [coverage.deniedTracks, "首音乐"],
+    [coverage.deniedLyrics, "个歌词文件"],
+  ].filter(([n]) => n).map(([n, label]) => n + " " + label).join("、");
+  return <>
+    <small role="status">
+      {coverage.complete ? "已验证" : "已读取"} {coverage.directories} 个目录 · {count} 首音乐 · {coverage.lyrics} 个歌词文件
+      {truncated && " · 已达扫描上限，未能验证整个目录"}
+    </small>
+    {issues && <small role="alert">
+      权限未覆盖全部内容，{issues}不可读。
+      {coverage.deniedDirectories > 0 && "受限目录内的文件尚未计数。"}
+      {!!coverage.parents?.length && "请检查上级目录 " + coverage.parents.map(p => p ? "./" + p : "根目录").join("、") + "。"}
+      {!fnos && "请给服务账号授予遍历子目录和读取文件的权限。"}
+    </small>}
+  </>;
+}
+
 function MusicFolders({ m }) {
   const { data, pending, error, refresh, change } = m.library;
+  const recheck = data?.fnos && data.folders.some(f => f.active && (f.skipped || f.revoked));
+  const attempts = useRef(0);
+  useEffect(() => {
+    // fnOS may finish propagating a grant after the first successful root
+    // listing. Retry only while this settings pane is open, then on return.
+    if (!recheck) { attempts.current = 0; return; }
+    if (pending || error) return;
+    const verify = () => { if (!document.hidden) refresh(true); };
+    const delay = [3000, 12000, 45000][attempts.current];
+    const timer = delay && setTimeout(() => { attempts.current++; verify(); }, delay);
+    window.addEventListener("focus", verify);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", verify);
+    };
+  }, [recheck, pending, error, refresh]);
   return <>
     <div className="row spread">
       <strong>音乐文件夹 · {m.nas.length} 首</strong>
       <button type="button" className="pill" disabled={pending} onClick={() => refresh(true)}>
-        {pending ? "扫描中…" : "重新扫描"}
+        {pending ? "扫描中…" : recheck ? "复核整个目录" : "重新扫描"}
       </button>
     </div>
     {error && <small role="status">{error}</small>}
+    {data?.pendingGrant && <small role="alert">飞牛中填写的音乐目录尚不可用。请核对路径与授权范围，重启 CueSky 后重新扫描。</small>}
     <RevokedMusic library={m.library} />
     {data?.folders.filter(f => f.active || f.revoked).map(f =>
       <div className="row spread" key={f.id}>
         <span>{f.path || f.subdir || f.name}
-          {f.revoked ? <small role="alert">目录授权已失效</small>
-            : f.failed ? <small role="alert">{f.error || "目录暂时不可读"}</small>
-            : f.truncated ? <small>目录过大，扫描不完整</small>
-            : <small>{f.count ?? m.nas.filter(t => t.folderIds.includes(f.id)).length} 首</small>}
+          <MusicCoverage folder={f} fnos={data.fnos} />
         </span>
         {f.active && <button type="button" className="pill" disabled={pending}
           onClick={() => change({id:f.id,enabled:false})}>取消关联</button>}
       </div>)}
+    {recheck && <div>
+      <small>在飞牛「文件管理」右键音乐根目录，进入「详细信息 → 权限」。为应用 CueSky 允许读取和遍历，应用范围选当前文件夹、子文件夹和文件。返回后自动复核。</small>
+      <details>
+        <summary>已有授权，仍有子目录或文件不可读？</summary>
+        <small>请检查子级是否禁用继承或存在单独的拒绝规则。专用音乐目录可由管理员核对后在根目录「权限 → 高级」选择「重置子级权限」。这会改变下级原有权限，混合用途目录请勿直接重置。</small>
+        <small>部分 Docker 目录使用 POSIX 权限，需由管理员或文件产生方统一允许应用账号遍历目录、读取媒体。请同时检查新文件的默认权限。</small>
+        <small>可在飞牛帮助中心查阅《文件权限如何设置和生效？》。</small>
+      </details>
+    </div>}
     {data && <PathRows kind="music" data={data} disabled={pending} onAdd={({ id, subdir }) => {
       if (data.folders.some(f => f.active && (f.rootId || f.id) === id && (f.subdir || "") === subdir))
         throw Error("已关联此文件夹");

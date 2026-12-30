@@ -13,7 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS = (
-    'isolated_socket', 'signature_install', 'gateway_http', 'gateway_https',
+    'isolated_socket', 'signature_install', 'desktop_icon', 'gateway_http', 'gateway_https',
     'admin_setup_login', 'nonadmin_denied', 'default_desktop_relogin',
     'music_grant_revoke', 'wallpaper_check', 'stop_restart',
     'upgrade_preserves_data', 'backup_restore', 'uninstall_keep_and_remove',
@@ -47,10 +47,45 @@ def identity(platform):
     return {'appname': 'com.cliang.cuesky', 'version': manifest['version'], 'platform': platform}
 
 
-def inventory(archive):
+def desktop_entry(manifest, ui):
+    entry = manifest['appname'] + '.main'
+    require(manifest.get('desktop_uidir') == 'ui' and manifest.get('desktop_applaunchname') == entry,
+            'Invalid desktop launch entry')
+    config = ui['.url'][entry]
+    require(config.get('title') == 'CueSky' and config.get('icon') == 'images/icon_{0}.png' and
+            config.get('type') == 'url' and config.get('allUsers') is True and
+            config.get('noDisplay') is False and config.get('control', {}).get('accessPerm') == 'editable',
+            'Desktop icon must be visible and configurable')
+    return config
+
+
+def check_desktop(manifest, outer, contents, modes):
+    # Recheck the final app.tgz. A valid checksum alone does not guarantee the
+    # NAS launcher can traverse ui/ or read the entry and its icon renditions.
+    source = ROOT / 'fnos'
+    config = source / 'app/ui/config'
+    for path in ('ui', 'ui/images'):
+        require(modes.get(path) == 0o755, 'Desktop directory permissions: ' + path)
+    require(modes.get('ui/config') == 0o644 and contents.get('ui/config') == digest(config),
+            'Desktop config permissions or content mismatch')
+    desktop_entry(manifest, json.loads(config.read_text()))
+    for size, name in ((64, 'ICON.PNG'), (256, 'ICON_256.PNG')):
+        path = f'ui/images/icon_{size}.png'
+        icon = source / 'app' / path
+        data = icon.read_bytes()
+        require(len(data) <= 1024 * 1024 and data.startswith(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR') and
+                data[16:24] == size.to_bytes(4, 'big') * 2, 'Invalid desktop icon: ' + path)
+        require(modes.get(path) == 0o644 and outer.get(name) == contents.get(path) == digest(icon),
+                'Desktop icon permissions or content mismatch: ' + path)
+
+
+def inventory(archive, modes=None):
     items = {}
     for entry in archive:
         require(entry.isdir() or entry.isfile(), 'Unexpected archive entry')
+        if modes is not None:
+            require(entry.name not in modes, 'Duplicate package entry')
+            modes[entry.name] = entry.mode
         if entry.isfile():
             require(entry.name not in items, 'Duplicate package entry')
             items[entry.name] = hashlib.file_digest(archive.extractfile(entry), 'sha256').hexdigest()
@@ -77,9 +112,11 @@ def inspect_package(path, platform, stage=None):
                 signature['certificate_sha256'] == fingerprint, 'Invalid signing metadata')
         fields_in_pack = fields(read('manifest').decode())
         require(identity(platform).items() <= fields_in_pack.items(), 'Wrong app, version or architecture')
+        modes = {}
+        with tarfile.open(fileobj=package.extractfile('app.tgz'), mode='r|gz') as inner:
+            contents = inventory(inner, modes)
+        check_desktop(fields_in_pack, actual, contents, modes)
         if stage:
-            with tarfile.open(fileobj=package.extractfile('app.tgz'), mode='r|gz') as inner:
-                contents = inventory(inner)
             expected = {p.relative_to(stage / 'app').as_posix(): digest(p)
                         for p in (stage / 'app').rglob('*') if p.is_file()}
             # fnpack also copies the application's two configuration files into app.tgz.

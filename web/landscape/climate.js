@@ -304,8 +304,31 @@ function atmosphere(live, altitude) {
     (1 - 0.38 * high ** 1.5) *
     (1 - 0.55 * cover ** 2);
   const ceiling = overcast ? smooth(0, 0.6, low + mid) : 0;
+  // A model can report a clear grid cell while its simultaneous solar
+  // fields are dominated by diffuse light. Bound disc/shadow visibility
+  // independently of cloud coverage. Exclude night, low sun, missing
+  // fields and an all-zero packet. Never turn haze into a cloud deck.
+  const beam = live.direct_radiation_instant;
+  const scatter = live.diffuse_radiation_instant;
+  const daylight = Number.isFinite(beam) && Number.isFinite(scatter) &&
+    beam >= 0 && scatter >= 0 && beam <= 1500 && scatter <= 1500;
+  // Dense high cover already accounts for diffuse light in highVeil.
+  const clearDay = smooth(7, 18, altitude) * (1 - smooth(.12, .52, cover));
+  const diffuseLoss = daylight
+    ? clearDay * smooth(15, 85, scatter) *
+      (1 - smooth(.04, .65, beam / Math.max(1, beam + scatter)))
+    : 0;
+  const humidity = clamp(finite(live.relative_humidity_2m, 55) / 100);
+  const damp = clearDay * smooth(.68, .94, humidity) *
+    (1 - smooth(3000, 16500, finite(live.visibility, 20000)));
+  // Solar scattering must not feed valley formation or night visibility.
+  const obscurity = 1 - smooth(150, 12000, finite(live.visibility, 12000));
+  const skyObscurity = Math.max(
+    obscurity,
+    (1 - cover) * (1 - (1 - .76 * diffuseLoss) * (1 - .6 * damp)),
+  );
   const direct =
-    transmission * visibility * (fog ? 0.05 : wet ? 0.3 : 1 - 0.8 * ceiling);
+    (1 - diffuseLoss) * transmission * visibility * (fog ? 0.05 : wet ? 0.3 : 1 - 0.8 * ceiling);
   const heading = finite(live.wind_direction_10m, 255);
   const speed = clamp(finite(live.wind_speed_10m, 0), 0, 400);
   const gust = clamp(finite(live.wind_gusts_10m, speed) - speed, 0, 400);
@@ -313,7 +336,6 @@ function atmosphere(live, altitude) {
   const [lowWindEast, lowWindNorth] = cloudWind(live, 850, 1500, surface);
   const [midWindEast, midWindNorth] = cloudWind(live, 600, 4200, surface);
   const [highWindEast, highWindNorth] = cloudWind(live, 300, 9200, surface);
-  const obscurity = 1 - smooth(150, 12000, finite(live.visibility, 12000));
   return {
     cover,
     low,
@@ -324,7 +346,7 @@ function atmosphere(live, altitude) {
     direct,
     greySky,
     fairSky,
-    humidity: clamp(finite(live.relative_humidity_2m, 55) / 100),
+    humidity,
     hasWindDirection: Number.isFinite(live.wind_direction_10m),
     windEast: surface[0],
     windNorth: surface[1],
@@ -339,6 +361,7 @@ function atmosphere(live, altitude) {
     gustNorth: -cos(heading) * gust || 0,
     gust,
     obscurity,
+    skyObscurity,
     skyRangeKm: clamp(finite(live.visibility, 20000) / 1000, 20, 130),
   };
 }

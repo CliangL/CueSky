@@ -1,0 +1,794 @@
+/* Additional controls share the widget surface, keyboard focus and text tokens. */
+.toolWidget .wHead :is(.taskQuick, .unitToggle, .noteDate),
+.toolWidget .noteTools button,
+.toolWidget .weekNav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34em;
+  padding: 0.42em 0.65em;
+  border-radius: 10px;
+  background: #ffffff10;
+  font-size: clamp(11px, 4.5cqw, 14px);
+  white-space: nowrap;
+}
+.toolWidget .wHead :is(.taskQuick, .noteDate):hover,
+.toolWidget .noteTools button:enabled:hover,
+.toolWidget .weekNav button:hover {
+  background: #ffffff24;
+}
+.toolWidget .wHead .taskQuick[aria-pressed="true"] {
+  color: #a7ffda;
+  background: #66eabd23;
+}
+.toolWidget.taskCard .taskSummary {
+  margin-top: 2.6cqh;
+}
+.toolWidget .taskSummary button {
+  flex: none;
+  padding: 0.54em 0.64em;
+}
+.toolWidget.taskCard .taskProgress {
+  flex: none;
+  margin-top: 2.5cqh;
+}
+.toolWidget .taskItem button,
+.toolWidget.taskCard form button {
+  min-width: 22px;
+  min-height: 22px;
+}
+.toolWidget .taskItem :is(button, label) {
+  min-height: 24px;
+}
+[data-size="l"] .toolWidget .taskItem {
+  gap: 3px;
+}
+[data-size="l"] .toolWidget .taskItem button {
+  width: clamp(24px, 9cqw, 36px);
+  height: clamp(24px, 9cqw, 36px);
+  border-radius: 50%;
+}
+.toolWidget .taskItem button:hover {
+  background: #ffffff15;
+}
+.toolWidget.taskCard form input {
+  min-width: 0;
+}
+.toolWidget .taskList {
+  margin-block: 2.5cqh;
+}
+.toolWidget .noteTools {
+  gap: 4px;
+}
+.toolWidget .wHead .noteDate,
+.toolWidget .noteTools button {
+  font-size: inherit;
+  color: #ffe2ac;
+  background: #ffca771c;
+}
+.toolWidget .wHead .noteDate {
+  padding: 0.42em;
+}
+.toolWidget .noteTools .noteSave {
+  margin-left: auto;
+}
+.toolWidget .noteTools .noteSave:disabled {
+  color: var(--quiet);
+  background: transparent;
+  padding-right: 0;
+}
+.toolWidget .noteTools > span {
+  color: var(--quiet);
+  margin-left: 4px;
+  white-space: nowrap;
+}
+@container (width < 290px) {
+  .toolWidget .noteTools button:not(.noteSave) span {
+    display: none;
+  }
+  .toolWidget .taskSummary button {
+    padding-inline: 0.5em;
+  }
+}
+@container (height < 160px) {
+  .toolWidget.taskCard form {
+    padding-top: 2.5cqh;
+  }
+  .toolWidget.taskCard .wHead {
+    gap: 0.38em;
+  }
+  .toolWidget.noteCard textarea {
+    margin-top: 2cqh;
+  }
+}
+
+.toolWidget.widget.calcCard {
+  gap: clamp(3px, 1.65cqh, 9px);
+  padding: clamp(6px, 4.4cqmin, 18px);
+}
+.toolWidget.calcCard .calcHistory button {
+  gap: 6px;
+  min-height: 18px;
+  white-space: nowrap;
+}
+.toolWidget.calcCard .calcHistory button svg {
+  flex: none;
+}
+.toolWidget.calcCard output {
+  flex: none;
+  line-height: 1.12;
+}
+.toolWidget.calcCard .keypad {
+  gap: clamp(3px, 2cqmin, 10px);
+}
+[data-size="l"] .toolWidget.calcCard .keypad {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.toolWidget .keypad .calcUnary {
+  color: #bde8ff;
+  background: #9bc8ff22;
+  font-size: clamp(13px, 5.6cqmin, 20px);
+}
+.toolWidget .keypad .calcUnary:hover {
+  background: #9bc8ff42;
+}
+.toolWidget.milestone .wHead .unitToggle {
+  padding: 2px;
+  gap: 0;
+  color: var(--quiet);
+}
+.unitToggle span {
+  padding: 0.32em 0.78em;
+  border-radius: 8px;
+}
+.unitToggle[aria-pressed="true"] span:last-child,
+.unitToggle[aria-pressed="false"] span:first-child {
+  color: white;
+  background: #ffffff2b;
+}
+.toolWidget .weekNav {
+  margin-top: 3.4cqh;
+  border-top: var(--thin);
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding-top: 2.8cqh;
+  color: var(--quiet);
+  font-size: clamp(11px, 3.8cqw, 14px);
+}
+.toolWidget .weekNav button {
+  font-size: inherit;
+  background: none;
+  padding: 0.38em 0.55em;
+}
+.toolWidget .weekNav button[aria-pressed="true"] {
+  color: #fff;
+  background: #fff2;
+}
+.toolWidget .weekNav span {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.toolWidget .targetWeek {
+  margin-top: 2.8cqh;
+  border-top: none;
+  padding-top: 0;
+}
+.toolWidget .targetWeek span {
+  gap: 0.8cqh;
+}
+.toolWidget .targetWeek [aria-current="date"] b {
+  box-shadow: inset 0 0 0 1px #fffa;
+}
+[data-size="l"] .toolWidget .dayAmount strong {
+  font-size: min(21cqw, 18cqh);
+}
+[data-size="m"] .toolWidget .dayAmount.inWeeks strong {
+  font-size: min(16cqw, 26cqh);
+}
+[data-size="m"] .toolWidget .dayAmount.inWeeks strong.long {
+  font-size: min(10cqw, 20cqh);
+}
+[data-size="m"] .toolWidget .dayAmount.inWeeks {
+  gap: 0.24em;
+}
+@container (width < 230px) {
+  [data-size="m"] .toolWidget .dayAmount {
+    flex-wrap: wrap;
+    gap: 0 0.35em;
+  }
+  [data-size="m"] .toolWidget .dayAmount small {
+    width: 100%;
+  }
+  [data-size="m"] .toolWidget .dayAmount strong {
+    font-size: min(17cqw, 23cqh);
+  }
+}
+
+.toolWidget .zoneOffset {
+  align-self: flex-start;
+  color: #cae6ff;
+  background: #b9defd17;
+  border-radius: 6px;
+  font-size: clamp(11px, 3.8cqw, 14px);
+  padding: 0.22em 0.5em;
+}
+[data-size="m"] .toolWidget .cityTime {
+  gap: 3.8cqh;
+}
+[data-size="l"] .toolWidget.worldTime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(37cqw, 42cqh);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 5cqh 2cqw;
+  text-align: left;
+}
+[data-size="l"] .toolWidget .dial {
+  order: 0;
+  width: 100%;
+}
+[data-size="l"] .toolWidget .cityTime strong {
+  font-size: min(11.8cqw, 13cqh);
+}
+.toolWidget .zoneComparison {
+  display: grid;
+  grid-column: 1/-1;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 2.6cqh;
+  padding-top: 3.8cqh;
+}
+.toolWidget .zoneComparison > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 3.8em;
+  align-items: center;
+  gap: 0.65em;
+}
+.toolWidget .zoneComparison select {
+  border-radius: 8px;
+  background: #fff1;
+  color: inherit;
+  width: 100%;
+  max-width: 7em;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0.38em;
+  font: inherit;
+}
+.toolWidget .zoneComparison option {
+  background: #182842;
+}
+.toolWidget .zoneComparison small {
+  font-size: 0.94em;
+}
+.toolWidget .zoneComparison time {
+  text-align: right;
+  color: #fff;
+  font-size: 1.18em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toolWidget.widget button,
+  .toolWidget .taskProgress i {
+    transition: none;
+  }
+}
+
+/* Interactive details for reading, planning and quick links. */
+.toolWidget .cardSearch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border: var(--thin);
+  background: #0719303b;
+  color: var(--quiet);
+  padding: 0 5px 0 9px;
+  border-radius: 10px;
+}
+.toolWidget .cardSearch:focus-within {
+  border-color: #bfe7ff;
+}
+.toolWidget .cardSearch input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  color: inherit;
+  font-size: clamp(12px, 4.1cqw, 15px);
+}
+.toolWidget .cardSearch input::placeholder {
+  color: var(--quiet);
+}
+.toolWidget .cardSearch button,
+.toolWidget.bookmarks .wHead button {
+  width: 24px;
+  height: 26px;
+}
+.toolWidget.news .cardSearch {
+  margin-top: 6px;
+}
+.toolWidget.news .bottom button {
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.toolWidget.news .bottom button[aria-pressed="true"],
+.toolWidget.bookmarks .wHead button[aria-pressed="true"] {
+  color: #bfe7ff;
+  background: #85c5fe24;
+}
+.toolWidget.news .bottom button.unreadFilter {
+  flex: none;
+  padding-inline: 6px;
+}
+.toolWidget.news .bottom button:first-child {
+  overflow: hidden;
+  min-width: 16px;
+}
+.toolWidget.news .bottom button svg {
+  flex: none;
+}
+.toolWidget.news .bottom button:last-child {
+  overflow: hidden;
+  min-width: 0;
+}
+@container (width < 310px) {
+  .toolWidget.news .bottom button:last-child svg {
+    display: none;
+  }
+}
+@container (width < 245px) {
+  .toolWidget.news .bottom button:first-child {
+    gap: 0;
+    font-size: 0;
+  }
+  .toolWidget.news .bottom button:first-child svg {
+    display: block;
+  }
+}
+@container (width < 194px) {
+  [data-size="s"] .toolWidget.news .bottom button:first-child {
+    gap: 3px;
+    font-size: 11px;
+  }
+}
+.toolWidget .calendarFocus {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+}
+[data-size="l"] .toolWidget .calendarFocus {
+  padding: 0 2% min(2cqh, 10px) 0;
+  border-bottom: var(--thin);
+}
+[data-size="l"] .toolWidget .calendarDay {
+  border: 0;
+  padding-bottom: 0;
+}
+.toolWidget .dateJump {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  font-size: clamp(11px, 3.7cqw, 14px);
+  color: var(--quiet);
+}
+.toolWidget .dateJump input {
+  box-sizing: border-box;
+  border: 0;
+  padding: 2px 4px;
+  background: #fff1;
+  color: inherit;
+  border-radius: 6px;
+  font: inherit;
+  font-size: clamp(10px, 3.5cqw, 13px);
+  width: min(43cqw, 150px);
+  min-height: 23px;
+}
+@container (width < 290px) {
+  [data-size="l"] .toolWidget .calendarDay {
+    gap: 2cqw;
+  }
+}
+@container (height < 290px) {
+  [data-size="l"] .toolWidget.calendar {
+    padding-block: 2cqh;
+    gap: 0.5cqh;
+  }
+  [data-size="l"] .toolWidget .calendarFocus {
+    padding-bottom: 1.3cqh;
+  }
+  [data-size="l"] .toolWidget .dateJump {
+    gap: 1px;
+  }
+  [data-size="l"] .toolWidget .dates {
+    font-size: clamp(10px, 4.2cqh, 12px);
+  }
+}
+@container (height < 240px) {
+  [data-size="l"] .toolWidget .dates button small {
+    display: none;
+  }
+}
+.toolWidget .tempUnit {
+  display: flex;
+  margin-left: auto;
+  color: var(--quiet);
+  background: #ffffff14;
+  padding: 2px;
+  border-radius: 9px;
+  font-size: clamp(11px, 4.5cqw, 14px);
+  flex: none;
+}
+.toolWidget .tempUnit span {
+  padding: 0.28em 0.5em;
+  border-radius: 7px;
+}
+.toolWidget .tempUnit[aria-pressed="true"] span:last-child,
+.toolWidget .tempUnit[aria-pressed="false"] span:first-child {
+  color: white;
+  background: #fff3;
+}
+.toolWidget .weatherCity > small {
+  flex: none;
+}
+[data-size="l"] .toolWidget .future > div {
+  grid-template-columns: 1.35fr 1.2fr 3fr 1.2fr;
+  white-space: nowrap;
+}
+[data-size="m"] .toolWidget .weatherNow strong {
+  font-size: min(17.5cqw, 28cqh);
+}
+[data-size="m"] .toolWidget .weatherNow small {
+  display: flex;
+  white-space: nowrap;
+}
+[data-size="m"] .toolWidget .future span {
+  white-space: nowrap;
+}
+@container (width < 232px) {
+  [data-size="m"] .toolWidget .weatherNow small {
+    font-size: 10px;
+  }
+  [data-size="m"] .toolWidget .weatherNow > svg {
+    width: 15cqw;
+  }
+  [data-size="m"] .toolWidget .future > div {
+    min-width: 0;
+    flex: 1;
+  }
+  [data-size="m"] .toolWidget .future span {
+    font-size: 10px;
+  }
+}
+
+.toolWidget.bookmarks .wHead button {
+  border-radius: 9px;
+}
+.toolWidget.bookmarks .wHead select {
+  width: 31cqw;
+  min-width: 0;
+  border: 0;
+  background: #fff1;
+  color: var(--quiet);
+  padding: 4px;
+  border-radius: 9px;
+  font-size: clamp(11px, 4cqw, 14px);
+}
+.toolWidget.bookmarks .wHead option {
+  background: #182842;
+}
+.toolWidget.widget.bookmarks {
+  gap: min(3cqh, 14px);
+}
+[data-size="m"] .toolWidget .bookmarkGrid {
+  grid-auto-rows: max(50%, 46px);
+}
+[data-size="l"] .toolWidget .bookmarkGrid :is(a, button) {
+  min-height: 46px;
+}
+.toolWidget.frameCard .wHead :is(button, a) {
+  min-width: 20px;
+  min-height: 22px;
+}
+.toolWidget.frameCard .frameTools button {
+  min-height: 26px;
+  min-width: 26px;
+}
+.toolWidget.frameCard .frameTools button:enabled:hover {
+  background: #fff2;
+  border-radius: 10px;
+}
+.toolWidget.ipCard .ipRefresh {
+  margin: 0;
+  gap: 5px;
+  align-self: flex-start;
+  min-height: 22px;
+}
+[data-size="l"] .toolWidget.ipCard .ipRefresh {
+  align-self: center;
+}
+.toolWidget.ipCard .wHead button {
+  min-width: 22px;
+  min-height: 22px;
+}
+.toolWidget.ipCard strong {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.toolWidget .ipFoot {
+  gap: 6px;
+}
+.toolWidget .ipFoot button {
+  flex: none;
+  gap: 4px;
+  min-height: 24px;
+}
+.toolWidget .connectionFacts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+  padding: 4cqh 0;
+  border-radius: 14px;
+  background: #7fe3fa13;
+}
+.toolWidget .connectionFacts span {
+  display: grid;
+  gap: 1.8cqh;
+}
+.toolWidget .connectionFacts span + span {
+  border-left: var(--thin);
+}
+[data-size="l"] .toolWidget .ipFoot {
+  padding-top: 0;
+  border: 0;
+}
+[data-size="l"] .toolWidget .ipFoot span {
+  white-space: normal;
+}
+@container (width < 195px) {
+  .toolWidget.ipCard .wHead {
+    gap: 4px;
+  }
+  .toolWidget.ipCard .ipFoot button {
+    font-size: 11px;
+  }
+}
+
+/* Dense desktop tools share typography and state colours. Calendar and
+   headlines use their own navigation and selection rules. */
+.widget.toolWidget:not(.news, .calendar) {
+  --tool-ink: var(--cue-widget-ink, #f7fbff);
+  --tool-soft: var(--cue-widget-muted, #c1d2e1);
+  --tool-active: var(--card-accent, #a5f1dd);
+  --tool-on-active: var(--card-on-accent, #10232a);
+  --tool-line: #d6ebff1f;
+  --quiet: var(--tool-soft);
+  color: var(--tool-ink);
+  font-variant-numeric: tabular-nums;
+}
+.widget.toolWidget:not(.news,.calendar) .wHead .kindBadge {
+  color: var(--tool-active);
+}
+.widget.toolWidget:not(.news,.calendar) .wHead :is(small,.counts) {
+  color: var(--tool-soft);
+  font-weight: 480;
+}
+.widget.toolWidget :is(.tempUnit,.unitToggle,.taskQuick,.noteTools,.noteDate,.weekNav,.zoneComparison,.ipRefresh,.frameTools) {
+  font-variant-numeric: tabular-nums;
+}
+.widget.toolWidget :is(.tempUnit,.unitToggle) {
+  background-color: #09192540;
+}
+.widget.toolWidget :is(.tempUnit,.unitToggle)[aria-pressed="true"] span:last-child,
+.widget.toolWidget :is(.tempUnit,.unitToggle)[aria-pressed="false"] span:first-child,
+.widget.toolWidget .taskSummary button[aria-pressed="true"],
+.widget.toolWidget .targetWeek .markedDay b {
+  background: var(--tool-active);
+  color: var(--tool-on-active);
+  font-weight: 650;
+}
+.widget.toolWidget :is(.taskSummary,.noteTools,.frameTools,.weekNav,.ipFoot) button {
+  border-radius: 9px;
+}
+.widget.toolWidget :is(.taskQuick,.noteDate,.noteTools button,.weekNav button,.ipRefresh,.frameScale,.frameTools button):focus-visible {
+  outline: 2px solid var(--tool-active);
+  outline-offset: -2px;
+}
+
+/* Lists and writing */
+.widget.toolWidget.taskCard .taskProgress {
+  height: 3px;
+  background: #ddf4ff20;
+  mask-image: repeating-linear-gradient(90deg,#000 0 calc(100% / var(--steps) - 3px),transparent calc(100% / var(--steps) - 3px) calc(100% / var(--steps)));
+}
+.widget.toolWidget.taskCard .taskProgress i,
+.widget.toolWidget.taskCard .taskItem :checked + i {
+  background: var(--tool-active);
+  color: var(--tool-on-active);
+}
+.widget.toolWidget.taskCard .taskItem + .taskItem { border-top: 0 }
+.widget.toolWidget.taskCard .taskItem label {
+  gap: .72em;
+  line-height: 1.45;
+}
+.widget.toolWidget.taskCard .taskItem label i { border-color: #c1d2e198 }
+.widget.toolWidget.taskCard .taskItem :checked ~ span { color: var(--tool-soft) }
+.widget.toolWidget.taskCard .taskItem button { color: var(--tool-soft) }
+.widget.toolWidget.taskCard form { border-color: var(--tool-line) }
+.widget.toolWidget.taskCard .taskSummary { gap: .25em }
+.widget.toolWidget.taskCard .taskSummary span { color: var(--tool-active); font-weight: 650 }
+.widget.toolWidget.taskCard .taskQuick { color: var(--tool-soft); background: transparent }
+.widget.toolWidget.taskCard .taskQuick[aria-pressed="true"] { color: var(--tool-active) }
+.widget.toolWidget.taskCard .taskSummary button:hover:not([aria-pressed="true"]) { background: #ddf4ff12 }
+.widget.toolWidget.noteCard textarea {
+  color: var(--tool-ink);
+  caret-color: var(--tool-active);
+  background: repeating-linear-gradient(transparent 0 calc(var(--line-height) - 1px),
+    #d6ebff12 calc(var(--line-height) - 1px) var(--line-height)) local;
+}
+.widget.toolWidget.noteCard textarea:focus { box-shadow: inset 0 -1px #a5f1dd8a }
+.widget.toolWidget.noteCard textarea::placeholder { color: var(--tool-soft) }
+.widget.toolWidget.noteCard :is(.wHead .noteDate,.noteTools button) {
+  color: var(--tool-active);
+  background: transparent;
+}
+.widget.toolWidget.noteCard :is(.wHead .noteDate,.noteTools button):enabled:hover {
+  background: #d9edff12;
+}
+.widget.toolWidget.noteCard .noteTools .noteSave:disabled { color: var(--tool-soft) }
+.widget.toolWidget.noteCard .noteTools .noteSave:enabled {
+  background: var(--tool-active);
+  color: var(--tool-on-active);
+}
+
+/* Calculator */
+.widget.toolWidget.calcCard .keypad button {
+  color: var(--tool-ink);
+  font-weight: 490;
+  background-color: #ecf7ff10;
+  border-radius: clamp(7px, 4cqmin, 14px);
+}
+.widget.toolWidget.calcCard .keypad .aux {
+  color: var(--tool-soft);
+  background: #deedff1f;
+}
+.widget.toolWidget.calcCard .keypad .op,
+.widget.toolWidget.calcCard .keypad .calcUnary {
+  color: var(--tool-active);
+  background: #8feace1c;
+}
+.widget.toolWidget.calcCard .keypad .equal {
+  background: var(--tool-active);
+  color: var(--tool-on-active);
+  font-weight: 700;
+}
+.widget.toolWidget.calcCard .keypad button:not(.equal):hover { background: #d8eefe33 }
+.widget.toolWidget.calcCard .keypad .equal:hover { background: #c2faed }
+.widget.toolWidget.calcCard .calcHistory button { color: var(--tool-soft) }
+.widget.toolWidget.calcCard output { color: var(--tool-ink); font-weight: 425 }
+
+/* Milestones and world clocks */
+.widget.toolWidget.milestone .landscape {
+  color: #4d7693;
+  opacity: .58;
+}
+.widget.toolWidget.milestone.elapsed .landscape { color: #487b75 }
+.widget.toolWidget.milestone .horizonSun {
+  background: #ffe4bf;
+  box-shadow: 0 0 26px #ffdca33b;
+  right: 10%;
+}
+.widget.toolWidget.milestone.elapsed .horizonSun {
+  background: var(--tool-active);
+  box-shadow: 0 0 26px #a5f1dd40;
+}
+.widget.toolWidget.milestone .dayAmount strong {
+  font-weight: 410;
+  letter-spacing: -.04em;
+}
+.widget.toolWidget.milestone :is(.dayAmount small,time,.weekNav,.targetWeek small) { color: var(--tool-soft) }
+.widget.toolWidget.milestone .weekNav { border-color: var(--tool-line) }
+.widget.toolWidget.milestone .weekNav [aria-pressed="true"] {
+  background: #a5f1dd14;
+  color: var(--tool-active);
+}
+.widget.toolWidget.worldTime {
+  background-image: radial-gradient(ellipse at 85% 22%, #91f7dc10, transparent 63%);
+  background-color: var(--cue-widget-bg, rgb(13 28 46 / 79%));
+}
+.widget.toolWidget.worldTime :is(.cityTime strong small,.zoneOffset,.zoneComparison small) { color: var(--tool-soft) }
+.widget.toolWidget.worldTime .zoneOffset { background: transparent; padding-inline: 0 }
+.widget.toolWidget.worldTime .cityTime strong { font-weight: 450 }
+.widget.toolWidget.worldTime .cityTime svg { color: var(--tool-active) }
+.widget.toolWidget.worldTime .zoneComparison { border-color: var(--tool-line) }
+.widget.toolWidget.worldTime .zoneComparison select {
+  color: var(--tool-active);
+  background-color: #d6ebff0d;
+  border: 0;
+}
+.widget.toolWidget.worldTime .dial { filter: none }
+
+/* Weather */
+.widget.toolWidget.forecast .weatherNow > svg {
+  stroke: var(--tool-ink);
+  fill: #d7f5ff14;
+}
+.widget.toolWidget.forecast[data-weather="晴天"] .weatherNow > svg {
+  fill: #ffe6af52;
+  stroke: #ffe6af;
+}
+.widget.toolWidget.forecast .weatherNow strong { font-weight: 410 }
+.widget.toolWidget.forecast :is(.future small,.weatherDetails small,.weatherNow small) {
+  color: var(--tool-soft);
+}
+.widget.toolWidget.forecast .weatherDetails svg { color: var(--tool-active) }
+.widget.toolWidget.forecast .future,
+.widget.toolWidget.forecast .future > div { border-color: var(--tool-line) }
+.widget.toolWidget.forecast .tempRange { background: #d6ebff14 }
+.widget.toolWidget.forecast .tempRange i { background: linear-gradient(90deg,#96c8ee,#a5f1dd 65%,#ffe7b4) }
+.widget.toolWidget.forecast .tempMarker {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: white;
+  border: 2px solid #1b3545;
+  transform: translate(-50%,-50%);
+  z-index: 1;
+}
+
+/* Shortcuts, embedded pages and connection information */
+.widget.toolWidget.bookmarks .wHead select,
+.widget.toolWidget.bookmarks .cardSearch {
+  border: 0;
+  background-color: #d7e7f911;
+  color: var(--tool-ink);
+}
+.widget.toolWidget.bookmarks .cardSearch:focus-within { outline: 1px solid var(--tool-active) }
+.widget.toolWidget.bookmarks .bookmarkGrid :is(a,button) {
+  border: 0;
+  border-radius: 10px;
+}
+.widget.toolWidget.bookmarks .bookmarkGrid :is(a,button):hover {
+  background: #d7e7f90f;
+}
+.widget.toolWidget.bookmarks .bookmarkGrid .linkTitle small { color: var(--tool-soft) }
+.widget.toolWidget.bookmarks .bookmarkGrid .linkTitle + svg { color: var(--tool-active) }
+.widget.toolWidget.frameCard :is(.wHead,.frameTools) { border-color: var(--tool-line) }
+.widget.toolWidget.frameCard .brackets { color: var(--tool-active); font-family: inherit }
+.widget.toolWidget.frameCard .frameScale {
+  color: var(--tool-active);
+  background: #a5f1dd12;
+}
+.widget.toolWidget.frameCard .frameTools small { color: var(--tool-soft) }
+.widget.toolWidget.ipCard .wireGlobe {
+  right: 0;
+  top: -2%;
+  stroke: #a5f1dd3b;
+  transform: rotate(-20deg) scale(.74);
+  opacity: .48;
+}
+[data-size="l"] .widget.toolWidget.ipCard .wireGlobe {
+  height: 57%;
+  top: -1%;
+  opacity: .4;
+}
+[data-size="l"] .widget.toolWidget.ipCard :is(.ipRefresh, strong) {
+  align-self: start;
+  text-align: left;
+}
+[data-size="s"] .widget.toolWidget.ipCard .wireGlobe { opacity: .3 }
+.widget.toolWidget.ipCard .connectionFacts {
+  border-radius: 0;
+  border-block: 1px solid var(--tool-line);
+  background: none;
+}
+.widget.toolWidget.ipCard .connectionFacts span + span { border-color: var(--tool-line) }
+.widget.toolWidget.ipCard .connectionFacts small,
+.widget.toolWidget.ipCard .ipRefresh { color: var(--tool-soft) }
+.widget.toolWidget.ipCard .ipFoot button {
+  color: var(--tool-active);
+  background: #a5f1dd12;
+}
+.widget.toolWidget.ipCard .ipFoot span { color: var(--tool-soft) }

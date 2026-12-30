@@ -53,11 +53,9 @@
 }
 .widget.glass.photoAlbum {
   padding: 0;
-  background: linear-gradient(to bottom, #101f34c4, #11223bab);
-  gap: 2px;
-}
-.widget.glass.album-m {
-  flex-direction: row;
+  overflow: hidden;
+  background: #111922;
+  gap: 0;
 }
 .albumStage {
   position: relative;
@@ -75,7 +73,11 @@
   touch-action: pan-y pinch-zoom;
 }
 .albumPhoto {
+  display: block;
+  padding: 0;
+  border: 0;
   cursor: zoom-in;
+  background: linear-gradient(145deg, #233756, #131e30);
 }
 .photoAlbum button.albumPhoto:not(:disabled):active {
   transform: none;
@@ -96,97 +98,68 @@
 .albumFull img {
   position: absolute;
   inset: 0;
+  --album-enter: 4%;
+  --album-scale: 1.09;
 }
-.albumPending {
-  opacity: 0;
-}
-.albumArrival {
-  animation: albumAppear 0.45s ease-out both;
+:is(.albumPhoto,.albumFull) img[data-reverse] {
+  --album-enter: -4%;
 }
 .albumPhoto.fit img,
 .albumFull img {
   object-fit: contain;
+  --album-enter: 0%;
+  --album-scale: 1;
 }
-.albumFailed {
-  font-size: 13px;
-  display: grid;
-  place-items: center;
-  height: 100%;
+.albumPending {
+  opacity: 0;
 }
-@keyframes albumAppear {
-  from {
-    opacity: 0;
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep the decoded previous image opaque throughout the dissolve. */
+  .albumArrival {
+    animation: albumDrift .52s cubic-bezier(.2,.72,.18,1) both;
   }
-  to {
-    opacity: 1;
+  .albumArrival[data-effect="dissolve"] {
+    animation: albumDissolve .82s ease-in-out both;
+  }
+  .albumArrival[data-effect="drift"] {
+    animation-duration: .94s;
+  }
+  .albumArrival[data-effect="push"] {
+    animation: albumPush .76s cubic-bezier(.22,.72,.19,1) both;
+  }
+  .albumLeaving[data-effect="push"] {
+    animation: albumUnder .76s cubic-bezier(.22,.72,.19,1) both;
+  }
+  /* Letterboxed images may have different aspect ratios. */
+  :is(.albumPhoto.fit,.albumFull) .albumLeaving {
+    animation: albumFadeOut .45s ease both;
   }
 }
-.albumCaption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  position: absolute;
-  inset: auto 0 0;
-  color: white;
-  padding: clamp(30px, 18cqh, 60px) clamp(10px, 5cqw, 18px)
-    clamp(9px, 5cqh, 17px);
-  background: linear-gradient(transparent, #071321a6);
-  font-size: clamp(11px, 4cqw, 14px);
-  line-height: 1.2;
-  text-shadow: 0 2px 8px #06152888;
+@keyframes albumDissolve {
+  from { opacity: 0 }
 }
-.albumCaption b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 1.15em;
-  font-weight: 550;
+@keyframes albumDrift {
+  from { opacity: 0; transform: translateX(var(--album-enter)) scale(var(--album-scale)) }
 }
-.albumCaption span {
-  opacity: 0.88;
+@keyframes albumPush {
+  from { transform: translateX(100%) }
 }
-.albumStrip {
-  display: flex;
-  gap: 2px;
+@keyframes albumUnder {
+  to { transform: translateX(-18%) }
 }
-.albumStrip button,
+@keyframes albumFadeOut {
+  to { opacity: 0 }
+}
+
 .albumChoices button {
   position: relative;
-  flex: 1;
   min-height: 0;
   overflow: hidden;
+  border-radius: clamp(7px, 2.7cqw, 13px);
 }
-.albumStrip button:hover,
 .albumChoices button:hover {
   filter: brightness(1.15);
 }
-.albumStrip button:focus-visible {
-  outline-offset: -3px;
-}
-.album-m .albumStrip {
-  width: 28%;
-  flex-direction: column;
-}
-.album-m .albumStrip:has(> :only-child) {
-  width: 38%;
-}
-.album-l .albumStrip {
-  justify-content: center;
-  height: 21%;
-  gap: 2.2cqw;
-  padding: 2.7cqw 3.4cqw 3.4cqw;
-}
-.album-l .albumStrip button {
-  max-width: 25%;
-}
-.album-l .albumStrip button,
-.albumChoices button {
-  border-radius: clamp(7px, 2.7cqw, 13px);
-}
-.album-l .albumStrip button:not([aria-current="true"]) {
-  opacity: 0.8;
-}
-.albumStrip button[aria-current="true"]::after,
 .albumChoices button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
@@ -223,11 +196,6 @@
 .albumPrev:hover,
 .albumNext:hover {
   background: #21364dce;
-}
-@media (hover: hover) {
-  .photoAlbum:not(:hover, :focus-within) :is(.albumPrev, .albumNext) {
-    opacity: 0;
-  }
 }
 .albumViewer[open] {
   display: grid;
@@ -312,7 +280,30 @@
   background: #ffffff20;
 }
 @media (prefers-reduced-motion: reduce) {
-  .albumArrival {
-    animation-duration: 1ms;
-  }
+  .albumLeaving { display: none }
+}
+
+.albumPhoto, .albumFull { user-select: none; -webkit-user-select: none }
+.albumPhoto[data-dragging], .albumFull[data-dragging] { cursor: grabbing }
+:is(.albumPhoto, .albumFull) > img { translate: var(--slide,0px) 0; transition: translate .24s var(--cue-ease,ease-out) }
+:is(.albumPhoto, .albumFull)[data-dragging] > img { transition: none; animation: none }
+:is(.albumPhoto, .albumFull)[data-dragging]:not(:has(.albumPeek[data-decoded])) > img {
+  translate: clamp(-10px, var(--slide,0px), 10px) 0;
+}
+:is(.albumPhoto, .albumFull) .albumPeek:not([data-decoded]) { visibility:hidden }
+:is(.albumPhoto, .albumFull)[data-dragging] > .albumLeaving { display:none }
+:is(.albumPhoto, .albumFull) > img.albumPeek { transform: translateX(-100%) }
+:is(.albumPhoto, .albumFull) > img.albumPeek[data-forward] { transform: translateX(100%) }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.albumPhoto, .albumFull)[data-snap="next"] { --to: -100%; --origin: 100% }
+  :is(.albumPhoto, .albumFull)[data-snap="prev"] { --to: 100%; --origin: -100% }
+  :is(.albumPhoto, .albumFull)[data-snap] .albumArrival { animation: albumSnapIn .33s cubic-bezier(.2,.72,.15,1) both }
+  :is(.albumPhoto, .albumFull)[data-snap] .albumLeaving { transition: none; animation: albumSnapOut .33s cubic-bezier(.2,.72,.15,1) both }
+}
+@keyframes albumSnapIn {
+  from { transform: translateX(calc(var(--origin) + var(--from))) }
+}
+@keyframes albumSnapOut {
+  from { transform: translateX(var(--from)) }
+  to { transform: translateX(var(--to)) }
 }

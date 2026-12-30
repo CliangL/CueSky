@@ -12,6 +12,46 @@ vec3 plateLinear(vec3 display){
     c*.0773993808,lessThanEqual(c,vec3(.04045)));
 }
 #endif
+#ifdef PHOTO_LIGHTING
+// RGB in the environment is premultiplied by the dry area. Its alpha
+// already transports cloud shadow. Reconstruct the complementary water
+// weight on the same grid without allocating a second full-size mask.
+float waterArea(vec2 p){
+  if(photoGrid.w==0.)return textureLod(zones,p,0.).g;
+  // Skip uniform blocks only on a regular mip chain. Halving an
+  // odd source dimension can drop samples along a narrow shoreline.
+  float level=floor(photoGrid.z)+3.;
+  if(mod(vec2(textureSize(zones,0)),exp2(level))==vec2(0.)){
+    float broad=textureLod(zones,p,level).g;
+    if(broad==0. || broad==1.)return broad;
+  }
+  vec2 size=vec2(textureSize(scene,0));
+  vec2 at=clamp(p*size-.5,vec2(0.),size-1.);
+  vec2 f=fract(at);
+  // The backdrop expands to the registered grid, then that grid is
+  // sampled at p. Two neighbouring samples span at most three texels
+  // per axis on the smaller grid. Combine the inner weights once.
+  vec2 stepSize=photoGrid.xy/size;
+  vec2 from=(floor(at)+.5)*stepSize-.5;
+  // Clamp in backdrop space before sampling the larger coverage map.
+  vec2 a=clamp(from,vec2(0.),photoGrid.xy-1.)-floor(from);
+  vec2 b=clamp(from+stepSize,vec2(0.),photoGrid.xy-1.)-floor(from);
+  vec2 left=(1.-f)*(1.-a)+f*max(vec2(0.),1.-b);
+  vec2 right=f*max(vec2(0.),b-1.);
+  vec2 middle=1.-left-right;
+  vec2 uv0=(floor(from)+.5)/photoGrid.xy;
+  vec2 dx=vec2(1./photoGrid.x,0.);
+  float area=0.;
+  for(int i=0;i<3;i++){
+    vec2 q=uv0+vec2(0.,float(i)/photoGrid.y);
+    float row=left.x*textureLod(zones,q,photoGrid.z).g+
+              middle.x*textureLod(zones,q+dx,photoGrid.z).g+
+              right.x*textureLod(zones,q+2.*dx,photoGrid.z).g;
+    area+=row*(i==0?left.y:(i==1?middle.y:right.y));
+  }
+  return area;
+}
+#endif
 void main(){
   vec2 p=crop.xy+vec2(uv.x,1.-uv.y)*crop.zw;
   vec2 pixel=fwidth(p);
@@ -32,7 +72,7 @@ void main(){
   frag=vec4(base,1.);
 #elif defined(PHOTO_LIGHTING)
   float outside=photoOutside(p,d.b);
-  float waterWeight=min(max(0.,outside-z.r*features.y),z.g*features.z);
+  float waterWeight=min(max(0.,outside-z.r*features.y),waterArea(p)*features.z);
   vec3 base=environment.rgb;
 #if (defined(FIELD_WIND) || defined(CITY_WINDOWS)) && defined(SEASON_PHOTO)
   // The seasonal plate and the viewport are sampled on separate grids.
@@ -40,7 +80,7 @@ void main(){
   // by both the local range and the edge contrast to avoid ringing.
   vec2 stepUV=1./vec2(textureSize(scene,0));
   float native=1.-smoothstep(1.,1.5,max(pixel.x/stepUV.x,pixel.y/stepUV.y));
-  if(native>0. && outside>.999 && z.r+z.g<.001){
+  if(native>0. && outside>.999 && z.r+waterWeight<.001){
     vec2 dx=vec2(stepUV.x,0.),dy=vec2(0.,stepUV.y);
     vec4 nearY=vec4(lum(textureLod(scene,p-dx,0.).rgb),lum(textureLod(scene,p+dx,0.).rgb),
                     lum(textureLod(scene,p-dy,0.).rgb),lum(textureLod(scene,p+dy,0.).rgb));

@@ -70,15 +70,15 @@ export function citySlot(gl,scope,dispose,demand,input){
     },
     get dayBounds(){return day?.value.bounds;},
     get roadBounds(){return current?.roadBounds;},
-    traffic(budget,airOptics){
+    traffic(budget,airOptics,uFogFrame){
       if(day){
         demand.status.dayVehicles=0;
-        day.value.render(budget,demand.status);
+        day.value.render(budget,demand.status,airOptics,uFogFrame);
       }
-      current?.traffic?.(budget,airOptics);
+      current?.traffic?.(budget,airOptics,uFogFrame);
     },
-    draw(budget,dims,crop,airOptics){
-      current?.draw(budget,dims,crop,airOptics);
+    draw(budget,dims,crop,airOptics,uFogFrame){
+      current?.draw(budget,dims,crop,airOptics,uFogFrame);
     },
   };
 }

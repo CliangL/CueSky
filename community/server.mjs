@@ -3,13 +3,13 @@ import { extensions } from "./extensions.mjs";
 // library. Members can opt in to synchronized desktops.
 import { createServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
-import { isIPv4 } from "node:net";
+import { nativeNetwork, privateIPv4 } from "./fnos-access.mjs";
 import { randomBytes, X509Certificate } from "node:crypto";
 import { chmod, link, lstat, open, readdir, realpath, readFile, rename, stat, statfs, symlink, unlink } from "node:fs/promises";
 import { addressKind, lanOrigin } from "../web/lanTarget.js";
 import { control } from "./control.mjs";
 import { monitor } from "./metrics.mjs";
-import { createAccounts, gatewayProof, gatewayReferer } from "./accounts.mjs";
+import { createAccounts, gatewayProof, gatewayReferer, RequestError } from "./accounts.mjs";
 import { musicLibrary } from "./music.mjs";
 import { openProfiles, desktopApi } from "./profiles.mjs";
 import { constants } from "node:fs";
@@ -211,10 +211,6 @@ function publicEntry(value) {
         !url.password && !url.search && !url.hash) return url.href;
   } catch { /* An unavailable address is not a startup error. */ }
   return null;
-}
-
-function privateIPv4(ip) {
-  return isIPv4(ip) && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(ip);
 }
 
 export function network(env) {
@@ -564,7 +560,7 @@ export async function createCueServer({
   }
   function observed(req, kind) {
     const entry = gatewayEntries.get(kind);
-    if (!entry || !req.cueskyGateway || Date.now() - entry.time > 86400000) return null;
+    if (!entry || !(req.cueskyGateway || req.cueskyHost === "fnos-port") || Date.now() - entry.time > 86400000) return null;
     return entry.origin + fnosPrefix + "/";
   }
   const proof = fnosSocket && gatewayProof();
@@ -614,6 +610,8 @@ export async function createCueServer({
             req.cueskySecure = true;
         }
         if (raw === "/api/account" && req.method === "GET") rememberGateway(req);
+        if (native && raw === "/api/account/network")
+          return await native.change(req, res, kind => observed(req, kind));
         if (await accounts.handle(req, res, raw)) return;
         const admin = accounts.session(req);
         const canView = admin || accounts.isPublic();
@@ -670,7 +668,8 @@ export async function createCueServer({
             }),
           );
           const space = await statfs(dataDir);
-          return res.writeHead(200, { "Content-Type": types[".json"] }).end(
+          if (native) rememberGateway(req);
+          return res.writeHead(200, { "Content-Type": types[".json"], "Cache-Control": "private, no-store" }).end(
             JSON.stringify({
               version: JSON.parse(
                 await readFile(
@@ -679,10 +678,11 @@ export async function createCueServer({
                 ),
               ).version,
               scope: req.cueskyHost ?? (lan ? "lan" : "local"),
-              lanUrl: req.cueskyHost === "fnos-port" ? "http://" + req.headers.host :
-                req.cueskyGateway ? observed(req, "lan") : lan?.url.origin ?? null,
-              publicUrl: publicEntry(publicUrl) ?? observed(req, "public"),
-              port: req.cueskyHost === "fnos-port" ? req.socket.localPort : localPort || req.socket.localPort,
+              ...(native ? await native.describe(req, kind => observed(req, kind)) : {
+                lanUrl: req.cueskyGateway ? observed(req, "lan") : lan?.url.origin ?? null,
+                publicUrl: publicEntry(publicUrl) ?? observed(req, "public"),
+                port: localPort || req.socket.localPort,
+              }),
               weather: Boolean(worker?.enabled),
               feed: Boolean(feed),
               installed,
@@ -881,13 +881,44 @@ export async function createCueServer({
     } : {},
   });
   const desktop = profiles && desktopApi(profiles.db, signedIn, media.validateAlbums);
-  const server = createServer(fnosHttp ? (req, res) => {
-    // This tag is set only by the native TCP listener. Never forward NAS
-    // identities or issue a gateway proof on this separate password login.
+  function localRequest(req, res) {
+    // A replacement listener may be bound while its settings are persisted.
+    // Only the committed listener may serve requests, including keep-alive.
+    if (req.socket.server !== server) return res.writeHead(503).end();
     req.cueskyHost = "fnos-port";
     handler(req, res);
-  } : handler);
+  }
+  let server = createServer(fnosOnly ? localRequest : handler);
   let gatewayServer;
+  const nativeHost = fnosHttp?.host ?? "0.0.0.0";
+  const native = fnosOnly && await nativeNetwork({
+    root: dataDir, accounts, fallbackUrl: publicEntry(publicUrl),
+    wizard: fnosHttp ? Number(fnosHttp.port) : null,
+    currentPort: () => server.address()?.port ?? null,
+    host: nativeHost,
+    async prepare(port) {
+      const next = createServer(localRequest);
+      if (port) await new Promise((ok, fail) => {
+        next.once("error", () => fail(new RequestError(409, "独立端口已被占用或不可用，请换一个端口")));
+        next.listen(port, nativeHost, ok);
+      });
+      const close = listener => {
+        if (!listener.listening) return;
+        listener.close();
+        listener.closeAllConnections();
+      };
+      return {
+        commit() {
+          if (!gatewayServer.listening) return close(next);
+          const old = server;
+          server = next;
+          close(old);
+        },
+        abort() { close(next); },
+      };
+    },
+  });
+  if (native) fnosHttp = native.port ? {host:nativeHost, port:native.port} : undefined;
   if (fnosSocket) {
     gatewayServer = createServer((req, res) => {
       req.cueskyGateway = true;
@@ -1056,14 +1087,18 @@ export async function createCueServer({
   // A native gateway may close a temporary socket to bind its final path.
   // Only the final listener owns the gallery timers and desktop database.
   if (fnosOnly) {
+    service.gatewayReady.then(() => {
+      if (service.listening) service.once("close", () => {
+        if (server.listening) {
+          server.close();
+          server.closeAllConnections();
+        }
+      });
+    }, () => {});
     if (fnosHttp) {
       // Optional TCP must never take down the gateway on a late bind conflict.
       service.gatewayReady = service.gatewayReady.then(async mode => {
         if (!service.listening) return mode;
-        service.once("close", () => {
-          server.close();
-          server.closeAllConnections();
-        });
         await new Promise(done => {
           server.on("error", error => {
             console.warn("CueSky 飞牛独立端口不可用，统一网关仍可使用", error.code);
@@ -1133,6 +1168,7 @@ if (import.meta.main) {
   const previewOnly = process.env.CUESKY_MODE === "preview";
   const gateway = fnosGateway(process.env);
   const fnosOnly = process.env.CUESKY_FNOS_NATIVE === "1";
+  const wizardPort = process.env.CUESKY_FNOS_WIZARD_PORT ?? process.env.CUESKY_FNOS_PORT;
   const server = await createCueServer({
     accountsEnabled: !previewOnly,
     ...updateDefaults(process.env),
@@ -1145,8 +1181,8 @@ if (import.meta.main) {
         : undefined,
     lan,
     fnosOnly,
-    fnosHttp: fnosOnly && process.env.CUESKY_FNOS_PORT
-      ? { port: process.env.CUESKY_FNOS_PORT, host: "0.0.0.0" } : undefined,
+    fnosHttp: fnosOnly && wizardPort
+      ? { port: wizardPort, host: "0.0.0.0" } : undefined,
     fnosSocket: gateway?.socket,
     fnosPrefix: gateway?.prefix,
     localPort: portNumber(process.env.CUESKY_PORT || port),

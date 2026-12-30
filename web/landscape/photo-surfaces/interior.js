@@ -485,6 +485,10 @@ vec3 roomLighting(vec3 current,vec2 uv,vec2 frame,vec3 towardPane){
       }
       vec3 average=textureLod(uLightField,vec2(hit.x,1.-hit.y),lod+2.5).rgb;
       vec3 highlights=max(vec3(0.),windowLights-average);
+      if(uAir.y>0.){
+        vec2 at=receiverUV(hit);
+        highlights*=fogTransmission(textureLod(uZone,at,0.).b,fogUV(hit),uAir.y);
+      }
       vec2 footprintUV=vec2(radius*size.y/size.x,radius);
       vec2 limit=min(hit-vec2(uLampOpening.x,1.-uLampOpening.w),
                      vec2(uLampOpening.z,1.-uLampOpening.y)-hit);

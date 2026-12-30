@@ -155,9 +155,16 @@ export async function smoke(socketPath, restart) {
     assert.equal(readUserBackup(exported).members, undefined);
     assert(!exported.includes(owner.password));
     const item = { id: "test1", name: "收藏验收", url: "https://example.com/", lan:"http://localhost:8080/", group: "QA" };
+    const network = (await api("system")).nativeAccess;
+    assert(network.editable);
     let current = state;
     for (const revision of [0, 1]) {
       forwardOrigin = revision === 1;
+      const endpoint = { port: network.configuredPort, publicUrl: revision ? "https://example.com/" : "https://example.com/portal/" };
+      conflicting = true;
+      assert.equal((await postApi("/api/account/network", endpoint)).status, 403);
+      conflicting = false;
+      assert.equal((await api("account/network", endpoint)).publicUrl, endpoint.publicUrl);
       const group = revision ? "QA改名" : "QA";
       const feeds = revision ? [] : state.feeds.slice(0, 1);
       assert.equal(feeds.length, 1 - revision);
@@ -196,6 +203,7 @@ export async function smoke(socketPath, restart) {
       if (revision === 0) uid = "1001";
       else admin = false;
       assert.equal((await api("account")).authenticated, false);
+      assert.equal((await postApi("/api/account/network", endpoint)).status, 403);
       assert.deepEqual(await api("profile/desktop"), { user: null });
       assert.equal((await fetch(appPath("/api/music"))).status, 401);
       if (!admin) assert.equal((await postApi("/api/account/login", owner)).status, 403);
@@ -211,6 +219,7 @@ export async function smoke(socketPath, restart) {
       const guest = await demoApi("state");
       assert(!guest.ownerDesktop && !guest._sync && !guest.items.some(i => i.id === item.id));
       assert.equal((await api("account/login", { ...owner, remember: true })).authenticated, true);
+      assert.equal((await api("system")).publicUrl, endpoint.publicUrl);
       storage.clear();
       current = await demoApi("state");
       assert(current.ownerDesktop && !current.profileId);
@@ -228,6 +237,7 @@ export async function smoke(socketPath, restart) {
       assert.deepEqual(current.groups, [group]);
       assert.deepEqual(current.feeds, feeds);
     }
+    await api("account/network", {port: network.configuredPort, publicUrl: network.publicUrl});
     await musicRequest("/link", { ...grant, enabled: false });
     assert.equal((await folders()).folders[0].active, false);
     if (refs.length) await api("account/access", { publicHome: false });

@@ -24,6 +24,27 @@ test("Only measured glass participates, preserving authored orientation", () => 
   assert.throws(() => incidentMaterial(planes, kinds, zones, 2, 2, 1.5));
 });
 
+test("A bright mullion retains the pane axis without gaining direct glass area", () => {
+  const planes = Uint8Array.of(
+    38, 128, 67, 255, 38, 128, 154, 255, 201, 128, 79, 128, 128, 128, 186, 255,
+  );
+  const kinds = new Uint8Array(planes.length);
+  kinds[0] = kinds[8] = 255;
+  const occluded = new Uint8Array(planes.length);
+  const material = incidentMaterial(planes, kinds, occluded, 4, 1, 1.52);
+  const packed = material.texture();
+  assert.deepEqual(packed, Uint8Array.of(
+    38, 128, 67, 255, 38, 128, 154, 0, 201, 128, 79, 128, 128, 128, 186, 0,
+  ));
+  // An occluded observer does not switch off the sun on other buildings.
+  const low = material.illumination([0.5, 0.5, 5], [0.5, 82]);
+  const high = material.illumination([0.5, 0.5, 42], [0.5, 82]);
+  assert.equal(low.solarDisk[0], 0);
+  assert.ok(low.solarGlass[0] > low.solarGlass[1]);
+  assert.ok(low.solarGlass[1] > low.solarGlass[2]);
+  assert.ok(low.solarGlass[2] < high.solarGlass[2]);
+});
+
 test("Solar disk integrates an occluding edge including partial coverage", () => {
   const w = 800,
     h = 400,

@@ -86,7 +86,11 @@ export async function createPhotoSurfaces({
   )
     throw Error("Incompatible lighting reference");
   checkGeometry(spec.geometry);
-  const sky = spec.calibration.sky;
+  const { sky, skylineV1 } = spec.calibration;
+  if (skylineV1 !== undefined &&
+      (!sky || !spec.calibration.ratios || typeof skylineV1 !== "string" ||
+       skylineV1 !== map.resources.maps?.albedo?.hash))
+    throw Error("Unregistered skyline albedo");
   if (
     sky &&
     (!unit(sky.beam, 0, 2) ||
@@ -175,7 +179,7 @@ export async function createPhotoSurfaces({
     : null;
   if (packed) packed.facade = null;
   const numericMaps = arrays.map((buf) => numeric(buf, w, h));
-  const ratios=surfaceRatios(spec.calibration.ratios);
+  const ratios=surfaceRatios(spec.calibration.ratios, sky?.beam, skylineV1 !== undefined);
   const gl = renderer.getContext();
   const transfer = shared ? opticalTransfer(renderer, gl) : null;
   const live = shared ? transfer.texture : new T.CanvasTexture(world);
@@ -184,6 +188,7 @@ export async function createPhotoSurfaces({
   const upload = shared ? transfer.update : liveFrame(live);
   const [optics, plane, zones, gain] = numericMaps;
   const u = {
+    uFogFrame: slot(new T.Vector4()),
     uAir: slot(new T.Vector4(0,0,0,0)),
     uIncidentPass: slot(false),
     uSolarResponse: slot(0),
@@ -671,7 +676,7 @@ export async function createPhotoSurfaces({
     const white=field && Number.isFinite(state.climate?.sun?.alt) &&
       Number.isFinite(light.sceneLight[3]) && !(light.localEmitter?.[3]>0)
       ? patchWhite(state.climate,light,state.skyView?.lightCurve) : undefined;
-    const ambient=field?.update(state.skyView,indoor,day.position,cover,state.cityField,white);
+    const ambient=field?.update(state.skyView,indoor,day.position,cover,state.cityField,white,light.sceneLight[1]);
     if (state.pane) {
       const aperture = field?.meter();
       const packet = u.uWetGeometry.value.elements;
@@ -777,6 +782,11 @@ export async function createPhotoSurfaces({
     wantsSky,
     attach(graph, active, depth, rangePatch, riverHeight) {
       const attached = attachment ? attachment.attach(graph, active) : graph;
+      const traffic=attached.lightCatalog?.dayTraffic;
+      if(traffic?.excludeStatic && spec.calibration.guide){
+        traffic.excludeStatic(gain.image.data,w,h);
+        gain.needsUpdate=true;
+      }
       // No capability or packet change for unregistered views. Coverage
       // comes from the geometry, never the optional display grade.
       const enabled=!!(sunlight && attached.photoSky && attached.directionalDusk);
@@ -799,7 +809,8 @@ export async function createPhotoSurfaces({
           if (riverGeometry) composed = { ...composed, riverGeometry };
         }
         const aerial={
-          update(weather,climate) {
+          update(weather,climate,uFogFrame) {
+            u.uFogFrame.value.fromArray(uFogFrame);
             const airOptics=frameOptics(weather, climate);
             u.uAir.value.fromArray(airOptics);
             return {airOptics,...ratios,...(riverDepth && {riverDepth})};

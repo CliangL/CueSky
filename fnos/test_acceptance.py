@@ -5,12 +5,14 @@ import re
 import shutil
 import socket
 import subprocess
+import tarfile
 import unittest
+from unittest.mock import patch
 import runpy
 from tempfile import TemporaryDirectory
 import json
 from pathlib import Path
-from acceptance import CHECKS, digest, verify_record
+from acceptance import CHECKS, check_desktop, desktop_entry, digest, fields, inventory, verify_record
 
 
 BASE = Path(__file__).resolve().parent
@@ -98,6 +100,44 @@ class RuntimeTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
                 native['stage_runtime']('arm', root, base / 'mixed', expected)
 
+    def test_desktop_entry_survives_private_checkout_permissions(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = base / 'fnos'
+            shutil.copytree(BASE, source)
+            for item in (source / 'app').rglob('*'):
+                item.chmod(0o700 if item.is_dir() else 0o600)
+            runtime = base / 'input'
+            runtime.mkdir()
+            file = runtime / 'server.mjs'
+            file.write_text('current')
+            stage_runtime = native['stage_runtime']
+            with patch.dict(stage_runtime.__globals__, BASE=source):
+                for platform in ('x86', 'arm'):
+                    stage = base / platform
+                    stage_runtime(platform, runtime, stage, {'server.mjs': digest(file)})
+                    ui = stage / 'app/ui'
+                    archive = base / 'fixture.tgz'
+                    with tarfile.open(archive, 'w:gz') as inner:
+                        inner.add(ui, arcname='ui')
+                    modes = {}
+                    with tarfile.open(archive, 'r|gz') as inner:
+                        contents = inventory(inner, modes)
+                    manifest = fields((stage / 'manifest').read_text())
+                    icons = {name: digest(stage / name) for name in ('ICON.PNG', 'ICON_256.PNG')}
+                    check_desktop(manifest, icons, contents, modes)
+                    with self.assertRaisesRegex(ValueError, 'directory permissions'):
+                        check_desktop(manifest, icons, contents, {**modes, 'ui': 0o700})
+                    with self.assertRaisesRegex(ValueError, 'icon permissions'):
+                        check_desktop(manifest, icons, contents, {**modes, 'ui/images/icon_64.png': 0o600})
+                    config = json.loads((ui / 'config').read_text())
+                    config['.url'][manifest['desktop_applaunchname']]['noDisplay'] = True
+                    with self.assertRaisesRegex(ValueError, 'must be visible'):
+                        desktop_entry(manifest, config)
+                    with self.assertRaisesRegex(ValueError, 'launch entry'):
+                        desktop_entry({**manifest, 'desktop_applaunchname': 'old.main'}, config)
+            self.assertEqual((source / 'app/ui/config').stat().st_mode & 0o777, 0o600)
+
     def test_installer_number_and_both_examples(self):
         versions = [line[8:] for line in (BASE / 'manifest').read_text().splitlines()
                     if line.startswith('version=')]
@@ -177,6 +217,14 @@ exit 1
             check_media('', music, photo, ['', '', '', '', 1, 1])
             check_media(str(parent), parent / 'link', parent / '..' / 'media2', ['', '', '', '', 1, 1])
             check_media(str(parent), grants, '/', ['', '', '', '', 1, 1])
+            check_media(str(parent / 'link'), parent / 'link', '', ['', '', '', '', 1, ''])
+            check_media(str(parent / 'absent'), parent / 'absent', '', ['', '', '', '', 1, ''])
+            music.chmod(0)
+            try:
+                check_media(str(music), music, '', [music, '', 1, '', '', ''])
+                check_media(str(photo), music, '', ['', '', '', '', 1, ''])
+            finally:
+                music.chmod(0o700)
 
     def test_upgrade_notices_and_data_retention(self):
         root = Path(__file__).resolve().parent
@@ -225,8 +273,12 @@ exit 1
         # fnOS may strip markup when it shows a plain-text summary.
         self.assertEqual(manifest['desc'].split('<br>')[1],
                          f'GitHub：<a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a>')
-        self.assertEqual(manifest['desc'].split('<br>')[2:], ['QQ 交流群：1141538275'])
-        self.assertTrue(manifest['changelog'].strip())
+        sections = manifest['desc'].split('<br>')
+        self.assertEqual(sections[2:4], ['QQ 交流群：1141538275', '更新说明'])
+        notes = manifest['changelog'].strip().split('　')
+        self.assertEqual(sections[4:], [line.replace('&', '&amp;') for line in notes])
+        for index, note in enumerate(notes, 1):
+            self.assertRegex(note, rf'^{index}\. .+')
         # Keep destructive migration warnings in the upgrade wizard, before consent.
         text = wizard('upgrade')[0]['helpText']
         self.assertIn('升级前请备份', text)
@@ -234,7 +286,8 @@ exit 1
 
     def test_single_desktop_requires_new_relogin_evidence(self):
         checks = self.record['checks']
-        self.assertEqual(len(checks), 13)
+        self.assertEqual(len(checks), 14)
+        self.assertIn('desktop_icon', checks)
         checks['member_desktop_relogin'] = checks.pop('default_desktop_relogin')
         with self.assertRaisesRegex(ValueError, 'default_desktop_relogin'):
             verify_record(self.record, self.meta, self.now)

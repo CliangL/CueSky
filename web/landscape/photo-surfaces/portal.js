@@ -3,6 +3,7 @@
 // uses the same Three.js LTC edge functions as the room probe (Heitz et al.).
 import {
   ShaderChunk,
+  MathUtils,
   Vector3,
   ColorManagement,
   SRGBColorSpace,
@@ -18,6 +19,16 @@ const linear = Array.from(
 );
 const Y = new Vector3(0.2126, 0.7152, 0.0722);
 const slot = (value) => ({ value });
+
+// Low-angle sunlight can still reach the glazing after the exterior
+// daylight grade has faded out. The observed beam already accounts for
+// transmission, while the cloud cover controls directionality.
+function grazingReturn(ray, beam, scatter) {
+  const { smoothstep } = MathUtils;
+  return beam * smoothstep(-ray.z, .04, .45) *
+    smoothstep(ray.y, 0, .007) * (1 - smoothstep(ray.y, .10, .34)) *
+    (1 - smoothstep(scatter, .20, .86));
+}
 
 // Camera-space solid angle of a pixel on the planar opening, times td.
 // Both outdoor occlusion and the transmittance of fabric are measured.
@@ -123,6 +134,8 @@ export function windowField(u, input, g, width, height, kind, w, h) {
     uLeftField: slot(new Vector3()),
     uRightField: slot(new Vector3()),
     uRaySun: slot(new Vector3()),
+    uExteriorBeam: slot(0),
+    uGrazingReturn: slot(0),
     uRayTint: slot(new Vector3()),
   });
   // Meter a unit white against the same registered sky as the cloth.
@@ -136,9 +149,10 @@ export function windowField(u, input, g, width, height, kind, w, h) {
   let cache, version, data, measured;
   const mean = new Vector3();
   return {
-    update(view, light, direction, cover, cityField, white) {
+    update(view, light, direction, cover, cityField, white, exteriorBeam = 0) {
       u.uDiffuseActive.value = false;
       u.uPortalActive.value = false;
+      u.uGrazingReturn.value = 0;
       measured = null;
       const daylight = u.uDayReturn.value.setScalar(1);
       if (!view?.data || !view.version) return;
@@ -209,12 +223,15 @@ export function windowField(u, input, g, width, height, kind, w, h) {
         }
       }
       u.uRaySun.value.copy(direction);
+      u.uExteriorBeam.value = Math.min(1, Math.max(0, exteriorBeam));
       u.uRayTint.value
         .fromArray(light.sunTint)
         .multiplyScalar(
           direction.y > 0 && direction.z < 0 ? light.sceneLight[1] : 0,
         );
       u.uSkyScatter.value = Math.min(1, Math.max(0, cover ?? 0));
+      if (diffuse)
+        u.uGrazingReturn.value = grazingReturn(direction, u.uExteriorBeam.value, u.uSkyScatter.value);
       if (!u.uIncidentPass.value) return;
       u.uPortalActive.value = true;
       return mean;
@@ -244,7 +261,7 @@ if (!ltc) throw Error("Unsupported Three.js area-light integral");
 
 export const portalPars = `
 uniform vec3 uRoomSize,uLeftField,uRightField,uRaySun,uRayTint;
-uniform float uRoomFloor,uNear,uSkyScatter;
+uniform float uRoomFloor,uNear,uSkyScatter,uExteriorBeam,uGrazingReturn;
 uniform bool uPortalActive,uDiffuseActive;
 uniform vec3 uDayReturn,uDiffuseWhite,uLowL,uLowR,uHighL,uHighR;
 uniform float uSkyAverage;
@@ -259,6 +276,16 @@ float areaLight(vec3 point,vec3 n,vec2 lo,vec2 hi){
         +LTC_EdgeVectorFormFactor(c,d)+LTC_EdgeVectorFormFactor(d,a);
   float z=dot(f,n);
   return LTC_ClippedSphereFormFactor(vec3(sqrt(max(0.,dot(f,f)-z*z)),0.,z));
+}
+// The lower aperture contains both the jambs and the silhouettes of
+// foreground objects. Filter the latter with a widening penumbra. Do not
+// extend a blocked texel beyond the bounds of the measured opening.
+float sillBlocker(float x,float height,float penumbra){
+  vec2 st=vec2(x,mix(uOpening.w,uOpening.y,height));
+  float lod=max(0.,log2(float(textureSize(uWindowVis,0).x)*penumbra));
+  vec2 access=textureLod(uWindowVis,clamp(st,0.,1.),lod).gb;
+  float inset=min(x-uOpening.x,uOpening.z-x);
+  return smoothstep(0.,penumbra*2.,inset)*smoothstep(.15,.92,1.-access.x-access.y);
 }
 vec3 throughOpening(vec2 photo,vec4 kind,vec3 colour,vec3 gain){
   vec2 q=photo-.5;
@@ -369,6 +396,59 @@ vec3 throughOpening(vec2 photo,vec4 kind,vec3 colour,vec3 gain){
   float response=clamp(kind.b+kind.g,0.,1.)*clamp(projected,0.,1.);
   vec3 redistribution=(low-high)*(grazingGain-(1.-broad));
   result=max(vec3(0.),result+colour*redistribution*(response*weight*transmission));
+  // A sunlit opening also lights surfaces outside the direct beam.
+  // Resolve the broad return in room space. Only the real projected
+  // aperture above may produce hard-edged shadows or direct irradiance.
+  float key=uExteriorBeam*weight*uDay*(1.-uSkyScatter);
+  float nearPane=smoothstep(.68,1.,depth);
+  float lateral=.5+(sideField-.5)*uRaySun.x;
+  float floorLight=kind.b*(1.56*nearPane-.61+.58*(lateral-.5));
+  float textile=kind.a*(.26+1.25*max(0.,dot(n,horizonRay)));
+  if(kind.b>.0 && key>.0){
+    // Floor to aperture at a grazing angle. Integrate the two sides of
+    // the bright sky through the same visibility mip chain as the beam.
+    // This models the soft penumbra cast by the window jambs and drapes.
+    float path=max(0.,uRoomSize.z+p.z);
+    vec2 st=vec2(.5)+vec2(p.x,-p.y-path*.32)/uRoomSize.xy;
+    float spread=path/uRoomSize.x;
+    float lod=max(0.,log2(float(textureSize(uWindowVis,0).x)*max(.002,.08*spread)));
+    vec2 offset=vec2(1.58*spread,0.);
+    vec3 l=textureLod(uWindowVis,clamp(st-offset,0.,1.),lod).rgb;
+    vec3 r=textureLod(uWindowVis,clamp(st+offset,0.,1.),lod).rgb;
+    float through=mix(min(1.,l.g+l.b),min(1.,r.g+r.b),.5+.45*uRaySun.x);
+    floorLight+=kind.b*(through-.72)*.87;
+  }
+  result*=1.+key*(vec3(.54,.415,.105)*floorLight+vec3(1.55,1.16,-.055)*textile);
+  // Keep the wood response under the broad sky. The clearcoat pass
+  // supplies the cool specular reflection independently.
+  float wood=kind.b*(1.-kind.a);
+  result*=mix(vec3(1.),mix(vec3(1.,.74,.48),vec3(.68,.53,.43),nearPane),key*wood);
+  float grazing=uGrazingReturn*weight*wood;
+  if(grazing>0.){
+    // Approximate grazing bounce from the sunward jamb. Project onto
+    // the measured silhouette in room space, never in viewport pixels.
+    float depthRatio=max(0.,uRoomSize.z+p.z)/uRoomSize.x;
+    float aspect=clamp((hi.x-lo.x)/max(.01,hi.y-lo.y),.6,3.);
+    float slope=aspect*(1.05+.75*abs(uRaySun.x));
+    float offset=depthRatio*slope*sign(uRaySun.x);
+    float x=.5+p.x/uRoomSize.x;
+    float penumbra=.004+.046*depthRatio;
+    float shadow=sillBlocker(x+offset,.014,penumbra);
+    shadow+=.86*sillBlocker(x+1.68*offset,.018,1.22*penumbra);
+    if(uNear>0.){
+      float behind=(p.z+uNear)/uRoomSize.x;
+      float foot=.5+(p.x/uRoomSize.x+behind*slope*sign(uRaySun.x))*uRoomSize.z/uNear;
+      shadow+=1.3*smoothstep(-.005,.012,behind)*sillBlocker(foot,.014,.005+.07*max(0.,behind));
+    }
+    float sideWeight=smoothstep(0.,.044,abs(uRaySun.x));
+    float sunward=mix(.5,uRaySun.x<0.?1.-sideField:sideField,sideWeight);
+    float pool=pow(sunward,4.)*(.40+.77*nearPane);
+    vec3 lift=mix(vec3(.31,.18,.16),vec3(.40,.26,.22),nearPane);
+    lift+=vec3(1.95,1.41,.59)*pool;
+    lift*=1.+.29*(1.-smoothstep(.006,.085,uRaySun.y));
+    lift*=1.-.57*min(1.,shadow)*sideWeight;
+    result*=mix(vec3(1.),lift,grazing);
+  }
   return result*uDayReturn+receiver*beam*weight;
 }
 `;

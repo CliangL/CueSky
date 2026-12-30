@@ -97,7 +97,9 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
       ...lamps,
       uFabric: uniforms.uKind,
       uAir: uniforms.uAir,
+      uFogFrame: uniforms.uFogFrame,
       uSolarResponse: uniforms.uSolarResponse,
+      uMatch: uniforms.uMatch,
       uOpticalLens: uniforms.uOpticalLens,
       uDielectric: uniforms.uDielectric,
       uPane: uniforms.uPane,
@@ -132,7 +134,7 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
       uniform vec4 uCrop;
       ${receiverCoords}
       uniform float uSupport,uGaussian[3];
-      uniform float uSolarResponse, uEmit;
+      uniform float uSolarResponse, uEmit, uMatch;
       uniform sampler2D uLightField;
       uniform vec2 uLampBand;
       ${wetPars}
@@ -162,15 +164,23 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
         if(a==0.)return color;
         ${rejectFabric ? rejectFabric + "return color;" : ""}
         float area=texelFetch(uPlane,receiverCell(p),0).a;
+        float paneShare=texelFetch(uFabric,p,0).r;
         // The registered detail belongs to transmitted light. Weight its
         // confidence by the estimated surface signal relative to airlight,
         // continuously over the same optical column as the base pass.
         float support=uSupport;
         if(uAir.z>0. && area>.5){
           float z=texelFetch(uZone,receiverCell(p),0).b;
-          float T=surfaceT(z,uAir);
+          vec2 at=(vec2(p)+.5)/vec2(textureSize(uGuide,0));
+          float T=surfaceT(z,uAir,fogUV(at));
           float signal=max(0.,Y(color));
-          support*=T*signal/max(1.e-6,signal+(1.-T));
+          float transmitted=T*signal/max(1.e-6,signal+(1.-T));
+          // The registered exterior guide already includes clear air.
+          // A dark pane in matching daylight is not a low-confidence
+          // sample. Fade its detail only over the extra column. Restore
+          // the signal test as illumination changes or mist/rain sets in.
+          float match=uMatch*(1.-smoothstep(0.,.08,uAir.y+uAir.w));
+          support*=mix(transmitted,min(1.,T/referenceT(z)),match);
         }
         vec2 st=(vec2(src)+.5)/vec2(textureSize(tLight,0));
         float level=area>.5?2.:0.;
@@ -197,7 +207,7 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
         float eps=1./(255.*12.92);
         // The output contains a view-dependent lobe. Restoring the
         // reference luminance of that fraction erases the reflected light.
-        float live=uSolarResponse*texelFetch(uFabric,p,0).r*area;
+        float live=uSolarResponse*paneShare*area;
         // Leave window mullions and dark recesses on the registered
         // detail path. Only a bounded positive residual can bypass it.
         float excess=max(0.,val-dest);
@@ -231,7 +241,7 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
           // This lens lobe bypasses both land and fog compositing.
           if(uAir.z>1.5){
             float z=textureLod(uZone,receiverUV(uv),0.).b;
-            spread*=mix(1.,surfaceT(z,uAir),smoothstep(0.,.30,uAir.y+uAir.w));
+            spread*=mix(1.,surfaceT(z,uAir,loc),smoothstep(0.,.30,uAir.y+uAir.w));
           }
           c+=spread*(1.-min(c,vec3(1.)));
         }

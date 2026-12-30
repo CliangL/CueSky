@@ -160,7 +160,7 @@ function trafficLane(road,dir,index,seed) {
   return {dir,road,cars,populate,step};
 }
 
-export function roadFlow(survey,seed=Math.floor(Math.random()*4294967296)){
+export function roadFlow(survey,seed=Math.floor(Math.random()*4294967296),camera){
   const lanes=[];
   for(const [i,road] of survey.roads.entries()){
     for(const dir of road.direction?[road.direction]:[-1,1]){
@@ -211,13 +211,20 @@ export function roadFlow(survey,seed=Math.floor(Math.random()*4294967296)){
         const edge=clamp(Math.min(c.p,road.duration-c.p)/.67);
         const fade=edge*edge*(3-2*edge);
         if(day){
-          // A few pixels of diffuse paint, roof glint and tyre shadow.
-          // Centres stay inside each lane and do not emit light into the river.
-          buffer[i+4]=Math.min(scale,.22*r)*(4.5+.4*c.extent);
-          buffer[i+5]=Math.min(.31*r,1.62*scale,Math.max(.57,.41*laneWidth));
+          // Unproject the tangent into the local road plane before sizing
+          // a car. Keep a minimum apparent pitch for subpixel roof coverage
+          // near the horizon. The survey already accounts for perspective.
+          const slope=camera?(y-camera.horizon)/camera.focal:.14;
+          const pitch=.19+.43*clamp(2*slope);
+          const foreshortening=1/Math.sqrt(dx*dx+(dy/pitch)**2);
+          const rear=lane.cars[n+1];
+          const clearance=rear ? (c.p-rear.p)*span.len/span.dt : Infinity;
+          const body=Math.min(16,3.25*r,5.6*laneWidth,(.24+.76*scale)*(8.7+.37*c.extent));
+          buffer[i+4]=Math.min(body*foreshortening,.84*clearance,c.p*span.len/span.dt);
+          buffer[i+5]=Math.min(2.2,.18*body,.86*laneWidth,r-offset+.53);
           buffer[i+6]=light*road.daylight*fade;
           buffer[i+7]=0;
-          buffer[i+8]=c.tint;buffer[i+9]=c.power;buffer[i+10]=dir;
+          buffer[i+8]=c.tint;buffer[i+9]=c.power;buffer[i+10]=pitch;
           buffer[i+11]=0;
           continue;
         }
@@ -238,4 +245,27 @@ export function roadFlow(survey,seed=Math.floor(Math.random()*4294967296)){
     }
     return count;
   }};
+}
+
+// The photographic guide is valid only for stationary subjects. Mark the
+// surveyed pavement once during attachment, in the guide's top-down grid.
+// This keeps the static luminance reconstruction from painting bare asphalt
+// through a passing car. No additional texture or per-frame work.
+export function excludeTraffic(guide,width,height,{roads}){
+  if(guide.length!==width*height*4)throw Error("Unregistered traffic guide");
+  for(const road of roads){
+    if(!road.daylight)continue;
+    for(const {x,y,dx,dy,len,r,dr,margin} of road.spans){
+      const x0=Math.max(0,Math.floor(x+Math.min(0,dx)-margin));
+      const x1=Math.min(width,Math.ceil(x+Math.max(0,dx)+margin));
+      const y0=Math.max(0,Math.floor(y+Math.min(0,dy)-margin));
+      const y1=Math.min(height,Math.ceil(y+Math.max(0,dy)+margin));
+      for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+        const u=i+.5-x,v=j+.5-y;
+        const t=clamp((u*dx+v*dy)/(len*len));
+        if((u-t*dx)**2+(v-t*dy)**2<=(r+t*dr+.5)**2)
+          guide[4*(j*width+i)+3]=0;
+      }
+    }
+  }
 }

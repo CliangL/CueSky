@@ -3,8 +3,8 @@ import { projectSky } from "../web/skyProjection.js";
 import { decode, focalWidth, illumination, project } from "../web/landscape/regions.js";
 import { lakeForcing } from "../web/landscape/lake-gusts.js";
 import { openForecast } from "../web/openForecast.js";
-import { weatherMode, weatherTitle } from "../web/weatherInput.js";
-import { weatherReceivedAt, weatherStore } from "../web/weatherStore.js";
+import { fallbackCity, weatherMode, weatherTitle } from "../web/weatherInput.js";
+import { weatherKey, weatherReceivedAt, weatherStore } from "../web/weatherStore.js";
 
 import {test} from "node:test";
 import assert from "node:assert/strict";
@@ -532,4 +532,40 @@ test("packaged window data stays bound to the source, revision, window and outwa
     const missing={...site};delete missing[k];
     assert.throws(()=>bindWindowWeather(missing,map));
   }
+});
+
+test("unspecified city uses the picker grid and retains saved coordinates", async () => {
+  const { cityGroups } = await import("../web/cityDirectory.js");
+  const picked = cityGroups[0].cities.find(c => c.city === fallbackCity.city);
+  assert.equal(weatherKey(), weatherKey(picked.lat, picked.lon));
+  assert.equal(weatherKey(30.67, 104.06), "lat=30.67&lon=104.06");
+  const { options } = createEnvironment().update({ config: {}, live: { mode: "晴天" } });
+  assert.equal(options.lat, picked.lat);
+  assert.equal(options.lon, picked.lon);
+});
+
+test("diffuse daylight limits the solar disc without inventing clouds or changing the provider", () => {
+  const clear = { source:"open-meteo", weather_code:0, cloud_cover:0,
+    cloud_cover_low:0, cloud_cover_mid:0, cloud_cover_high:0 };
+  const dim = { ...clear, direct_radiation_instant:0, diffuse_radiation_instant:140 };
+  const { value, observation } = frame("07-15T12:00", dim);
+  assert.equal(observation.rawCode, 0);
+  assert.deepEqual([value.cover,value.low,value.mid,value.high], [0,0,0,0]);
+  assert.equal(value.direct, 0);
+  assert.ok(value.skyObscurity > .65);
+  assert.equal(value.obscurity, 0);
+  for (const input of [clear, { ...dim, diffuse_radiation_instant:0 },
+                        { ...dim, direct_radiation_instant:null },
+                        { ...dim, direct_radiation_instant:780 }]) {
+    const { value: day } = frame("07-15T12:00",input);
+    assert.equal(day.direct, 1);
+    assert.equal(day.skyObscurity, 0);
+  }
+  assert.equal(frame("07-15T23:00",dim).value.skyObscurity,0);
+  assert.equal(frame("07-15T12:00",{...clear,relative_humidity_2m:99}).value.skyObscurity,0);
+  const wetAir = frame("07-15T12:00",{...clear,relative_humidity_2m:91,visibility:9800});
+  const dryAir = frame("07-15T12:00",{...clear,visibility:9800});
+  assert.ok(wetAir.value.skyObscurity > dryAir.value.skyObscurity);
+  assert.equal(wetAir.value.obscurity, dryAir.value.obscurity);
+  assert.match(weatherTitle({...clear,visibility:9800}),/能见度 9.8 km/);
 });

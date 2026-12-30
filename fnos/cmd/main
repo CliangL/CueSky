@@ -24,6 +24,14 @@ select_port() {
         *) return 1 ;;
     esac
 }
+# The web setting persists across restarts. Saving the fnOS wizard explicitly
+# takes precedence, even when the requested port equals the installation value.
+effective_port() {
+    export CUESKY_FNOS_WIZARD_PORT="$CUESKY_FNOS_PORT"
+    [[ -e $data/cuesky.network.json ]] || return 0
+    CUESKY_FNOS_PORT=$("$app/bin/node" "$app/server/community/fnos-access.mjs" "$1" 2>>"$log") ||
+        fail '无法读取或保存独立端口设置，请检查应用数据目录。'
+}
 # A wizard path can narrow an fnOS grant, never create or expand one.
 select_media() {
     local kind=$1 dir=${2%/} grants=${TRIM_DATA_ACCESSIBLE_PATHS:-} root
@@ -44,7 +52,13 @@ select_media() {
         root=${root%/}
         [[ $root == /* && $root != / ]] || continue
         [[ $dir == "$root" || $dir == "$root"/* ]] || continue
-        [[ -r $dir && -x $dir && $(cd -P -- "$dir" 2>/dev/null && pwd -P) == "$dir" ]] || continue
+        if [[ $kind == MUSIC && $dir == "$root" ]]; then
+            # Keep the exact, canonical fnOS grant while its ACL propagates.
+            # The service still verifies traversal and read access on each use.
+            [[ -d $dir && ! -L $dir && $(realpath -- "$dir" 2>/dev/null) == "$dir" ]] || continue
+        else
+            [[ -r $dir && -x $dir && $(cd -P -- "$dir" 2>/dev/null && pwd -P) == "$dir" ]] || continue
+        fi
         export "CUESKY_${kind}_DIRS=$dir" "CUESKY_FNOS_${kind}_SELECTED=1" "CUESKY_FNOS_${kind}_PENDING="
         return
     done
@@ -92,6 +106,7 @@ case "${1:-}" in
         if [[ -n $CUESKY_FNOS_PORT && $CUESKY_FNOS_PORT != "$prior" ]]; then
             check_free_port
         fi
+        effective_port configure
         running || exit 0
         stop || fail 'CueSky 未能正常退出。'
         exec "$0" start
@@ -100,6 +115,7 @@ case "${1:-}" in
         if running; then [[ -S $sock ]] && exit 0; fail '网关尚未就绪，请稍后重试。'; fi
         [[ -x $app/bin/node && -r $app/server/community/server.mjs ]] || fail '安装包缺少运行环境，请重新安装对应架构的版本。'
         select_port || fail '独立端口设置无效，请填写 1024 至 65535 的整数。'
+        effective_port start
         if [[ -n $CUESKY_FNOS_PORT ]]; then check_free_port; fi
         cd "$app/server" || fail '无法进入程序目录，请检查应用权限或重新安装。'
         mkdir -p "$data" || fail '无法创建应用数据目录。'

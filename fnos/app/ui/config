@@ -8,7 +8,11 @@
       "gatewayPrefix": "/app/com-cliang-cuesky",
       "gatewaySocket": "app.sock",
       "url": "/app/com-cliang-cuesky",
-      "allUsers": true
+      "allUsers": true,
+      "noDisplay": false,
+      "control": {
+        "accessPerm": "editable"
+      }
     }
   }
 }

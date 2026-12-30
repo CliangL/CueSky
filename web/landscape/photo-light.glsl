@@ -2,18 +2,8 @@
 // this sky meter, never the directional beam or its moving shadow map.
 #define PHOTO_LIGHTING
 uniform sampler2D depthData;
-#ifdef PHOTO_AERIAL_SEGMENT
-uniform vec4 airOptics;
-#endif
-float photoFog(float distance0,float height,float mistAmount,float vapor){
-#ifdef PHOTO_AERIAL_SEGMENT
-  if(airOptics.z>1.5)distance0=wetRange(distance0);
-#endif
-  float path=photoPath(distance0);
-  float density=mistAmount*mix(.26,1.,mistAmount);
-  float local=(1.+.32*(vapor-.5))*(1.-.15*smoothstep(.0,.55,height));
-  return exp(-density*path*local);
-}
+// Backdrop dimensions, source coverage mip, resampling flag.
+uniform vec4 photoGrid;
 // The bank and sky have already travelled through the air. Only the
 // contribution local to the surface sees the new camera-to-water path.
 vec3 photoWaterFog(vec3 colour,vec3 incoming,vec3 veil,float transmission,float reflected){

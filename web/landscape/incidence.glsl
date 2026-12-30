@@ -118,8 +118,9 @@ vec3 horizonReflection(vec3 n,vec3 v,vec3 l,float rough,float access){
           visible*access*effective*(1.-.5*rough);
 }
 vec3 incidentLight(vec2 p,vec3 diffuse,vec3 albedo,vec4 geom,vec4 space,
-                   float localBeam,vec2 side,float upright,out vec3 forwardSource){
+                   float localBeam,vec2 side,float upright,out vec3 forwardSource,out vec3 glint){
   forwardSource=vec3(0.);
+  glint=vec3(0.);
   // Calibrated verticals only. Open sky/water and protected fractions
   // are resolved outside this function. No use of the display grade.
   vec4 pane=textureLod(scene,p,0.);
@@ -221,10 +222,48 @@ vec3 incidentLight(vec2 p,vec3 diffuse,vec3 albedo,vec4 geom,vec4 space,
     indirect+=pane.a*flux*broad*bounce*fresnel;
   }
 #ifdef PHOTO_AERIAL_SEGMENT
-  // A recess inferred from coverage has no measured white emitter or
-  // second pane. Its diffuse response must carry the local reflectance.
-  // Keep the measured, directional GGX highlight on the glass itself.
-  return diffuse+beam*(direct*1.14+specular+albedo*(reveal*.58))+indirect*upright;
+  // A recessed window and its reveals share a vertical exposure, even
+  // when the bright framing has zero pane coverage. Keep the sharp GGX
+  // disk strictly on the measured pane. The much wider reflected horizon
+  // and lit returns in the reveal follow the registered facade normal.
+  vec3 surface=diffuse+beam*(direct*1.14+albedo*(reveal*.58))+indirect*upright;
+  glint=beam*specular;
+  float turn=smoothstep(.14,.48,abs(side.x));
+  float registration=max(pane.a,smoothstep(.05,.33,abs(xy.x)));
+  float coverage=upright*turn*registration*space.a*(1.-smoothstep(.59,.76,pane.b));
+  if(coverage>0. && flux>0.){
+    vec3 normal=vec3(normalize(side),0.);
+    float view=sat(dot(v,normal));
+    vec3 reflected=reflect(-v,normal);
+    // Broad solar sky on the exposed flank. At low altitude it occupies
+    // a narrow band above the horizon. Lower panes see the street instead.
+    float horizon=smoothstep(-.067,.048,reflected.z);
+    float upper=smoothstep(-.05,.09,reflected.z);
+    float low=1.-smoothstep(.10,.40,l.z);
+    float exposed=sat(space.g*geom.b)*coverVisibility;
+    float flank=smoothstep(-.016,.046,normal.x*l.x);
+    float field=sat(flux)*coverage*smoothstep(.015,.25,view)*smoothstep(0.,.48,sun.z);
+    float key=field*flank*exposed;
+    float clearPane=1.-pane.b*pane.b;
+    float detail=smoothstep(.015,.44,lum(albedo));
+    float textureGain=.19+1.16*detail+.28*clearPane;
+    // Swap the isotropic baked return for directional reflected light.
+    // Keep absorption stronger on the cooler, shaded face. The original
+    // fine-scale pane / mullion contrast modulates both reflected lobes.
+    surface*=1.-field*low*vec3(.97,.88,.79);
+    // A polished vertical surface integrates the brighter sky above
+    // the solar disc as well as the narrow, redder direct beam. The
+    // amber part of this lobe persists at very low solar elevations.
+    vec3 warm=solarGlass.rgb;
+    warm.g+=.30*(warm.r-warm.g);
+    warm.b*=mix(.12,.64,warm.b);
+    vec3 cool=vec3(.135,.20,.25);
+    float band=.06+.50*horizon+.66*upper;
+    glint+=key*textureGain*band*mix(cool*(.28+.72*geom.r),warm*(2.70+1.15*upper),low);
+  }
+  // The proxy-daylight path retains the same glint. Both branches apply
+  // the camera's finite air segment later, including the full fog column.
+  return surface+glint;
 #else
   float air=1.-.80*features.y*smoothstep(.53,.98,space.r);
   return diffuse+air*beam*(direct*1.14+specular+reveal*.58)+

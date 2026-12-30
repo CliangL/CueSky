@@ -116,7 +116,7 @@ const photoSettings = {
   photoFit: choice("cover", "contain"),
   photoMode: choice("sequential", "random"),
 };
-const photoDefaults = { photoInterval: 15, photoFit: "cover", photoMode: "sequential" };
+const photoDefaults = { photoInterval: 15, photoFit: "cover", photoMode: "random" };
 
 function project(data, importing, personal = false, instance = false) {
   function fields(value, rules, required = []) {

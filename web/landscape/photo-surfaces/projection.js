@@ -53,7 +53,12 @@ export function projected(material, role, uniforms, coverage, inject = "") {
       vec3 registeredLight(vec4 texel,vec3 gain,float sky){
         vec3 display=sRGBTransferOETF(texel).rgb;
         vec3 target=(display-skyMean)*skyScale+skyTarget;
-        vec3 c=mix(display*gain,mix(display,target,uMatch),sky);
+        // In full sun the photographed sky can have almost no blue
+        // variation. Trust the angular sky contrast as that channel
+        // approaches a constant, retaining the metered colour in haze.
+        float range=min(skyScale.r,min(skyScale.g,skyScale.b));
+        float matchSky=uMatch*(1.-.86*uMatch*(1.-smoothstep(.1,.8,range)));
+        vec3 c=mix(display*gain,mix(display,target,matchSky),sky);
         return sRGBTransferEOTF(vec4(max(c,vec3(0.)),1.)).rgb;
       }
     `,
@@ -78,14 +83,14 @@ export function projected(material, role, uniforms, coverage, inject = "") {
       vec4 axis=texture2D(uAxis,surfacePoint);
       float coverage=${coverage};
       if(coverage<0.001) discard;
-      float skyCoverage=texture2D(uZone,surfacePoint).r;
-      // An optically resolved, registered river already has the current
-      // light. Applying the old daytime liquid correction would tint it twice.
-      float waterPass=texture2D(uZone,surfacePoint).g*uWaterPass;
-      // The land ratios have already been applied to the substrate, before
-      // atmospheric scattering, cloud shadows and the water reflection.
-      float matchDay=mix(1.,uDay,axis.a)*(1.-waterPass);
-      if(uAir.z>0. && axis.a>=.5 && texture2D(uZone,surfacePoint).g<.5)matchDay=0.;
+      vec2 areas=texture2D(uZone,surfacePoint).rg;
+      float skyCoverage=areas.r;
+      // Aerial land and registered water already carry their own light.
+      // Only the unresolved share needs legacy gain. Thresholding water
+      // coverage re-tints the entire fogged pixel at a mixed shoreline.
+      float legacyArea=1.-areas.g*uWaterPass;
+      if(uAir.z>0. && axis.a>=.5)legacyArea=areas.g*(1.-uWaterPass);
+      float matchDay=mix(1.,uDay,axis.a)*legacyArea;
       vec3 gain=mix(vec3(1.),texture2D(uGain,photo).rgb*255./128.,matchDay);
     `,
     );

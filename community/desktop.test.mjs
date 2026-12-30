@@ -463,7 +463,7 @@ test("personal snapshots restore private links and album preferences without inh
     assert.equal(next.widgets[0].photoFolders, undefined);
     assert.equal(next.widgets[0].photoFit, "contain");
     assert.deepEqual(next.widgets[0].photos, before.widgets[0]?.photos);
-    assert.deepEqual(next.widgets[1], { id:"second", kind:"照片", photoInterval:15, photoMode:"sequential", photoFit:"cover" });
+    assert.deepEqual(next.widgets[1], { id:"second", kind:"照片", photoInterval:15, photoMode:"random", photoFit:"cover" });
     assert.equal(next.config.showDailyQuote, true);
     assert.equal(next.config.weatherFx, true);
     assert.equal(next.config.landscape, true);
@@ -493,7 +493,7 @@ test("personal snapshots restore private links and album preferences without inh
   assert.equal(legacy.config.mobileScene,"alpine");
   assert.equal(legacy.config.wall,"blob:local");
   assert.equal(legacy.widgets[1], undefined);
-  assert.equal(legacy.widgets[0].photoMode, "sequential");
+  assert.equal(legacy.widgets[0].photoMode, "random");
   for (const change of [
     v => v.deviceLinks.monitor.href = "http://example.com/",
     v => v.deviceLinks.monitor.href = "https://example.com/?session=x",
@@ -737,4 +737,43 @@ test("Tab wraps only within the active panel and ignores hidden controls", t => 
     assert.equal(prevented, !!expected);
     assert.equal(focused, expected);
   }
+});
+
+import { photoRound, dwellTime, dwellRange, photoIntervals } from "../web/photoPlayback.js";
+test("photo rounds visit each image once and never repeat at the boundary", () => {
+  for (const count of [2, 3, 24, 1000]) {
+    for (const number of [0, .49, .999999]) {
+      let last = count - 1;
+      for (const first of [true, false, false]) {
+        const order = photoRound(count, last, first, () => number);
+        assert.notEqual(order.at(-1), last);
+        if (first) order.push(last);
+        assert.equal(order.length, count);
+        assert.equal(new Set(order).size, count);
+        assert(order.every(i => Number.isInteger(i) && i >= 0 && i < count));
+        last = order[0];
+      }
+    }
+  }
+  assert.deepEqual(photoRound(1, 0, false), []);
+});
+
+test("the saved duration sets a bounded, per-slide dwell range and preserves manual mode", () => {
+  assert.deepEqual(dwellRange(15), [10, 20]);
+  assert.equal(dwellTime(0), 0);
+  for (const seconds of photoIntervals.filter(Boolean)) {
+    const low = dwellTime(seconds, () => 0);
+    const high = dwellTime(seconds, () => .9999999);
+    assert(low > 0 && low < seconds * 1000 && high > seconds * 1000);
+    assert.equal((low + high) / 2, seconds * 1000);
+  }
+});
+
+test("a saved sequential album still plays in order after export and restore", async () => {
+  const source = fixture();
+  Object.assign(source.widgets[0], { photoInterval: 30, photoMode: "sequential" });
+  const backup = readUserBackup(await exportUserBackup(source));
+  const next = await restoreUserBackup(backup, fixture());
+  assert.equal(next.widgets[0].photoMode, "sequential");
+  assert.equal(next.widgets[0].photoInterval, 30);
 });

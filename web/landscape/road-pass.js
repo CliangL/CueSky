@@ -1,8 +1,12 @@
-import { roadFlow, trafficVolume, prepareRoads, measureRoads } from "./road-trails.js";
+import { excludeTraffic, roadFlow, trafficVolume, prepareRoads, measureRoads } from "./road-trails.js";
+import { focalWidth } from "../skyProjection.js";
 import { bindLights } from "../../sky/light-catalog.js";
 import vertex from "./road-trails-vertex.glsl?raw";
 import fragment from "./road-trails.glsl?raw";
 import daylight from "./road-day.glsl?raw";
+import opticalPath from "./photo-segment.glsl?raw";
+
+const noColumn=[0,0,0,0];
 
 export function prepareTrails(plan,data,values,pixels){
   return {...prepareRoads(plan,data,values,pixels),create:roadPass};
@@ -33,16 +37,26 @@ function instances(gl,own,points){
 export function prepareDayTraffic({trails,descriptor,map}){
   const data=bindLights(descriptor,map,map.seasonId??null);
   const survey=measureRoads(trails,data);
-  const flow=roadFlow(survey);
-  return (gl,own,program)=>{
+  const {horizon,fov}=map.resources.camera;
+  const flow=roadFlow(survey,undefined,{
+    horizon:horizon*data.height,
+    focal:data.width*(focalWidth(fov)||1/Math.PI),
+  });
+  const create=(gl,own,program)=>{
     const upload=instances(gl,own,flow.buffer);
-    const draw=program(daylight,vertex,[]);
+    // Borrow the depth unit used by the night atlas even at noon,
+    // when the atlas itself is not resident.
+    const inputs=Array(11).fill("unused");
+    inputs[10]="depthData";
+    const draw=program("precision highp float;\n"+opticalPath+daylight,vertex,inputs);
     const uniforms={size:[data.width,data.height,0,0]};
-    return {flow,bounds:survey.bounds,render(budget,status){
+    return {flow,bounds:survey.bounds,render(budget,status,airOptics,uFogFrame){
       const c=budget.climate;
       const f=Math.min(1,Math.max(0,(c.sun.alt+3.5)/5));
       if(!f||budget.reduced||!Number.isFinite(budget.motion?.time))return;
-      const haze=Math.min(1,Math.max(c.mist||0,c.obscurity||0));
+      uniforms.airOptics=airOptics??noColumn;
+      uniforms.uFogFrame=uFogFrame??noColumn;
+      const haze=uniforms.airOptics[2]>0 ? 0 : Math.min(1,Math.max(c.mist||0,c.obscurity||0));
       const exposure=f*f*(3-2*f)*(1-.88*haze);
       const count=flow.sample(budget.motion.time,trafficVolume(budget.cityTime),exposure,true);
       status.dayVehicles=count;
@@ -54,6 +68,10 @@ export function prepareDayTraffic({trails,descriptor,map}){
       finally{gl.disable(gl.BLEND);gl.bindVertexArray(null);}
     }};
   };
+  create.excludeStatic=(bytes,w,h)=>{
+    if(w===data.width && h===data.height)excludeTraffic(bytes,w,h,survey);
+  };
+  return create;
 }
 
 function roadPass(gl,own,lightProgram,survey,data){
@@ -74,7 +92,7 @@ function roadPass(gl,own,lightProgram,survey,data){
   const draw=lightProgram(fragment,vertex,"pavement");
   const stride=4*data.width, offsets=new Float32Array(stride*2);
   let clock,volume;
-  return function render(budget,status,energy,brightness,haze,airOptics){
+  return function render(budget,status,energy,brightness,haze,airOptics,uFogFrame){
     if(clock!==budget.cityTime || volume===undefined){
       clock=budget.cityTime;
       volume=trafficVolume(clock);
@@ -89,6 +107,7 @@ function roadPass(gl,own,lightProgram,survey,data){
       gl.bindTexture(tx,mask);
       gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ZERO,gl.ONE);
       controls.airOptics=airOptics;
+      controls.uFogFrame=uFogFrame;
       draw(controls,0,false,count);
     }
     if(!energy.bank)return;

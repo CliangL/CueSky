@@ -21,6 +21,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   House,
+  X,
   Settings,
   ChevronDown,
   Minus,
@@ -143,38 +144,70 @@ function WeatherButton({ live, notice, current, mobile, settings, busy }) {
 // Keep keystrokes local. Rebuilding the desktop layout and weather tree
 // for each character competes with the input's next paint.
 import { customSearch } from "./desktopBackup.js";
-function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
+function Finder({ ref, items, link, engine, onEngine, providers=[], commands }) {
   const [query, search] = useState("");
+  const [palette, showPalette] = useState(false);
+  const [visible, reveal] = useState(false);
   const input = useRef(null);
-  React.useImperativeHandle(
-    ref,
-    () => ({
-      focus: () => input.current?.focus(),
-      clear: () => search(""),
-    }),
-    [],
-  );
+  const resultId = React.useId();
+  const finder = useRef(null);
+  useEffect(() => {
+    if (!visible) return;
+    // Safari may blur the input without focusing a tapped button.
+    const outside = (e) => {
+      if (finder.current?.contains(e.target)) return;
+      reveal(false);
+      showPalette(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [visible]);
+  const clear = () => {
+    search("");
+    showPalette(false);
+    reveal(false);
+  };
+  const focus = () => {
+    input.current?.focus();
+    showPalette(true);
+    reveal(true);
+  };
+  React.useImperativeHandle(ref, () => ({ focus, clear }), []);
   const needle = query.trim().toLowerCase();
+  const actions = palette ? commands.filter(([label]) => label.includes(needle)) : [];
+  // Preserve explicit web search and direct URLs. The command shortcut
+  // adds local actions without ever passing them to a search provider.
   const matches = [];
-  if (needle) {
-    for (const i of items) {
-      if (matchesItem(i, needle)) matches.push(i);
-      if (matches.length === 6) break;
+  if (needle || palette) {
+    for (const item of items) {
+      if (needle ? matchesItem(item, needle) : item.pin) matches.push(item);
+      if (matches.length === (needle ? 6 : 3)) break;
     }
   }
+  const list = visible && (actions.length > 0 || matches.length > 0 ||
+    (engine === "站内" && !!needle));
   return (
     <div
       className="finder"
+      ref={finder}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) {
+          reveal(false);
+          showPalette(false);
+        }
+      }}
       onKeyDown={(e) => {
-        if (
-          e.nativeEvent.isComposing ||
-          !matches.length ||
-          !["ArrowDown", "ArrowUp"].includes(e.key)
-        )
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (list && e.key === "Escape") {
+          e.preventDefault();
+          input.current.focus();
+          clear();
           return;
+        }
+        if (!list || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
         const targets = [
           input.current,
-          ...e.currentTarget.querySelectorAll(".results .shortcut"),
+          ...e.currentTarget.querySelectorAll(".results .shortcut, .results .quickAction"),
         ];
         const index = targets.indexOf(e.target);
         if (index < 0) return;
@@ -190,6 +223,11 @@ function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
         className="glass search"
         onSubmit={(e) => {
           e.preventDefault();
+          if (palette && actions.length) {
+            clear();
+            actions[0][2]();
+            return;
+          }
           if (engine === "站内") {
             // Use the actual shortcut, including LAN preference and in-page destinations.
             e.currentTarget.parentElement
@@ -214,7 +252,10 @@ function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
           aria-label="搜索"
           value={query}
           ref={input}
-          onChange={(e) => search(e.target.value)}
+          aria-controls={list ? resultId : undefined}
+          aria-keyshortcuts="Control+k Meta+k"
+          onFocus={() => reveal(true)}
+          onChange={(e) => { search(e.target.value); reveal(true); }}
         />
         <select
           aria-label="搜索引擎"
@@ -226,20 +267,34 @@ function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
           ))}
         </select>
         <ChevronDown className="engineChevron" aria-hidden="true" size={14} />
-        <kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
+        <button type="button" className="openCommands" aria-label="快捷操作"
+          aria-expanded={palette && list} onClick={() => {
+            if (palette) { clear(); input.current.focus(); }
+            else focus();
+          }}>
+          <kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
+        </button>
       </form>
-      {matches.length > 0 && (
-        <div className="glass results">
+      {list && (
+        <div className="glass results" id={resultId}>
+          {actions.length > 0 && <div className="resultTitle">快捷操作</div>}
+          {actions.map(([label, Icon, run]) => (
+            <button key={label} type="button" className="quickAction" onClick={() => {
+              input.current.focus({ preventScroll: true });
+              clear();
+              run();
+            }}>
+              <Icon size={17} aria-hidden="true" />{label}
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          ))}
+          {matches.length > 0 && <div className="resultTitle">收藏</div>}
           {matches.map((i) => (
-            <div onClick={() => search("")} key={i.id}>
+            <div onClick={clear} key={i.id}>
               {link(i, false, true)}
             </div>
           ))}
-        </div>
-      )}
-      {engine === "站内" && needle && !matches.length && (
-        <div className="glass results" role="status">
-          没有匹配的收藏
+          {!matches.length && !actions.length && <div role="status">没有匹配的收藏</div>}
         </div>
       )}
     </div>
@@ -508,6 +563,30 @@ function Desktop({ initial, locked }) {
   const shown = moving?.next
     ? rearrange(grid, moving.id, moving.next, d.locks)
     : grid;
+  const gridPlane = useRef(null);
+  const lastGroup = useRef(tab);
+  useLayoutEffect(() => {
+    const plane = gridPlane.current;
+    const changed = lastGroup.current !== tab;
+    lastGroup.current = tab;
+    if (!changed || !plane || edit || !plane.animate ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Keep media and input components mounted. Stagger only a bounded
+    // number of shortcuts, without competing with grid positioning.
+    const animations = [];
+    for (const node of plane.querySelectorAll(".tile > .inside")) {
+      const i = animations.length;
+      if (i >= 24) break;
+      animations.push(node.animate([
+        { opacity: .12, transform: "translateY(9px) scale(.965)" },
+        { opacity: 1, transform: "none" },
+      ], {
+        duration: 240, delay: Math.min(i, 9) * 12, fill: "backwards",
+        easing: "cubic-bezier(.2,.77,.23,1)",
+      }));
+    }
+    return () => animations.forEach(a => a.cancel());
+  }, [tab, edit]);
   const addCell = edit ? nextIconCell(grid) : null;
   const selectedItem = entries.find((i) => i.id === selected);
   const selectedWidget = widgets.find((w) => w.id === selected);
@@ -773,7 +852,25 @@ function Desktop({ initial, locked }) {
               type="button"
               aria-label={(joining ? "合并到" : d.locks?.[id] ? "选择" : "编辑") +
                 (entries.find(i => i.id === id)?.name || widgets.find(w => w.id === id)?.kind || "项目")}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+              title="按住 Alt 并按方向键移动"
               onKeyDown={e => {
+                // Share collision, lock and undo handling with pointer moves.
+                const step = { ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0] }[e.key];
+                if (step && e.altKey && !e.metaKey && !e.ctrlKey && !moving && !joining && !busy) {
+                  e.preventDefault();
+                  if (d.locks?.[id]) return notify("项目已锁定");
+                  const x = clamp(span.x + step[0], 0, grid.cols - span.w);
+                  const y = Math.max(0, span.y + step[1]);
+                  if (x === span.x && y === span.y) return;
+                  const next = rearrange(grid, id, { x, y }, d.locks);
+                  if (next === grid) return notify("该位置有锁定项目");
+                  store(next);
+                  highlight(id);
+                  const face = e.currentTarget;
+                  requestAnimationFrame(() => face.scrollIntoView({ block: "nearest" }));
+                  return;
+                }
                 if (e.key === "F2") { e.preventDefault(); e.currentTarget.click(); }
               }}
             />
@@ -1052,6 +1149,15 @@ function Desktop({ initial, locked }) {
               <Finder
                 ref={box}
                 items={d.items}
+                commands={edit ? [
+                  ["添加网址", Plus, newLink],
+                  ["添加组件", Images, () => open("add")],
+                ] : [
+                  ["编辑布局", Pencil, start],
+                  ["添加网址", Plus, newLink],
+                  ["背景预览", Expand, () => settingsPreview.visit("background")],
+                  ["设置", Settings, () => open("settings")],
+                ]}
                 link={link}
                 providers={d.searchProviders}
                 engine={d.engine || "Google"}
@@ -1077,6 +1183,7 @@ function Desktop({ initial, locked }) {
               add={newLink}
             />
             <div
+              ref={gridPlane}
               className="gridPlane"
               data-tone={!mobile ? d.groupStyles?.[tab]?.tone : undefined}
               style={{
@@ -1236,7 +1343,10 @@ function Desktop({ initial, locked }) {
         {sync.conflict > 0 && <><button onClick={()=>refreshDesktop({local:true,revision:sync.conflict})}>保留本机</button>
         <button onClick={()=>refreshDesktop({local:false,revision:sync.conflict})}>采用账号</button></>}
       </div>}
-      {msg && <div className="toast">{msg}</div>}
+      {msg && <div key={msg} className="toast deskToast" role="status">
+        <span>{msg}</span>
+        <button type="button" aria-label="关闭提示" onClick={() => toast("")}><X size={16} /></button>
+      </div>}
       </GalleryActivity>
     </NetworkPreference>
   );

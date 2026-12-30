@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 sys.dont_write_bytecode = True
-from acceptance import digest, inspect_package, revision, write_record
+from acceptance import desktop_entry, digest, fields, inspect_package, revision, write_record
 
 BASE = Path(__file__).resolve().parent
 RUNTIMES = {
@@ -110,10 +110,20 @@ def stage_runtime(platform, release, stage, expected):
     if app_id != 'com.cliang.cuesky':
         raise ValueError('Package ID does not match the developer console')
     prefix = '/app/' + app_id.replace('.', '-')
-    ui = json.loads((stage / 'app/ui/config').read_text())['.url'][app_id + '.main']
+    ui = desktop_entry(fields(manifest), json.loads((stage / 'app/ui/config').read_text()))
     if ui['gatewaySocket'] != 'app.sock' or ui['gatewayPrefix'] != prefix or ui['url'] != prefix or ('CUESKY_FNOS_PREFIX=' + prefix + '\n') not in (stage / 'cmd/main').read_text():
         raise ValueError('Gateway prefix must match the UI and native server')
     (stage / 'manifest').write_text(re.sub(r'^platform=.+$', 'platform=' + platform, manifest, flags=re.M))
+    # Git archives and private build worktrees can supply modes 0700/0600.
+    # Set public package metadata explicitly; never chmod the NAS data tree.
+    (stage / 'app').chmod(0o755)
+    for rel in ('app/ui', 'cmd', 'config', 'wizard'):
+        folder = stage / rel
+        folder.chmod(0o755)
+        for item in folder.rglob('*'):
+            item.chmod(0o755 if item.is_dir() or rel == 'cmd' else 0o644)
+    for name in ('manifest', 'ICON.PNG', 'ICON_256.PNG'):
+        (stage / name).chmod(0o644)
     app = stage / 'app'
     dest = app / 'server'
     # Copy exactly the reviewed image and check again before executing or signing.
@@ -145,7 +155,7 @@ def build(platform, release, cache, output, commit, expected):
         if revision() != commit:
             raise ValueError('Source revision changed before signing')
         check_runtime(dest, expected)
-        subprocess.run(['fnpack', 'build', '--directory', str(stage)], cwd=temp, check=True)
+        subprocess.run(['fnpack', 'build', '--directory', str(stage)], cwd=temp, check=True, umask=0o022)
         result = output / f'CueSky-{version}-{platform}.fpk'
         candidate = Path(temp) / (app_id + '.fpk')
         fingerprint = inspect_package(candidate, platform, stage)

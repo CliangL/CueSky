@@ -41,11 +41,44 @@ function SongRow({m, song}) {
   </div>;
 }
 
+const LyricPane = React.memo(function LyricPane({lines, index, nas, audio, duration, viewport}) {
+  const current = useRef(null);
+  const [follow, setFollow] = useState(true);
+  const timed = lines[0]?.time != null;
+  useEffect(() => {
+    const row = current.current, box = viewport.current;
+    if (!row || !box || !follow) return;
+    const delta = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTo({
+      top: box.scrollTop + delta - (box.clientHeight - row.offsetHeight) / 2,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [index, follow, viewport, lines]);
+  if (!lines.length) return <p className="deckEmpty">
+    {nas ? "在歌曲旁放入同名 .lrc 文件，重新扫描即可显示歌词。" : "在「管理歌曲」中选择歌曲，再通过「更换歌词」导入 LRC 或文本。"}
+  </p>;
+  function browse() {
+    if (timed && duration) setFollow(false);
+  }
+  return <div className="deckLyrics" onWheel={browse} onTouchMove={browse}
+    onKeyDown={event => {if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) browse();}}>
+    {!follow && <button className="lyricFollow" onClick={() => setFollow(true)}>跟随播放</button>}
+    {lines.map((line, i) => timed
+      ? <button key={i} ref={i === index ? current : null}
+          className="lyricRow" aria-current={i === index ? "true" : undefined}
+          disabled={!duration || line.time > duration}
+          onClick={() => {audio.current.currentTime = line.time; setFollow(true);}}>
+          <small>{showTime(line.time)}</small>{line.text}
+        </button>
+      : <p key={i}>{line.text}</p>)}
+  </div>;
+});
+
 export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
   const [tab, choose] = useState(modal.tab || 'list');
   const body = useRef();
   const scroll = useRef(modal.restore?.top || 0);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     body.current.scrollTop = scroll.current;
     scroll.current = 0;
   }, [tab]);
@@ -55,11 +88,12 @@ export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
   const current = m.current;
   const close = () => open('');
   const songs = useMemo(() => {
+    if (tab === 'lyrics') return [];
     if (tab === 'list') return filterSongs(m.tracks, term);
     const map = new Map(m.tracks.map(song => [song.id, song]));
     return filterSongs((tab === 'favorites' ? m.favorites : m.history).map(id => map.get(id)).filter(Boolean), term);
   }, [tab, term, m.tracks, m.history, m.favorites]);
-  const tabs = [['list','播放列表'], ['favorites','收藏'], ['history','历史']];
+  const tabs = [['list','播放列表'], ['lyrics','歌词'], ['favorites','收藏'], ['history','历史']];
   return <div className="scrim deckScrim" onMouseDown={e => {if (e.target === e.currentTarget) close();}}>
     <section role="dialog" aria-modal="true" aria-label="音乐播放器" className="panel glass musicDeck">
       <div className="row spread deckHead"><h2>音乐</h2><button aria-label="收起播放器" onClick={close}><X/></button></div>
@@ -80,10 +114,13 @@ export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
       <MusicRange m={m}/>
       <div className="musicTabs" role="group" aria-label="曲库视图">{tabs.map(([id,label]) => <button key={id} aria-pressed={id === tab} onClick={() => {choose(id); query(''); more(50);}}>{label}</button>)}</div>
       <div className="deckBody" ref={body}>
+        {tab === "lyrics" ? <LyricPane key={current?.id} lines={m.lines} index={m.lyricIndex}
+          nas={current?.nas} audio={m.audio} duration={m.duration} viewport={body}/> : <>
         <label className="deckFilter"><Search size={16}/><input type="search" aria-label="搜索我的歌曲" placeholder="歌名、歌手、专辑或文件夹" value={term} onChange={e => {query(e.target.value); more(50);}}/></label>
         {songs.slice(0,limit).map(song => <SongRow key={song.id} song={song} m={m}/>)}
         {songs.length > limit && <button className="pill" onClick={() => more(limit+50)}>显示更多</button>}
         {!songs.length && <p className="deckEmpty" role="status">{term ? '没有匹配的歌曲' : tab === 'favorites' ? '点击歌曲旁的爱心即可收藏' : tab === 'history' ? '播放过的歌曲会显示在这里' : '还没有导入歌曲'}</p>}
+        </>}
       </div>
       <footer className="row spread">
         <button className="pill" disabled={loading || busy} onClick={async () => {

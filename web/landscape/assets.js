@@ -507,6 +507,7 @@ export async function loadMaps(resources, { signal, gl } = {}) {
     ),
   );
   let occlusion, rangePatch, riverHeight;
+  const relief = heights && specs.findIndex(spec => spec.names.includes("surface"));
   function retainDepth(i, bitmap) {
     // Borrow the same decoded bytes before staging drops its CPU copy.
     // RGB images and already shared native bitmaps keep the GPU sampler.
@@ -528,19 +529,26 @@ export async function loadMaps(resources, { signal, gl } = {}) {
     const bitmap = await job.ready;
     if (!jobs[i]) return;
     signal?.throwIfAborted();
+    // Elevation can finish after depth (cached parts or parallel decode).
+    // Await only the existing surface transfer. Never hold its RGBA map.
+    if (heights && specs[i].names.includes("depth") && relief !== i && jobs[relief]) {
+      await jobs[relief].ready;
+      if (!jobs[i]) return;
+      signal?.throwIfAborted();
+    }
+    if (heights && i === relief && bitmap.pixels)
+      riverHeight = heights(bitmap.pixels);
     for (const slot of specs[i].names) {
       const upload = (original) => {
         if (slot === "depth") {
           retainDepth(i, bitmap);
           if (occlusion?.range) rangePatch = original;
         }
-        if (heights && slot === "surface" && bitmap.pixels)
-          riverHeight = heights(bitmap.pixels);
         maps[slot] = stageTexture(gl, bitmap);
       };
       if (slot === "depth" && registration?.windowWeather && bitmap.pixels &&
           registration.manifest?.version === 2)
-        withOrderedDepth(bitmap.pixels, bitmap.width, bitmap.height, upload);
+        withOrderedDepth(bitmap.pixels, bitmap.width, bitmap.height, upload, riverHeight);
       else upload();
     }
     jobs[i] = null;

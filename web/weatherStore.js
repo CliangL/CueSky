@@ -1,4 +1,4 @@
-import { normalizeWeather, observationUnits, weatherExpiry, weatherReading } from "./weatherInput.js";
+import { fallbackCity, normalizeWeather, observationUnits, weatherExpiry, weatherReading } from "./weatherInput.js";
 // One request and one refresh timer per coordinate pair. A committed widget
 // reuses its preview even if React unmounts the picker before mounting it.
 const minute = 60_000;
@@ -11,7 +11,7 @@ export const weatherReceivedAt = (observation) =>
   received.get(observation) ?? null;
 
 export const weatherKey = (lat, lon) =>
-  new URLSearchParams({ lat: lat ?? 30.67, lon: lon ?? 104.06 }).toString();
+  new URLSearchParams({ lat: lat ?? fallbackCity.lat, lon: lon ?? fallbackCity.lon }).toString();
 
 function blockingIssue(error) {
   if (error?.reason === "invalid-source")

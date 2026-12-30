@@ -35,16 +35,24 @@ function folder(roots, rootId, subdir = "") {
     rootId, subdir, path, name: basename(path), active: false };
 }
 
+const accessDenied = e => ["EACCES", "EPERM", "ELOOP"].includes(e.code);
 function directoryError(e) {
   if (e instanceof RequestError) return e;
-  if (["EACCES", "EPERM", "ELOOP"].includes(e.code)) return new RequestError(403, "没有目录读取权限");
+  if (accessDenied(e)) return new RequestError(403, "没有目录读取权限");
   if (["ENOENT", "ENOTDIR"].includes(e.code)) return new RequestError(503, "目录未挂载或不存在");
   return new RequestError(503, "目录暂时不可读");
 }
 
+async function checkDirectory(path) {
+  requireThat(await realpath(path) === path, 403, "目录不能包含符号链接");
+  // Ask the filesystem to traverse the directory as this process. A mode
+  // bit/access(2) prediction is not a substitute for the NAS's actual ACL.
+  await lstat(path + sep + ".");
+}
+
 async function verifyDirectory(path) {
   try {
-    requireThat(await realpath(path) === path, 403, "目录不能包含符号链接");
+    await checkDirectory(path);
     await (await opendir(path)).close();
   } catch (e) {
     throw directoryError(e);
@@ -69,7 +77,7 @@ async function browse({ path, subdir }) {
       if (!entry.isDirectory() || entry.isSymbolicLink() ||
           !validSubdir(subdir ? subdir + "/" + entry.name : entry.name)) continue;
       try {
-        await access(join(current, entry.name), constants.R_OK | constants.X_OK);
+        await verifyDirectory(join(path, entry.name));
       } catch { continue; }
       if (directories.length === 500) { truncated = true; break; }
       directories.push(entry.name);
@@ -83,26 +91,61 @@ async function browse({ path, subdir }) {
 
 async function scan(root, formats) {
   const files = new Map();
-  let visited = 0, truncated = false;
+  const coverage = formats === audio ? {
+    directories: 0, deniedDirectories: 0, deniedTracks: 0, lyrics: 0, deniedLyrics: 0, parents: [],
+  } : null;
+  let visited = 0, skipped = 0, truncated = false;
   async function visit(dir, depth) {
     if (depth > 20) { truncated = true; return; }
-    requireThat(await realpath(dir) === dir, 403, "目录不能包含符号链接");
-    for await (const entry of await opendir(dir)) {
+    await checkDirectory(dir);
+    const directory = await opendir(dir);
+    if (coverage) coverage.directories++;
+    for await (const entry of directory) {
       if (++visited > 100000 || files.size >= 10000) { truncated = true; return; }
       if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) await visit(path, depth + 1);
-      const type = formats.get(extname(entry.name).toLowerCase());
-      if (!type || !entry.isFile()) continue;
-      const info = await lstat(path);
-      if (info.isFile() && info.nlink === 1) {
+      const ext = extname(entry.name).toLowerCase();
+      const lyric = coverage && ext === ".lrc";
+      // A granted NAS root may contain private subtrees. Only suppress an
+      // access denial for this entry. Opening the root itself must still fail.
+      try {
+        if (entry.isDirectory()) {
+          await visit(path, depth + 1);
+          continue;
+        }
+        const type = formats.get(ext);
+        if ((!type && !lyric) || !entry.isFile()) continue;
+        const info = await lstat(path);
+        if (!info.isFile() || info.nlink !== 1) continue;
+        if (coverage) {
+          // Use playback's read-only open and inode checks without reading
+          // any content. A root grant applies to every descendant; there is
+          // no per-song allowlist and no need to link a child separately.
+          await checkMediaFile(path);
+          if (lyric) { coverage.lyrics++; continue; }
+        } else {
+          await access(path, constants.R_OK);
+        }
         const version = formats === images ? key(info.size + "/" + info.mtimeMs + "/" + info.ino).slice(0, 16) : "";
         files.set(key(path), { path, type, version });
+      } catch (e) {
+        if (!accessDenied(e)) throw e;
+        skipped++;
+        if (coverage) {
+          if (entry.isDirectory()) coverage.deniedDirectories++;
+          else if (lyric) coverage.deniedLyrics++;
+          else coverage.deniedTracks++;
+          // A blocked child must never disclose its name. Point to a small
+          // sample of its already readable parents, relative to the grant.
+          const parent = dir.slice(root.length + 1);
+          if (coverage.parents.length < 3 && validSubdir(parent) && !coverage.parents.includes(parent))
+            coverage.parents.push(parent);
+        }
       }
     }
   }
   await visit(root, 0);
-  return { files: new Map([...files].sort((a,b) => order.compare(a[1].path, b[1].path))), truncated };
+  return { files: new Map([...files].sort((a,b) => order.compare(a[1].path, b[1].path))), truncated, skipped, coverage };
 }
 
 // Only readers cause work. Each in-flight scan is shared; an incomplete pass
@@ -120,6 +163,9 @@ function scanner(formats) {
     const expires = now + 300000;
     cache.set(path, entry);
     entry.pending = scan(path, formats).then(result => {
+      // Never revive a newly denied child from a previous full scan, even
+      // when this scan also hits the file/depth limit.
+      if (result.skipped) delete entry.complete;
       if (!result.truncated) entry.complete = result;
       entry.expires = expires;
       entry.result = result.truncated && entry.complete
@@ -135,15 +181,63 @@ function scanner(formats) {
   return { read, last: path => cache.get(path)?.complete, remove: path => cache.delete(path) };
 }
 
-async function stream(req, res, file, authorized) {
-  requireThat(await realpath(file.path) === file.path, 403, "文件不可用");
-  const handle = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+async function checkMediaFile(path, read) {
+  requireThat(await realpath(path) === path, 403, "文件不可用");
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const actual = await realpath(process.platform === "linux" ? "/proc/self/fd/" + handle.fd : file.path);
-    const stat = await handle.stat(), current = await lstat(file.path);
-    requireThat(actual === file.path && stat.isFile() && stat.nlink === 1 &&
-      stat.dev === current.dev && stat.ino === current.ino && authorized(), 403, "文件不可用");
-    const size = stat.size;
+    const actual = await realpath(process.platform === "linux" ? "/proc/self/fd/" + handle.fd : path);
+    const stat = await handle.stat(), current = await lstat(path);
+    requireThat(actual === path && stat.isFile() && stat.nlink === 1 &&
+      stat.dev === current.dev && stat.ino === current.ino, 403, "文件不可用");
+    if (read) return await read(handle, stat.size);
+  } finally { await handle.close(); }
+}
+
+function withMedia(path, authorized, read) {
+  return checkMediaFile(path, (handle, size) => {
+    requireThat(authorized(), 403, "文件不可用");
+    return read(handle, size);
+  });
+}
+
+// Derive the sidecar from the indexed song. Both files must be readable
+// under the same live grant. Never expose a general text-file endpoint.
+async function songLyrics(media, authorized) {
+  const stem = media.path.slice(0, -extname(media.path).length);
+  return withMedia(media.path, authorized, async () => {
+    let denied;
+    for (const suffix of [".lrc", ".LRC", ".Lrc"]) {
+      try {
+        return await withMedia(stem + suffix, authorized, async (handle, size) => {
+          if (!size || size > 256 * 1024) return "";
+          const bytes = Buffer.alloc(size);
+          // Read at most the stat size, even if a download is still growing.
+          for (let done = 0; done < size;) {
+            const { bytesRead } = await handle.read(bytes, done, size - done, done);
+            if (!bytesRead) return "";
+            done += bytesRead;
+          }
+          const bom = bytes.length >= 2 && bytes.readUInt16BE(0);
+          const encoding = bom === 0xfffe ? "utf-16le" : bom === 0xfeff ? "utf-16be" : "utf-8";
+          let text;
+          try { text = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
+          catch { text = new TextDecoder("gb18030").decode(bytes); }
+          return /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text) ? "" : text;
+        });
+      } catch (error) {
+        // Case-insensitive volumes can resolve ".lrc" to ".LRC". Retry the
+        // exact spelling without weakening the realpath check for aliases.
+        if (error instanceof RequestError && error.status === 403) denied = error;
+        else if (error.code !== "ENOENT") throw error;
+      }
+    }
+    if (denied) throw denied;
+    return "";
+  });
+}
+
+async function stream(req, res, file, authorized) {
+  return withMedia(file.path, authorized, async (handle, size) => {
     let start = 0, end = size - 1;
     const range = req.headers.range;
     if (range) {
@@ -164,7 +258,7 @@ async function stream(req, res, file, authorized) {
       "X-Content-Type-Options": "nosniff" });
     if (req.method === "HEAD" || !size) return res.end();
     await pipeline(handle.createReadStream({ start, end, autoClose: false }), res);
-  } finally { await handle.close(); }
+  });
 }
 
 function mediaRow(type, card, item, uid, {path, version}) {
@@ -272,14 +366,21 @@ export function musicLibrary({
       const card = photo ? params.get("card") || "" : null;
       const roots = photo ? photos : music, library = photo ? pictures : tracks;
       const active = selected(card);
-      const file = /^\/api\/(?:music|photos)\/file\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(raw);
+      const lyrics = req.method === "GET" && /^\/api\/music\/lyrics\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(raw);
+      const file = lyrics || /^\/api\/(?:music|photos)\/file\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(raw);
       if (file && ["GET","HEAD"].includes(req.method)) {
         const item = active.get(file[1]);
         requireThat(item, 403, "未关联此目录");
         await verifyDirectory(item.path);
         const media = (await library.read(item.path)).files.get(file[2]);
         requireThat(media, 404, "找不到文件，请重新扫描");
-        return await stream(req,res,media,() => signedIn(req) && selected(card).has(item.id));
+        const authorized = () => signedIn(req) && selected(card).has(item.id);
+        if (lyrics) {
+          const lrc = await songLyrics(media, authorized);
+          requireThat(authorized(), 403, "未关联此目录");
+          return json(200, { lrc });
+        }
+        return await stream(req,res,media,authorized);
       }
       requireThat(raw === "/api/" + type && req.method === "GET", 404, "找不到媒体库");
       const onlyFolders = params.get("folders") === "1";
@@ -309,7 +410,20 @@ export function musicLibrary({
           if (onlyFolders || !item.active) continue;
           list = await library.read(item.path, params.get("refresh") === "1");
           item.truncated = list.truncated;
+          if (list.coverage) {
+            const {parents, ...counts} = list.coverage;
+            item.coverage = {
+              ...counts, complete: !list.skipped && !list.truncated,
+              ...(includePaths && parents.length && {parents}),
+            };
+          }
           if (item.truncated) item.error = "目录超出扫描范围";
+          if (list.skipped) {
+            item.skipped = list.skipped;
+            item.error = list.coverage
+              ? "目录权限未覆盖全部内容，" + list.skipped + " 项不可读"
+              : "已跳过 " + list.skipped + " 个无读取权限的子目录或文件";
+          }
         } catch (e) {
           item.error = e.message;
           if (e.status === 403) {

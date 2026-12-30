@@ -8,7 +8,12 @@ const height = 100;
 export default memo(function GlassTime({ value }) {
   const id = useId();
   const glyphs = [...value].map((d, i) => (
-    <path key={i} d={digits[d]} transform={"translate(" + left[i] + " 0)"} />
+    <path
+      key={i + d}
+      className="timeGlyph"
+      d={digits[d]}
+      transform={"translate(" + left[i] + " 0)"}
+    />
   ));
   return (
     <strong

@@ -43,11 +43,16 @@ export function opticalColumn(visibility, mist, rain = 0) {
 
 export function frameOptics(weather, climate) {
   const range = climate.inverseRange > 0 ? 1 / climate.inverseRange : weather?.visibility;
-  // A registered window sees the same suspended water after sunset.
-  // Illumination changes its colour, never its extinction. Keep the
-  // daylight-only short path for plates without a window calibration.
-  if (climate.windowWeather && (climate.rain > 0 || climate.mist > 0)) {
-    const optics = opticalColumn(range, climate.mist, climate.rain);
+  const visibility = opticalRange(range);
+  // Preserve the legacy daylight-only rain path on unregistered plates.
+  // Fog density, in contrast, is shared by every V2 camera, day and night.
+  const day = Number.isFinite(climate.sun?.alt) ? smooth(-6, 8, climate.sun.alt) : 1;
+  const rain = (climate.rain ?? 0) * (climate.windowWeather ? 1 : day);
+  const optics = opticalColumn(visibility, climate.mist, rain);
+  // Mist saturates before measured visibility stops falling. Apply the
+  // shorter range to that share once, with or without an indoor foreground.
+  optics[1] *= Math.max(1, clear * defaultRange / visibility);
+  if (climate.windowWeather && (rain > 0 || climate.mist > 0)) {
     // z selects the optical path in both GL contexts. 0 = no calibrated
     // column, 1 = original photo path, 2 = wet window view.
     // The short suspended path saturates in the legacy photo model.
@@ -58,16 +63,14 @@ export function frameOptics(weather, climate) {
     const wet = Number.isFinite(climate.rain) ? Math.min(1, Math.max(0, climate.rain)) : 0;
     if (wet > 0) {
       const open = 1 - Math.min(1, Math.max(0, climate.mist || 0));
-      const excess = clear * defaultRange * (1 / opticalRange(range) - 1 / clearRange);
+      const excess = clear * defaultRange * (1 / visibility - 1 / clearRange);
       const slope = 1 + wet * (limit - clear) * farPath;
       const long = open * (clear + excess * slope);
       optics[0] += wet * Math.max(0, long - (optics[0] + optics[3] / farPath));
     }
     optics[2] = 2;
-    return optics;
   }
-  const day = Number.isFinite(climate.sun?.alt) ? smooth(-6, 8, climate.sun.alt) : 1;
-  return opticalColumn(range, climate.mist, (climate.rain ?? 0) * day);
+  return optics;
 }
 
 // Borrow the same uploaded map as particles. Three has another GL context;
@@ -83,13 +86,21 @@ export function sourceDepth(pixels, width, height) {
 // The calibration is measured in sRGB on four populations. Move only the
 // surface ratios to the land pass. Moving water, the sky and indoor materials
 // keep their own independent transfer. Older attachments use the old path.
-export function surfaceRatios(ratios) {
+export function surfaceRatios(ratios, referenceBeam, skyline = false) {
   const values = {};
   for (const role of ["structure", "glazing", "canopy", "rock"]) {
     const channels = ratios?.[role];
     if (!Array.isArray(channels) || channels.length !== 3 ||
        !channels.every(x => Number.isFinite(x) && x >= 0 && x <= 2)) return;
     values["gain_" + role] = [...channels, 0];
+  }
+  // The daylight proxy is metered with the clear 24 km sky. Its beam is
+  // registered per plate. Use spare scalar lanes, so a cropped phone view
+  // needs neither a second reference texture nor the private camera record.
+  if (Number.isFinite(referenceBeam) && referenceBeam > 0 && referenceBeam <= 2) {
+    values.gain_structure[3] = referenceBeam;
+    values.gain_rock[3] = skyline ? 1 : 0;
+    values.gain_glazing[3] = opticalColumn(24000, 0)[0];
   }
   return values;
 }

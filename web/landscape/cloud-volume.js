@@ -2,8 +2,8 @@ import { mobileViewport } from "./plan.js";
 import media from "./takram/media.glsl?raw";
 import march from "./cloud-march.glsl?raw";
 
-// Only the cloud prepass uses 3D textures on units 0/1. The atlas shares
-// unit 13 with the wave FFT, which finishes before clouds are evaluated.
+// Units 0/1 can hold either the cloud volumes or the 3D display LUTs.
+// Unit 13 is shared with the wave FFT, which finishes before this pass.
 export function cloudVolume(gl, own, program, inputs) {
   const render = program(media + "\n" + march);
   const atlas = own("Texture"),
@@ -17,14 +17,17 @@ export function cloudVolume(gl, own, program, inputs) {
     gl.activeTexture(gl.TEXTURE0 + 13);
     gl.bindTexture(tx, texture);
   }
-  const layers=[own("Texture"),own("Texture")];
+  const layers = [own("Texture"), own("Texture")];
+  function bindVolume(unit) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_3D, layers[unit]);
+  }
   function prepare() {
     for (const [unit, bytes, size] of [
       [0, inputs.body, 128],
       [1, inputs.detail, 32],
     ]) {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_3D, layers[unit]);
+      bindVolume(unit);
       gl.texImage3D(
         gl.TEXTURE_3D,
         0,
@@ -103,6 +106,10 @@ export function cloudVolume(gl, own, program, inputs) {
         u.climate[0],
       ) > 0.001
     ) {
+      // The shared display pass restores only 2D bindings. A clamped LUT
+      // sampled as repeating noise cuts a bright seam at the volume origin.
+      bindVolume(0);
+      bindVolume(1);
       bind(field);
       gl.bindFramebuffer(dst, fb);
       gl.viewport(0, 0, width, height);

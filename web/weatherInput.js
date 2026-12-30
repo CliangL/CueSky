@@ -1,3 +1,7 @@
+// Same centre as the city picker. Keep the legacy grid valid for saved
+// coordinates, but never select it just because a location is missing.
+export const fallbackCity = Object.freeze({ city: "成都", lat: 30.66667, lon: 104.06667 });
+
 export const observationUnits = Object.freeze({
   temperature_2m: "°C",
   interval: "s",
@@ -107,6 +111,8 @@ export function weatherTitle(data) {
     data.timezone,
     window,
     Number.isFinite(data.cloud_cover) && `云量 ${data.cloud_cover}%`,
+    Number.isFinite(data.visibility) && data.visibility >= 0 &&
+      `能见度 ${(data.visibility / 1000).toFixed(1)} km`,
     weatherDetail(data),
   ]
     .filter(Boolean)

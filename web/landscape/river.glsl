@@ -32,7 +32,8 @@ float seasonChannelDepth(vec2 p,float fallback){
   return sqrt(sat((at.y-bank)/riverProjectedWidth(bank)));
 }
 #endif
-LakeFront riverIce(vec2 p,vec4 flow,float affinity){
+LakeFront riverIce(vec2 p,vec4 flow,float affinity,out float channelDepth){
+  channelDepth=1.;
   if(riverSettings.y<.5 || climate.w<=0. || affinity<=0.)
     return LakeFront(0.,0.,0.,0.,1.);
   float distance=riverRange(p);
@@ -41,6 +42,7 @@ LakeFront riverIce(vec2 p,vec4 flow,float affinity){
   float bed=sat((.94-affinity)/.73);
 #ifdef SEASON_BANK_ICE
   bed=seasonChannelDepth(p,bed);
+  channelDepth=bed;
 #endif
   float joint=field(p*riverSize*vec2(.00026,.00058)+.13);
   float load=.015+.53*bed+.059*(joint-.5)-.038*shelter;
@@ -52,6 +54,10 @@ LakeFront riverIce(vec2 p,vec4 flow,float affinity){
 #else
   return lakeFront(load,affinity,shelter,distance,climate.w,state.z,state.y,false,.016);
 #endif
+}
+LakeFront riverIce(vec2 p,vec4 flow,float affinity){
+  float unused;
+  return riverIce(p,flow,affinity,unused);
 }
 float riverOpenAt(vec2 p){
   if(!riverWet(p*riverSize))return 0.;
@@ -74,40 +80,58 @@ struct RiverSheet {
   float clarity;
 };
 RiverSheet riverSheet(vec2 at,vec2 pixel,float range,float shallow){
-  vec2 q=at*vec2(.0042,.026)+riverSettings.w;
-  float band=field(q*vec2(.054,.071));
-  float grainy=field(q*vec2(.27,.53)+.37);
-  float streak=field(q*vec2(.88,1.30)+.52);
-  vec2 grad;
-  vec3 facet=strainAt(q+.37*vec2(band,grainy),grad);
-  vec2 split=(facet.xy-vec2(.48,.57)+.031*(streak-.5))/max(grad,vec2(.18));
-  // Suppress subpixel branching at a distance instead of outlining cells.
+  // Perspective compresses the far sheet. Relief is attached to the ice,
+  // independent of the liquid velocity, clock and camera crop.
+  float extent=riverSize.y*max(.001,1.-riverSettings.z);
+  float reach=max(0.,at.y-riverSettings.z*riverSize.y);
+  // Integrate the varying apparent scale from the horizon. Multiplying
+  // absolute y by that scale can reverse or flatten the far-field slope.
+  vec2 q=vec2(at.x*.0044,.023*extent*log(1.+1.8*reach/extent));
+  q+=riverSettings.w;
+  float patchy=field(q*vec2(.064,.071));
+  float swell=field(q*vec2(.17,.24)+.37);
+  float fissure=field(q*vec2(.43,.63)+.52);
+  // Break long pressure seams at other faults. Their width follows
+  // the pixel footprint, not the distance between large plates.
+  vec2 grad,fineGrad;
+  vec2 fault=q*vec2(1.44,1.23)+.30*vec2(patchy,swell)+.061*(fissure-.5);
+  vec3 facet=strainAt(fault,grad);
+  vec3 secondary=strainAt(mat2(2.61,1.47,-1.47,2.61)*fault+9.7,fineGrad);
+  vec2 split=(facet.xy-vec2(.49,.57)+.021*(secondary.xy-.5))/max(grad,vec2(.14));
   float footprint=max(pixel.x*riverSize.x,pixel.y*riverSize.y);
   float aa=.009+.011*min(footprint,4.);
-  float fade=(.58+.42*smoothstep(.06,.44,range))/max(1.,.61*footprint);
-  // A long stress line and finer offshoots. Branches end at the primary
-  // line. Offset the dark subsurface lip from the glint on its top edge.
-  float stress=smoothstep(.27,.76,facet.z+.25*(grainy-.5))*fade;
+  float fade=(.65+.35*smoothstep(.08,.45,range))/max(1.,.63*footprint);
+  float stress=fade*smoothstep(.12,.68,facet.z+.37*(swell-.5));
+  float ridge=1.-smoothstep(.10*aa,aa,abs(split.x));
   float branch=abs(split.y)+max(-split.x,0.);
-  float ridge=1.-smoothstep(.06*aa,aa,abs(split.x));
-  ridge=max(ridge,.64*(1.-smoothstep(.0,.83*aa,branch)));
-  float recess=1.-smoothstep(.18*aa,2.6*aa,abs(split.x+.022));
-  float hair=abs(split.y+.39*split.x+.018*(streak-.5));
-  float twig=(1.-smoothstep(.0,.81*aa,hair))*(1.-smoothstep(.0,.19,abs(split.x)));
-  ridge=max(ridge,.55*twig)*stress;
+  ridge=max(ridge,.67*(1.-smoothstep(.0,.84*aa,branch)));
+  float recess=1.-smoothstep(.23*aa,2.2*aa,abs(split.x+.016));
+  float forks=abs(secondary.x-.52)/max(.16,fineGrad.x);
+  float twig=(1.-smoothstep(.0,1.52*aa,forks))*(1.-smoothstep(.0,.33,abs(split.x)));
+  ridge=max(ridge,.62*twig)*stress;
   recess*=stress;
-  vec2 grains=textureLod(grain,q*vec2(.28,.14),0.).ga;
-  float speck=fade*(smoothstep(.69,.98,grains.x)+.32*(grains.y-.5));
-  // Frost is discontinuous even along the bank. Leave large clear areas
-  // between streaks of trapped air and a few fine lines of strain.
-  float frost=.83*band+.55*grainy+.33*streak+.14*shallow;
-  float scatter=smoothstep(.82,1.38,frost)*(.71+.48*speck);
-  scatter*=1.-.38*state.x;
-  vec2 tilt=.09*(facet.xy-.5)+.09*(grains-.5)*fade+.14*(streak-.5);
-  // A second, displaced stratum below the polished surface. This is
-  // trapped air, not a second copy of the moving water texture.
-  float veil=field(q*vec2(.13,.19)+vec2(.41,.15)+tilt*.008);
-  float clarity=smoothstep(.14,.81,veil+.24*(band-grainy))*(1.-sat(scatter));
+
+  // Fine wind-scoured snow and the buried, less transparent layers
+  // have different scales. Their shared axis follows the ice plane.
+  vec2 grains=textureLod(grain,q*vec2(.26,.12),0.).ga;
+  vec2 s=vec2(q.x,q.y+.32*swell+.074*fissure+.19*facet.y);
+  float drift=field(s*vec2(.085,.34)+.14);
+  float ribbon=field(s*vec2(.16,.72)+.53);
+  float powder=field(s*vec2(.39,2.26)+.76);
+  float broken=.55*drift+.28*ribbon+.17*powder;
+  float base=.39*patchy+.29*swell+.32*facet.z;
+  float drifts=broken+.31*(base-.5)+.055*(grains.x-.5);
+  float dust=smoothstep(.52,.69,drifts);
+  // Crazing inside a plate picks up snow along one side only.
+  float lip=smoothstep(.49,.58,secondary.z+.27*(swell-.5));
+  float rim=(1.-smoothstep(.012,.084,abs(split.y)))*lip;
+  float compression=(1.-smoothstep(.012,.15,abs(split.x)))*stress;
+  float scatter=.025+.11*broken+.105*compression+.105*shallow;
+  scatter+=(.12+.29*climate.z)*(dust+.18*rim)+.073*fade*(powder-.5);
+  scatter=sat(scatter)*(1.-.51*state.x);
+  vec2 tilt=.063*(facet.xy-.5)+.026*(secondary.xy-.5)+.024*(grains-.5)*fade;
+  tilt.y+=.054*(ribbon-.5);
+  float clarity=smoothstep(.04,.84,.87-.47*base-.22*broken-.14*shallow)*(1.-.69*scatter);
   return RiverSheet(tilt,scatter,ridge,recess,clarity);
 }
 vec3 riverSky(vec2 p,float light){
@@ -117,7 +141,7 @@ vec3 riverSky(vec2 p,float light){
   // Only optics-enabled reaches bind the canopy pivots during resolve.
   // Reject partially occluded rays instead of reflecting a dark outline.
   float arch=photoTwilight();
-  if(arch>.0 && climate.w<=0.){
+  if(arch>.0){
     vec2 low=vec2(p.x,.83*(duskState.z>.5?skyHorizon():openSkyLine(p.x)));
     if(photoSkyArea(low)>.999 && photoSkyArea(ray)>.999)
       return mix(riverScene(ray),riverScene(low),.84*arch);
@@ -169,14 +193,14 @@ vec3 riverRay(vec2 p,vec2 shift,vec3 sky,float sheet,out float confidence){
   vec2 q=(vec2(p.x*riverSize.x,bank.r-bank.g*dist)+spread*shift)/riverSize;
   if(sheet>0.){
     // A grazing ice ray near the far bank must clear the mixed shoreline.
-    float rise=.24*bank.g*dist;
+    float rise=.68*bank.g*dist;
     q.y+=sheet*(bank.g*dist-sqrt(rise*rise+16.))/riverSize.y;
   }
   if(any(lessThanEqual(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.)))||
      textureLod(zones,q,0.).g>=.02)return sky;
   confidence=bank.b*mix(smoothstep(0.,5.,dist),1.,sheet);
   vec2 blur=vec2(0.,(1.+spread*1.85)/riverSize.y);
-  if(sheet>0.)blur.y+=.13*sheet*bank.g*dist/riverSize.y;
+  if(sheet>0.)blur.y+=.073*sheet*bank.g*dist/riverSize.y;
   vec3 center=riverScene(q),land=center;
   if(textureLod(zones,q-blur,0.).g<.02)land+=.25*(riverScene(q-blur)-center);
   if(textureLod(zones,q+blur,0.).g<.02)land+=.25*(riverScene(q+blur)-center);
@@ -189,7 +213,8 @@ bool riverBankSample(vec2 q){
   return q.y>0. && q.y<1. && all(lessThan(textureLod(zones,q,0.).rg,vec2(.002)))
     && photoOutside(q,textureLod(details,q,0.).b)>.999;
 }
-vec3 riverContact(vec2 p,float sheet,float edge,float weight,vec3 ice,inout vec3 land){
+vec3 riverContact(vec2 p,float sheet,float edge,float weight,vec3 ice,
+                  inout vec3 land,inout float bankShare){
   if(edge>=.105 || (sheet<=0. && weight>=.999))return ice;
   vec2 stepUV=vec2(0.,max(2./riverSize.y,.0036));
   vec2 q=p-stepUV;
@@ -214,7 +239,12 @@ vec3 riverContact(vec2 p,float sheet,float edge,float weight,vec3 ice,inout vec3
     land=mix(land,dry,.68*contact*spill);
   }
   float shade=smoothstep(.0,.065,edge);
-  return mix(ice,bank*(.49+.30*shade),contact*(.73-.40*shade));
+  // The dark contact replaces part of the local ice surface. Remove
+  // that same fraction of the reflected ray, whose atmospheric column
+  // has already been integrated. Never shade the intervening air.
+  float occlusion=contact*(.73-.40*shade);
+  bankShare*=1.-occlusion;
+  return mix(ice,bank*(.49+.30*shade),occlusion);
 }
 
 // The plate is already lit. Absorb the longer wavelengths over the
@@ -231,7 +261,7 @@ vec3 riverColumn(vec3 plate,float depth,float light){
 vec3 riverLiquid(vec2 p,vec3 bed,inout vec3 reflected,float confidence,vec2 slope,
                  float range,float affinity,float light,float moonlight,float currentSheen,
 #ifdef PHOTO_REGISTERED_RIVER
-                 vec4 optics,float rough,vec3 sky,
+                 vec4 optics,float rough,vec3 sky,float beam,
 #endif
                  out float bankShare){
   // As the surface breaks up in rain, the diffuse sky contribution
@@ -277,6 +307,13 @@ vec3 riverLiquid(vec2 p,vec3 bed,inout vec3 reflected,float confidence,vec2 slop
     // of a foreground roof or pier. Wavelets modulate only local light.
     float depth=smoothstep(0.,riverProjectedWidth(top),p.y*riverSize.y-top);
     vec3 body=riverColumn(bed,depth,bodyLight);
+    // Return short wavelengths from sunlit water. A deeper open column
+    // has more room for scatter. Keep the measured contact shadow and
+    // let diffuse skies, dusk and rainfall retain their own colour.
+    float solar=beam*smoothstep(3.,22.,sun.z)*(1.-cover.x)*bodyLight;
+    float path=contact*mix(.32,1.,depth)*smoothstep(.12,.68,optics.b);
+    float scatter=min(.34,lum(bed))*path*solar;
+    body+=max(vec3(0.),vec3(.36,.96,1.91)-body)*scatter;
     body*=1.+light*(1.-.7*rough)*clamp(2.*currentSheen+4.*slope.y,-.19,.19);
     return mix(body,reflected,bankShare);
   }
@@ -314,7 +351,8 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
   vec4 flow=textureLod(riverData,p,0.);
   float range=riverRange(p), speed=riverSettings.x;
   float edge=textureLod(details,p,0.).a;
-  LakeFront ice=riverIce(p,flow,affinity);
+  float channelDepth;
+  LakeFront ice=riverIce(p,flow,affinity,channelDepth);
   float sheet=ice.coverage;
   bool openOptics=climate.w<=0.;
 #ifdef SEASON_BANK_ICE
@@ -437,7 +475,7 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
   // Stationary facets carry the reflected shore on ice even while the
   // unfrozen fraction carries current, wind and rain.
   vec2 slope=n.xy-.5;
-  RiverSheet plate;
+  RiverSheet plate=RiverSheet(vec2(0.),0.,0.,0.,0.);
   if(sheet>0.){
     plate=riverSheet(at,pixel,range,sat((affinity-.21)/.73));
     slope+=sheet*plate.tilt;
@@ -480,23 +518,13 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
 #ifdef PHOTO_REGISTERED_RIVER
   skyWeight=1.;
 #endif
-  if(duskState.y>.5 && skyWeight>0. && skyHorizon()>0. && openOptics){
-    sky=riverDomeSky(p,raySlope,range);
+  if(duskState.y>.5 && skyWeight>0. && skyHorizon()>0. && (openOptics || sheet>0.)){
+    sky=riverDomeSky(p,raySlope+.34*sheet*plate.tilt,range);
     if(skyWeight<1.)sky=mix(riverSky(p,light),sky,skyWeight);
   }else
 #endif
   sky=riverSky(p,light);
-#ifdef PHOTO_REGISTERED_RIVER
-  if(optics.a>0.)reflected=reachRay(at,optics,raySlope,sky,normalVariance,confidence);
-  else
-#elif defined(SEASON_RIVER_OPTICS)
-  if(optics.a>0.)reflected=reachRay(at,optics,.41*tilt,sky,rough,fetch,confidence);
-  else
-#endif
-  reflected=riverRay(p,vec2(6.2*slope.x,26.*slope.x+14.*slope.y),sky,sheet,confidence);
   vec3 bed=src*src*incident;
-  float bankShare;
-  float rayCoverage=confidence;
 #ifdef PHOTO_REGISTERED_RIVER
   // Reuse the lake's photographic exposure (hydrology.glsl), at the
   // actual pixel. In particular, never displace a baked contact shadow.
@@ -508,8 +536,18 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
     vec3 white=(sky+.012)/(lum(sky)+.012);
     bed=mix(bed,lum(bed)*white,(.76-.63*light)*prior);
   }
+  if(optics.a>0.)reflected=reachRay(at,optics,raySlope,sky,normalVariance,bed,confidence);
+  else
+#elif defined(SEASON_RIVER_OPTICS)
+  if(optics.a>0.)reflected=reachRay(at,optics,.41*tilt,sky,rough,fetch,confidence);
+  else
+#endif
+  reflected=riverRay(p,vec2(6.2*slope.x,26.*slope.x+14.*slope.y),sky,sheet,confidence);
+  float bankShare;
+  float rayCoverage=confidence;
+#ifdef PHOTO_REGISTERED_RIVER
   vec3 water=riverLiquid(p,bed,reflected,rayCoverage,raySlope,range,affinity,light,moonlight,currentSheen,
-                         optics,rough,sky,bankShare);
+                         optics,rough,sky,lit,bankShare);
 #else
   vec3 water=riverLiquid(p,bed,reflected,rayCoverage,raySlope,range,affinity,light,moonlight,currentSheen,bankShare);
 #endif
@@ -540,33 +578,75 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
   water=mix(water,vec3(.80,.84,.88)*incident,foam);
   bankShare*=1.-foam;
   if(sheet>0.){
-    // Dark clear ice transmits some bed colour. Scattering lightens
-    // isolated patches and breaks up, but does not erase, the reflection.
     float thick=smoothstep(.0,.82,ice.thickness);
-    float milky=plate.scatter;
-    float facing=sat(.5-6.*dot(plate.tilt,lightDir.xy));
-    // The neutral plate may only carry water colour, not a bed survey.
-    // Vary optical transmission without bringing back a solid teal cast.
+    float facing=sat(.5-8.*dot(plate.tilt,lightDir.xy));
     float clarity=plate.clarity;
-    vec3 body=mix(vec3(.089,.104,.123),vec3(.045,.096,.13),light*clarity)*incident;
-    // Only clear ice transmits the colour below. Frost and ridges
-    // continue to scatter the local incident light.
-    vec3 under=mix(bed,vec3(lum(bed)),.62);
-    under=riverColumn(under,clarity,light*(1.-sat(milky)));
-    float transmission=mix(.62,.11,thick)*(.55+.95*clarity);
-    vec3 slab=mix(body,under,transmission);
-    slab*=1.-.39*clarity;
-    vec3 sheen=mix(reflected,vec3(lum(reflected)),.21);
-    float iceShare=(.52-.32*milky+.06*clarity)*(.53+.47*confidence);
-    slab=mix(slab,.56*sheen,iceShare);
-    bankShare=mix(bankShare,.56*iceShare,sheet);
-    slab*=1.-.24*plate.recess;
-    slab+=incident*(milky*(.11+.25*thick)+.12*ice.crystal*(.3+milky)+.02*ice.lip);
-    slab+=(.13+.21*thick)*plate.ridge*(.48+facing)*incident;
-    slab+=tint*lit*path*(.025+.47*pow(facing,5.))*(1.-.78*milky);
+    float milky=plate.scatter;
+#ifdef SEASON_BANK_ICE
+    // Reserve wind-packed snow for the surveyed shore, never for a
+    // bridge span or a foreground object cutting into the water.
+    float shelf=1.-smoothstep(.06,.64,channelDepth+plate.tilt.x*2.);
+    milky+=.61*(1.-milky)*shelf*climate.z*(1.-state.x);
+#endif
+    // The reflected sky opens up at shallow viewing angles. The
+    // photographic bed retains support shadows, not the summer tint.
+    float horizon=1.-smoothstep(.085,.40,range);
+    float openSky=sat(1.-max(cover.y,max(climate.x,climate.y)));
+    float glow=warmth()*openSky;
+    vec3 under=mix(bed,vec3(lum(bed)),.24*milky);
+    under=riverColumn(under,clarity,light*(1.-milky));
+    vec3 cold=mix(vec3(.14,.35,.49),vec3(.037,.147,.245),clarity);
+    float ambientLight=lum(fill);
+    vec3 body=cold*(ambientLight+.23*vis.r*lit);
+    vec3 slab=mix(body,under,mix(.58,.12,thick)*(.60+.72*clarity));
+    float occlusion=mix(.53,1.,smoothstep(.025,.24,lum(src*src)));
+    float iceShare=(.13+.24*clarity+.13*glow)*(.35+.65*confidence);
+    slab=mix(slab,reflected,iceShare);
+
+    // A rough sheet integrates a broad strip of sky above the
+    // reflecting direction. Keep a cool grazing lobe outside the
+    // sun's path and a warm return within it, even below the horizon.
+    float visibility=.42+.58*vis.b;
+    float lowSun=exp(-4.8*ray.x*ray.x);
+    float sunReturn=glow*sat(.04+.81*horizon+.34*lowSun);
+    float facets=clamp(.75+.41*clarity+2.2*plate.tilt.y,.57,1.19);
+    float sheen=(.046+.36*horizon+.13*glow*lowSun)*visibility*facets;
+    vec3 tintSky=mix(sky*vec3(.77,1.,.94),sky*vec3(1.16,.63,.57),sunReturn);
+    slab=mix(slab,tintSky,sheen);
+    // Closer, newly frozen ice shows more of the deep column.
+    // On the far reach more of the pale sky is scattered back.
+    float winterSky=smoothstep(2.,18.,sun.z)*openSky;
+    slab+=winterSky*(.008+.337*sq(horizon))*vec3(.83,.97,.90)*visibility;
+    slab*=1.+.31*(facets-.87);
+    iceShare*=1.-sheen;
+    float twilight=lightCurve.y*sq(1.-light)*smoothstep(-9.,-4.,sun.z);
+    vec3 ambient=fill+.24*vis.r*lit*tint+visibility*twilight*(.21*sky+vec3(.095,.121,.186));
+    vec3 frost=vec3(.78,.92,1.)*(ambient+.19*sky+.23*winterSky)*(.68+.30*thick);
+    // Snow reflects the open hemisphere, broken plates expose the
+    // deeper, blue-selective core. Retain chroma at grazing angles.
+    float exposure=clamp(.87+6.4*plate.tilt.y+.39*(.5-clarity),.52,1.23);
+    slab*=mix(vec3(1.),vec3(.61,.99,1.27)*exposure,winterSky*(1.-horizon));
+    frost=mix(frost,vec3(.70,.84,1.)*(.80+.20*visibility),.61*winterSky);
+    slab=mix(slab,frost,milky*(1.-.43*glow));
+    bankShare=mix(bankShare,iceShare*(1.-milky)*occlusion,sheet);
+    slab*=1.-.16*plate.recess;
+    slab+=ambient*(.073*ice.crystal*(.22+milky)+.019*ice.lip);
+    slab+=vec3(.84,.93,1.)*(.32+.66*thick)*plate.ridge*(.52+facing)*(1.-.68*milky)*ambient;
+    // Specular streaks stay fixed to the sheet and follow the sun.
+    float track=exp(-74.*sq(ray.x+plate.tilt.x)-3.*ray.y*ray.y);
+    slab+=vec3(1.,.27,.12)*sunReturn*(.011+.62*horizon*horizon+.55*track)*visibility*(1.-milky);
+    slab+=tint*lit*path*(.044+.29*pow(facing,5.))*(1.-.84*milky);
+    // Reflected shore light spreads along the viewing direction on
+    // polished plates. Allow its colour through without liquid motion.
+    float varnish=glow*confidence*(.20+.80*clarity)*(1.-milky);
+    slab+=varnish*max(vec3(0.),reflected-.12)*vec3(1.85,1.03,.63);
+    slab=mix(slab,slab*vec3(.56,.59,.78),glow*(1.-horizon));
+    slab*=occlusion;
     water=mix(water,slab,sheet);
   }
   vec3 color=rainGlints(sqrt(clamp(water,0.,1.)),hits,light*(1.-.35*cloud),moonlight,lit,tint);
+  if(riverSettings.y>.5 && climate.w>0.)
+    color=riverContact(p,sheet,edge,weight,color,land,bankShare);
 #ifdef PHOTO_AERIAL_SEGMENT
   color=waterSegment(p,color,reflected,bankShare);
 #endif
@@ -574,10 +654,9 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
     float roll;
     float vapor=photoVapor(p,roll);
     float z=textureLod(depthData,p,0.).r;
-    float transmission=photoFog(z,0.,climate.x,vapor);
-    color=photoWaterFog(color,sqrt(max(reflected,vec3(0.))),mistLight(p,vapor),transmission,bankShare);
+    float transmission=fogTransmission(z,p,airOptics.y);
+    vec3 veil=mistLight(p,vapor);
+    color=sqrt(max(vec3(0.),photoWaterFog(color*color,reflected,veil*veil,transmission,bankShare)));
   }
-  if(riverSettings.y>.5 && climate.w>0.)
-    color=riverContact(p,sheet,edge,weight,color,land);
   return color;
 }

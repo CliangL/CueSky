@@ -157,6 +157,20 @@ export function riverGeometry(
     }
     if (bank <= H) continue;
     const edit = edits.get(x);
+    if (edit) {
+      // A column may contain both a skyline and a foreground override.
+      // Near-bank changes cannot intersect this ray. Do not suppress
+      // fine depth tracing anywhere between the two silhouettes.
+      edit.end = Math.min(edit.end, bank);
+      const unchanged = y =>
+        depth[y * width + x] === patch.saved[edit.offset + y - edit.top];
+      while (edit.end > edit.top && unchanged(edit.end - 1)) --edit.end;
+      while (edit.end > edit.top && unchanged(edit.top)) {
+        ++edit.offset;
+        ++edit.top;
+      }
+      if (edit.end <= edit.top) edits.delete(x);
+    }
     const read = (y, i) =>
       edit && y >= edit.top && y < edit.end
         ? patch.saved[edit.offset + y - edit.top]

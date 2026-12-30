@@ -11,7 +11,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "bc01eb1e1f3967218bb5fde930c8d27c78bde38f208eadc43e439bb41d616146";
+  "54a46edbb654d704e7c0bb73e272f33849dcebf0ba4d460c1268b639301aecf4";
 const pins = {
   "community/gallery/samples.json":
     "e8c2a266b00c6c7dff07a9972ac6388039f9ad39ec611d097272ccb496b63d3d",
@@ -154,8 +154,8 @@ const permitted = [
   /^(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|AGENTS\.md|README(?:\.en)?\.md|CONTENT\.md|NOTICE(?:\.md|\.txt)?|LICENSE(?:\.md|\.txt)?|\.github\/workflows\/(?:ci|fnos-image)\.ya?ml)$/,
   /^community\/(?:\.dockerignore|Dockerfile|compose(?:\.(?:folders|lan|release|config|music|photos))?\.yaml|UPGRADE\.md|upgrade\.sh|migrate\.sh|lan-https\.sh|SERVER\.md|README\.md|publisher\.pub)$/,
   /^community\/(?:accounts|profiles|music|metrics|broker|control|native|extensions|updates|system-update|update-host|version|build|mount|news|server|sessions|starter|validate|startup|safety)(?:\.test)?\.mjs$/,
-  /^community\/(?:gateway-check|gateway-client\.test)\.mjs$/,
-  /^community\/(?:assets|desktop|environment|environment-passes|first-frame|playback-cache|weather-edge|dusk|ground-radiance|incident|optical-column|photo-surfaces|window-field|render-features|demand|light-catalog|city-schedule|road-trails|winter-demand)\.test\.mjs$/,
+  /^community\/(?:gateway-check|gateway-client\.test|fnos-access(?:\.test)?)\.mjs$/,
+  /^community\/(?:assets|desktop|environment|environment-passes|first-frame|playback-cache|weather-edge|cloud-volume|river-reflection|dusk|ground-radiance|incident|optical-column|photo-surfaces|window-field|render-features|demand|light-catalog|city-schedule|road-trails|winter-demand)\.test\.mjs$/,
   /^community\/gallery\/(?:samples\.mjs|catalog-refresh\.test\.mjs)$/,
   /^community\/gallery\/(?:(?:channel|cli|github|manager|notices|sealed|sources|store|transfer)(?:\.test)?\.mjs|README\.md)$/,
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
@@ -496,6 +496,7 @@ export async function checkSafety(
     "community/compose.photos.yaml",
     "community/news.mjs",
     "community/server.mjs",
+    "community/fnos-access.mjs",
     "community/starter.mjs",
     "community/gallery/manager.mjs",
     "community/gallery/samples.mjs",

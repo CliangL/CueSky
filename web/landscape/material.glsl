@@ -6,9 +6,6 @@ vec4 airRay(){
   return texelFetch(airRays,at,0);
 }
 #endif
-#ifdef DEPTH_ONLY_AIR
-uniform vec4 airOptics;
-#endif
 #ifdef INCIDENT_MATERIAL
 uniform sampler2D surfaceData, responseData, irradiance;
 #elif defined(LAKE_SPLIT) || defined(LAKE_MIST)
@@ -555,6 +552,11 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
   }
 #endif
 #ifdef PHOTO_AERIAL_SEGMENT
+#ifdef DIRECTIONAL_DUSK
+  // Compare the fine and broad slope samples in the same photographic
+  // space, before surface gain and the bright-blue shoulder.
+  vec3 plateTone=base;
+#endif
   vec3 surfaceGain=gain_structure.rgb;
 #ifdef INCIDENT_MATERIAL
   float glazing=textureLod(scene,p,0.).a;
@@ -570,6 +572,13 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
 #endif
   surfaceGain=mix(surfaceGain,rockGain,zone.a);
   base*=mix(vec3(1.),surfaceGain,sceneLight.x);
+#endif
+#ifdef PHOTO_LIGHTING
+  // Compress only the bright, blue end of baked atmospheric scatter
+  // before linearisation. Keep neutral snow, sky and land silhouettes.
+  float blueRidge=zone.a*smoothstep(.73,.94,space.r)*smoothstep(.13,.32,base.b-base.r);
+  float surplus=max(0.,base.b-.74);
+  base*=1.-blueRidge*.93*surplus*surplus/(.032+surplus);
 #endif
   vec3 albedo=pow(max(base,vec3(0.)),vec3(2.2));
 #ifndef PHOTO_LIGHTING
@@ -614,6 +623,10 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
   // Environment composition already weights the visible portion. At a
   // fractional silhouette use the fraction of dry land, not the pixel.
   float terrainShare=sat(zone.a/max(1.e-6,1.-zone.r-zone.g));
+  float ridgeHaze=1.,ridgeFold=0.;
+  // Signed, low-frequency facade relief for unresolved vertical surfaces.
+  // It can modulate radiance but cannot invent occlusions or metric range.
+  float facet=0.,flatWall=0.,skyCast=0.;
   float clearSky=(1.-climate.x)*(1.-max(cover.x,climate.y))*duskState.w;
   float terrainLight=terrainShare*mix(duskMix()*(1.-max(climate.x,climate.y)),clearSky,habitat.z);
 #endif
@@ -669,12 +682,16 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
       // Use a local footprint only where it stays on the same material.
       vec3 mean=textureLod(neutralColor,q,3.).rgb;
       float core=smoothstep(.86,1.,textureLod(zones,q,3.).a);
-      float fold=clamp(3.*(lum(base)-lum(mean)),-.25,.25)*core;
-      float haze=smoothstep(.48,.82,mix(base.b,mean.b,core));
+      // The mip can straddle a nearer slope. Reject that footprint
+      // instead of tracing the depth contour with a bright halo.
+      float relief=lum(plateTone)-lum(mean);
+      core*=1.-smoothstep(.11,.23,abs(relief));
+      ridgeFold=exposed*core*clamp(relief/max(.18,lum(mean)),-.30,.36);
+      ridgeHaze=smoothstep(.46,.84,mix(plateTone.b,mean.b,core));
       float floorLight=min(albedo.r,.31*albedo.g);
-      vec3 loss=mix(vec3(0.,.35,.86),vec3(.85,.70,.74),haze);
+      vec3 loss=mix(vec3(0.,.31,.82),vec3(.85,.70,.74),ridgeHaze);
       vec3 ground=mix(albedo,vec3(floorLight),loss);
-      albedo=mix(albedo,ground*(1.+fold),exposed*sharedHue*blue);
+      albedo=mix(albedo,ground,exposed*sharedHue*blue);
     }
     // Restore shadowed masonry without touching measured glazing.
     if(structure>0. && daylight>0.){
@@ -683,12 +700,28 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
       float cool=sat(2.*range)*blue;
       vec3 mean=textureLod(neutralColor,q,2.).rgb;
       float support=sat(1.-dot(textureLod(zones,q,2.),vec4(1.)));
-      float recess=support*smoothstep(.0,.20,lum(mean)-lum(base));
+      float recess=support*smoothstep(.0,.20,lum(mean)-lum(plateTone));
       float solid=structure;
 #ifdef INCIDENT_MATERIAL
       solid*=1.-glazing;
 #endif
       albedo*=1.-solid*daylight*(.28*recess+cool*vec3(.12,.29,.37));
+      // A repeated depth and front normal carry little information about
+      // neighbouring faces. Recover broad planes, not window-frame edges,
+      // from the original mip chain. Reject mixed footprints and glazing.
+      float candidate=solid*smoothstep(.48,.76,path)*(1.-detail.b);
+      if(candidate>0.){
+        vec2 face=textureLod(surfaceData,q,0.).rg*2.-1.;
+        float front=smoothstep(.82,.95,face.y)*(1.-smoothstep(.025,.20,abs(face.x)));
+        float same=1.-smoothstep(.004,.04,abs(textureLod(depthData,q,3.).r-path));
+        float wall=sat(1.-dot(textureLod(zones,q,4.),vec4(1.)));
+        flatWall=candidate*front*same*support*smoothstep(.32,.86,wall);
+        vec3 block=textureLod(neutralColor,q,4.).rgb;
+        // Colour differences at block scale are still present even where
+        // registration assigns an entire group one depth and roughness.
+        skyCast=smoothstep(.13,.30,block.b-block.r);
+        facet=clamp((lum(mean)-lum(block))/(.05+.065*lum(block)),-1.,1.);
+      }
     }
 #endif
   }
@@ -812,9 +845,9 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
 #if defined(PHOTO_AERIAL_SEGMENT) || defined(INCIDENT_MATERIAL)
   // Evaluate all surface radiance before the camera segment. This path is
   // available on an opaque V2 plate, independently of the glazing pass.
-  vec3 forwardSource=vec3(0.);
+  vec3 forwardSource=vec3(0.),glint=vec3(0.);
 #ifdef INCIDENT_MATERIAL
-  result=incidentLight(p,result,albedo,geom,space,sunlit,side,upright,forwardSource);
+  result=incidentLight(p,result,albedo,geom,space,sunlit,side,upright,forwardSource,glint);
 #endif
   if(path>.0 && features.y>.5){
 #ifndef PHOTO_AERIAL_SEGMENT
@@ -834,10 +867,121 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
     // this column. Never lay an emissive screen-space shaft over a surface.
     float peak=max(forwardSource.r,max(forwardSource.g,forwardSource.b));
 #ifdef PHOTO_AERIAL_SEGMENT
-    vec3 source=segmentLight(p,skyLinear,urban,space.g*geom.b,true,receiverRain)+forwardSource/(1.+peak);
+    vec3 flare=forwardSource/(1.+peak);
+    vec3 source=segmentLight(p,skyLinear,urban,space.g*geom.b,true,receiverRain)+flare;
     // The receiver already includes the twilight meter. Beer-Lambert
     // is the only remaining dry attenuation along this finite segment.
 #ifdef DIRECTIONAL_DUSK
+    // Separate the diffuse and clear-sun colour responses in scene
+    // linear radiance. The camera column still attenuates both exactly once.
+    float daylightKey=smoothstep(3.,18.,sun.z)*sun.w*(1.-skyLens.w);
+    float remote=smoothstep(.49,.82,path);
+    float pale=smoothstep(.40,.82,lum(base));
+    float unlit=smoothstep(-5.,1.,sun.z)*(1.-daylightKey);
+    float backWall=remote*structure*(1.-.35*flatWall);
+    result*=1.-backWall*unlit*(.13+.38*pale)*vec3(1.,.97,.86);
+    // Bring the sky-facing slope and the shadowed skyline towards the
+    // same diffuse illuminant without washing out individual rooflines.
+    float slopeView=space.g*geom.b*(.5+.5*geom.a);
+    result+=terrainShare*unlit*.20*skyLinear*slopeView;
+    // Preserve the green of wet crowns under diffuse skylight. Leaf
+    // pigments are absent in dormant or snow-covered foliage.
+    float leaf=smoothstep(.006,.10,base.g-base.b)*smoothstep(-.04,.026,base.g-base.r);
+    float foliage=leaf*sat(zone.b+terrainShare);
+    result*=1.+foliage*unlit*vec3(-.095,.19,-.18);
+    float masonryArea=structure*space.a*(1.-detail.b);
+#ifdef INCIDENT_MATERIAL
+    masonryArea*=1.-glazing;
+#endif
+    if(daylightKey>.0){
+      float blue=smoothstep(.012,.15,base.b-base.r);
+      float shade=1.-smoothstep(.28,.62,lum(result));
+      float cool=structure*shade*blue;
+      float pane=0.;
+#ifdef INCIDENT_MATERIAL
+      // Smooth, cool, recessed panes in the V2 material map receive
+      // sky reflection even on a front-facing wall. Keep independent
+      // measured glazing, roof edges and rough masonry out of this term.
+      float windowShare=remote*structure*upright*blue*(1.-glazing)*(1.-detail.b)
+          *(1.-smoothstep(.42,.64,rough));
+      float access=sat(space.g*geom.b);
+      pane=max(glazing,upright*abs(side.x));
+      // Replace some diffuse return with a bounded reflection. Its
+      // spectral balance follows the current sky, before haze and fog.
+      float reflection=daylightKey*windowShare;
+      result*=1.-reflection*vec3(.34,.29,.22);
+      result+=reflection*(.022+.062*abs(side.x))*access*skyLinear;
+#endif
+      float facadeGlow=smoothstep(.63,.84,path)*smoothstep(-.98,-.18,cos(skyYaw(p.x)-skyCamera.y));
+      vec3 contrast=mix(vec3(.68,.82,.91),vec3(1.34,1.17,1.04),pale);
+      vec3 scale=mix(vec3(1.),contrast,structure);
+      scale+=cool*mix(vec3(-.24,.015,.29),vec3(-.39,.17,.71),pane);
+      // A distant pixel can contain an entire bay. An additive trim
+      // highlight on every pale pixel makes the whole block emissive.
+      // Keep near trim. Far opaque surfaces use the actual projected
+      // beam, visibility and sky access already in the incident light.
+      float distant=remote*masonryArea;
+      float edge=(structure-distant)*smoothstep(.38,.67,lum(base));
+      result+=daylightKey*(edge*vec3(.138,.087,.038)+cool*mix(vec3(.0,.005,.021),vec3(.0,.039,.119),pane));
+      float crown=smoothstep(.15,.44,lum(base));
+      scale+=foliage*mix(vec3(-.42,.13,-.56),vec3(1.12,1.33,-.82),crown);
+      scale+=terrainShare*(1.-leaf)*vec3(-.32,.024,.41);
+      result*=mix(vec3(1.),scale,daylightKey);
+      // A depth layer alone cannot distinguish an exposed crest from
+      // a wooded near face. Let the measured sky excess set the weight
+      // over a broad range of distances, without moving the silhouette.
+      if(terrainShare>0.){
+        float ridgeAir=smoothstep(.74,1.,path)*mix(.26,1.,ridgeHaze);
+        float litSlope=daylightKey*terrainShare;
+        float closeSlope=litSlope*(1.-ridgeAir);
+        result*=1.-closeSlope*vec3(.55,.46,.47);
+        // Blue air is already present in the photographic reference.
+        // Suppress its neutral pedestal in direct light without changing
+        // visibility or colour on protected snow and bare pale rock.
+        float veil=litSlope*blue*(1.-max(detail.r,detail.g));
+        source*=1.-veil*mix(vec3(.99,.66,.43),vec3(.46,.17,.04),ridgeAir);
+        result+=veil*ridgeAir*vec3(.013,.042,.103);
+      }
+      // Reflect the warm horizon principally on exposed faces. Skylit
+      // recesses keep their cooler spectrum and local black level.
+      float fill=mix(.08+.92*pale,1.,pane);
+#ifdef INCIDENT_MATERIAL
+      fill*=1.-.68*windowShare;
+#endif
+      result=mix(result,vec3(.82,.65,.49),.17*facadeGlow*(structure-distant)*daylightKey*fill);
+      if(distant>0.){
+        // The plate contains sunlit masonry as well as skylit recesses.
+        // Limit the second illumination of its bright faces. An exposed
+        // return can retain its highlight, while a turned or occluded
+        // plane sees a cooler diffuse hemisphere. Never dim the air path.
+        float openView=sat(geom.b*space.g);
+        float litFace=smoothstep(.05,.70,geom.r)*geom.g;
+        float exposure=openView*(.40+.60*litFace);
+        vec3 shadeTint=mix(vec3(.58,.75,.98),vec3(1.12,1.12,1.04),exposure);
+        float shoulder=1./(1.+.31*lum(result));
+        // Indirect light from an exposed street still reaches a shaded
+        // face. Keep its spectral response and the dark window recesses.
+        vec3 bounce=albedo*openView*skyBounce.rgb*(1.-litFace);
+        float masonry=smoothstep(.40,.74,rough)*(1.-blue);
+        result+=distant*daylightKey*bounce*mix(vec3(.58,.45,.33),vec3(1.26,.95,.68),masonry);
+        result*=mix(vec3(1.),shadeTint*shoulder,distant*daylightKey);
+      }
+    }
+    // Recover crown and fold contrast before the camera column. On
+    // sunlit ridges, warmer facets rise out of cooler self-shadow. Keep
+    // equal energy across flat patches and never sharpen the sky mask.
+    if(ridgeFold!=0.){
+      result*=1.+ridgeFold*mix(vec3(.85),vec3(1.48,1.05,.32),daylightKey);
+      result+=max(0.,ridgeFold)*daylightKey*vec3(.27,.115,.004);
+    }
+    if(flatWall>0.){
+      float diffuse=smoothstep(-2.,10.,sun.z);
+      float strength=flatWall*diffuse*(.43+.57*daylightKey);
+      vec3 shade=mix(vec3(.38,.58,.82),vec3(.26,.42,.70),skyCast);
+      vec3 sunward=mix(vec3(1.61,1.35,1.12),vec3(1.13,1.30,1.35),skyCast);
+      vec3 faceLight=mix(shade,sunward,.5+.5*facet);
+      result*=mix(vec3(1.),faceLight,strength);
+    }
     // In a window looking away from a low sun the plate already carries
     // warm horizon fill. Recover the shadow side before the air segment.
     // Use physical yaw and depth, never screen position or calendar time.
@@ -860,6 +1004,69 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
     }
 #endif
     result=result*T+(1.-T)*source;
+#ifdef DIRECTIONAL_DUSK
+    // The daylight plate is an illuminated observation. Preserve its
+    // per-texel colour and shadow ratios even when the display grid does
+    // not coincide with the photograph. Low sun and weather fade back
+    // to the full incident solution above.
+    float proxyBeam=gain_structure.w;
+    float lightMatch=proxyBeam>0. ? smoothstep(0.,proxyBeam,daylightKey) : 0.;
+    // The workshop has reconciled the photographed air across terrain and
+    // masonry for this plate. Older neutral plates retain their original path.
+    float farField=0.;
+#ifdef INCIDENT_MATERIAL
+    farField=gain_rock.w*smoothstep(.57,.82,path);
+#endif
+    float ridgeShare=farField*terrainShare*(1.-max(detail.r,detail.g));
+    float facade=sat(structure+ridgeShare)*space.a*(1.-detail.b)*sceneLight.x*smoothstep(7.,28.,sun.z)*lightMatch;
+    if(facade>0.){
+      // Capture azimuth is unknown. The mean positive cosine over a
+      // vertical cylinder is horizontal length / pi. Interpolate to a
+      // horizontal roof, then apply only the change in visible direct
+      // irradiance. Rough walls respond more than polished glass.
+      float projected=mix(length(lightDir.xy)/PI,lightDir.z,geom.a);
+      float beamDelta=sunlit*geom.r*geom.g-proxyBeam*projected;
+      vec3 fill=mix(skyBounce.rgb,skyFill.rgb,.40+.60*remote);
+      vec3 gain=max(vec3(0.),fill+mix(.10,.38,rough)*beamDelta*sunTint.rgb);
+      vec3 daylightPlate=plateTone;
+#ifdef INCIDENT_MATERIAL
+      if(farField>0.){
+        // Use one fill on both sides of the skyline. Retain directional
+        // response on measured turns without imprinting the zone boundary.
+        float turned=smoothstep(.05,.45,abs(side.x))*upright;
+        gain=mix(gain,skyFill.rgb,farField*(1.-.32*turned));
+        // Sample a vertical panel and its two neighbourhoods on the existing
+        // mip chain. Never blur the plate itself or fetch a second picture.
+        float wall=farField*structure*upright;
+        if(wall>0.){
+          float fine=lum(plateTone);
+          vec2 off=vec2(0.,2.5/float(textureSize(neutralColor,0).y));
+          float panel=(fine+lum(textureLod(neutralColor,q-off,0.).rgb)
+                           +lum(textureLod(neutralColor,q+off,0.).rgb))/3.;
+          float mean=lum(textureLod(neutralColor,q,2.).rgb);
+          float block=lum(textureLod(neutralColor,q,4.).rgb);
+          float fold=clamp((panel-mean+.65*(mean-block))/.138,-1.,1.);
+          float support=sat(1.-dot(textureLod(zones,q,2.),vec4(1.)));
+          float relief=smoothstep(.012,.10,abs(fine-mean)+abs(mean-block));
+          float confidence=wall*support*mix(.53,1.,max(turned,relief));
+          float shade=1.-smoothstep(.38,.73,mix(fine,panel,.42));
+          float sunSide=smoothstep(.43,.82,mix(fine,panel,.36));
+          vec3 tone=plateTone-vec3(.100,.108,.115)*smoothstep(.1,.38,fine)
+              +vec3(.004,.006,.027)*shade+vec3(.093,.049,-.024)*sunSide
+              +vec3(.037,.035,.023)*fold;
+          daylightPlate=mix(plateTone,clamp(tone,0.,1.),confidence);
+        }
+      }
+#endif
+      vec3 reflected=pow(daylightPlate,vec3(2.2))*gain;
+      // The photograph carries the proxy column. Attenuate only the
+      // additional optical depth, retaining the full path for live
+      // specular and forward scatter. Fog is still integrated in photoAir.
+      float extra=min(1.,T*exp(gain_glazing.w*photoPath(path)));
+      vec3 relative=mix(source,reflected,extra)+T*glint+(extra-T)*flare;
+      result=mix(result,relative,facade*mix(.95,.99,remote));
+    }
+#endif
 #else
     vec3 source=skyLinear*column+forwardSource/(1.+peak);
     float extinction=night()*smoothstep(.53,.85,path);
@@ -918,7 +1125,6 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
       layers.x=path+.4*close*(local-path)+.3*wide*(broad-path);
     }
 #endif
-    layers.w=textureGrad(surfaceData,q,dx,dy).b;
 #ifdef CANOPY_MOTION
     vec2 coord=q*size-seasonRect.xy;
     if(all(greaterThanEqual(coord,vec2(0.)))&&all(lessThan(coord,seasonRect.zw))){
