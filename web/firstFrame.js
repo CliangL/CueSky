@@ -9,7 +9,7 @@ export function watchFirstFrame(root, scene, world, image, animated, transparent
     observer.observe(scene, { attributes: true, attributeFilter: [
       "data-opening", "data-engine-status", "data-preview-ready",
     ] });
-    observer.observe(world, { attributes: true, attributeFilter: ["style"] });
+    observer.observe(world, { attributes: true, attributeFilter: ["style", "data-prelight"] });
     // Decoding can update opacity even when the load event was missed.
     observer.observe(image, { attributes: true, attributeFilter: ["style"] });
   }
@@ -50,6 +50,11 @@ export function watchFirstFrame(root, scene, world, image, animated, transparent
     const candidate = revision && scene.dataset.opening === revision &&
       scene.querySelector("canvas[data-startup]");
     opening = candidate && candidate.dataset.startup === revision ? candidate : null;
+    // A matching native canvas is mounted only after its first draw. It
+    // can dismiss the poster while the material engine is still loading.
+    const native = world.dataset?.prelight && world.previousElementSibling;
+    if (!opening && revision && native?.dataset.prelight === "native" &&
+        native.dataset.revision === revision) opening = native;
     const ready = opening || (painted && ["ready", "degraded"].includes(status));
     if (!transparent && !ready) {
       if (!loaded && scene.dataset.previewReady !== "") return;
@@ -67,6 +72,7 @@ export function watchFirstFrame(root, scene, world, image, animated, transparent
         }
         if (opening) {
           observer.observe(scene, { attributes: true, attributeFilter: ["data-opening"] });
+          observer.observe(world, { attributes: true, attributeFilter: ["data-prelight"] });
           root.dataset.opening = "";
           root.addEventListener("transitionend", remove);
         } else clearTimeout(timeout);

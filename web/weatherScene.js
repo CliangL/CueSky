@@ -19,7 +19,7 @@ import { windowRain, windowProfile } from "./windowWeather.js";
 import { createGlass } from "./glass.js";
 import { glassRefresh, sampleGlass } from "./glassLens.js";
 import { coverCrop, projectSky, landscapeLens } from "./skyProjection.js";
-import { largeSurface, mobileViewport, wallpaperRatio } from "./landscape/plan.js";
+import { largeSurface, mobileViewport, particleRatio, wallpaperRatio } from "./landscape/plan.js";
 import { weatherBudget } from "./weatherProfile.js";
 import {
   texture, sky, skyTile, celestial, clouds, snowfall, discharge, lightning,
@@ -114,6 +114,7 @@ export function createWeather(canvas, image, world, host = {}) {
   let foregroundDirty = true;
   let largeWindow = false;
   const pacing = weatherPacing(() => largeWindow || mobileViewport(), mobileViewport);
+  let modest = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let options = {},
     land = null,
@@ -199,9 +200,8 @@ export function createWeather(canvas, image, world, host = {}) {
       !quiet &&
       !reduced.matches &&
       !document.hidden &&
-      opening &&
       land?.pending &&
-      world.closest(".atmos")?.dataset.opening
+      (world.dataset.prelight || (opening && world.closest(".atmos")?.dataset.opening))
     )
       return;
     refresh();
@@ -245,7 +245,7 @@ export function createWeather(canvas, image, world, host = {}) {
     h,
     s,
     density,
-    quality = 1,
+    quality = pacing.reset(),
     frame,
     last = 0,
     lastPaint = 0;
@@ -304,7 +304,7 @@ export function createWeather(canvas, image, world, host = {}) {
     const needsWindowBudget = !!skyMap?.windowWeather && !mobileViewport() &&
       largeSurface(nextWidth, nextHeight, window.devicePixelRatio || 1);
     if (largeWindow !== needsWindowBudget || (largeWindow && (w !== nextWidth || h !== nextHeight)))
-      quality = 1;
+      quality = pacing.reset(modest);
     largeWindow = needsWindowBudget;
     if (w !== nextWidth || h !== nextHeight) {
       reflection = null;
@@ -356,7 +356,8 @@ export function createWeather(canvas, image, world, host = {}) {
     s = budget.scale;
     density = budget.density;
     const native = skyMap?.native || skyMap?.resources?.version === 2;
-    const scale = native ? wallpaperRatio(w, h, quality) : budget.resolution;
+    const scale = native ? particleRatio(w, h, wallpaperRatio(w, h, quality), quality,
+      quality < .9 && largeWindow && (p.rain || p.snow)) : budget.resolution;
     const round = native ? Math.round : Math.ceil;
     const width = Math.max(1, round(w * scale)),
       height = Math.max(1, round(h * scale));
@@ -503,6 +504,7 @@ export function createWeather(canvas, image, world, host = {}) {
         s,
         blur,
         quality,
+        spaced: pacing.spaced,
         p: destination,
         rainStep: rainOn ? rainStep : null,
         pane,
@@ -793,6 +795,13 @@ export function createWeather(canvas, image, world, host = {}) {
       g.restore();
     }
 
+    if (world && enhanced) {
+      const tier = quality < .7 ? "smooth" : quality < .9 ? "balanced"
+        : pacing.spaced ? "paced" : "full";
+      if (world.dataset.renderTier !== tier) world.dataset.renderTier = tier;
+      const compiler = land.bounded ? "safe" : "standard";
+      if (world.dataset.compilerPath !== compiler) world.dataset.compilerPath = compiler;
+    }
     if (waiting) report("loading");
     else {
       const issue =
@@ -872,7 +881,11 @@ export function createWeather(canvas, image, world, host = {}) {
       frame = undefined;
       return;
     }
-    const nextQuality = pacing.observe(
+    // A WebGL adapter is available only after the first landscape draw.
+    // Do not infer low performance from a hidden renderer string.
+    const adapterChanged = modest !== !!land?.modest;
+    modest = !!land?.modest;
+    const nextQuality = adapterChanged ? pacing.reset(modest) : pacing.observe(
       interval,
       last ? elapsed : 0,
       performance.now() - start,
@@ -1058,6 +1071,10 @@ export function createWeather(canvas, image, world, host = {}) {
     windowTask.cancel();
     box?.disconnect();
     cancelAnimationFrame(frame);
+    if (world) {
+      delete world.dataset.renderTier;
+      delete world.dataset.compilerPath;
+    }
     window.removeEventListener("resize", resize);
     image.removeEventListener("load", loaded);
     reduced.removeEventListener("change", refresh);

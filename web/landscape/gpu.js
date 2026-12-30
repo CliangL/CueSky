@@ -18,7 +18,56 @@ void main(){
   gl_Position=vec4(uv*2.-1.,0.,1.);
 }`;
 
-export function createGpu(canvas, graph = null) {
+function fragmentSource(prefix, fragment, inputs) {
+  return "#version 300 es\n" + (inputs ? "" : common + prefix) + fragment;
+}
+
+function linkProgram(gl, ptr, vertexSource, source) {
+  for (const [type, src] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, source]]) {
+    const shader = gl.createShader(type);
+    if (!shader) throw Error("Shader allocation");
+    try {
+      gl.shaderSource(shader, src);
+      gl.compileShader(shader);
+      gl.attachShader(ptr, shader);
+    } finally {
+      gl.deleteShader(shader);
+    }
+  }
+  gl.linkProgram(ptr);
+}
+
+// Link only bundled code while the signed textures are in flight. A draw
+// can adopt a program only on the original context with identical source
+// and default vertex stage. Install uniforms through the normal KHR fence.
+export function linkQueue(gl) {
+  const pending = new Map();
+  let closed = false;
+  return {
+    add(prefix, fragment) {
+      if (closed || gl.isContextLost()) return;
+      const source = fragmentSource(prefix, fragment);
+      if (pending.has(source)) return;
+      const ptr = gl.createProgram();
+      if (!ptr) return;
+      pending.set(source, ptr);
+      linkProgram(gl, ptr, vertex, source);
+    },
+    take(context, source) {
+      if (context !== gl) return;
+      const ptr = pending.get(source);
+      pending.delete(source);
+      return ptr;
+    },
+    close() {
+      closed = true;
+      for (const ptr of pending.values()) gl.deleteProgram(ptr);
+      pending.clear();
+    },
+  };
+}
+
+export function createGpu(canvas, graph = null, queue) {
   // Specialise after seasonal and optical attachments have joined the graph.
   // Keep the loader's validated packet immutable for a legacy retry.
   if (graph?.configure) graph = graph.configure();
@@ -111,23 +160,11 @@ export function createGpu(canvas, graph = null) {
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   let previousDraw;
   function program(fragment, vertexSource = vertex, inputs = null) {
-    const ptr = own("Program");
-    for (const [type, src] of [
-      [gl.VERTEX_SHADER, vertexSource],
-      [
-        gl.FRAGMENT_SHADER,
-        "#version 300 es\n" +
-          (inputs ? "" : common + (graph?.sky ?? sky)) +
-          fragment,
-      ],
-    ]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, src);
-      gl.compileShader(shader);
-      gl.attachShader(ptr, shader);
-      gl.deleteShader(shader);
-    }
-    gl.linkProgram(ptr);
+    const source = fragmentSource(inputs ? "" : (graph?.sky ?? sky), fragment, inputs);
+    const cached = vertexSource === vertex && queue?.take(gl, source);
+    const ptr = cached || own("Program");
+    if (cached) dispose.push(() => gl.deleteProgram(ptr));
+    else linkProgram(gl, ptr, vertexSource, source);
     const loc = {};
     links.push({
       ptr,
@@ -455,6 +492,7 @@ export function createGpu(canvas, graph = null) {
       if (gl.isContextLost()) return false;
       if (check) complete();
       if (uiVersion !== ui.version) {
+        if (budget) budget.controlsChanged = true;
         upload(4, ui.canvas);
         uiVersion = ui.version;
       }

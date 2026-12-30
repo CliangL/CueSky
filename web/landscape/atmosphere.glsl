@@ -295,6 +295,15 @@ vec2 softFootprint(vec2 p,vec3 direction,float path){
 #endif
 float cloudShadow(vec2 p,vec3 direction,sampler2D ranges){
   if(cover.x<=.002 || direction.z<=0.)return 0.;
+#if defined(BOUNDED_LIGHT) && defined(VOLUME_CLOUDS)
+  // Integrate the broad footprint directly from the current volume.
+  // Avoid rebuilding the full visible cloud detail in every ground ray.
+  float path=textureLod(ranges,p,3.).r;
+  vec2 deck=softFootprint(p,direction,path);
+  vec2 at=clamp(vec2(.5,.5)+.23*(p-.5)+.12*direction.xy,vec2(.04),vec2(.96));
+  float ice=textureLod(volumeAtlas,vec2(at.x,(2.+.5*at.y)/3.),0.).y;
+  return depthCloud(vec3(deck,ice*.58))*smoothstep(0.,.047,direction.z);
+#else
   // A shadow follows the illuminated point across the ground, while the
   // elevation of the light ray is independent of the receiving pixel.
   vec2 ground=weatherUV(p-vec2(.5,skyHorizon()));
@@ -327,6 +336,7 @@ float cloudShadow(vec2 p,vec3 direction,sampler2D ranges){
   float eclipse=depthCloud(vec3(footprint*(.99-.12*lower.x),
         middle.y*(.98-.24*middle.x),high*.58));
   return eclipse*smoothstep(0.,.047,direction.z);
+#endif
 }
 
 // Regional transmission is averaged over clear and shaded ground.

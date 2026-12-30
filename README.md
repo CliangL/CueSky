@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载正式版](https://github.com/CliangL/CueSky/releases/latest) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> [CueSky 0.1.9](https://github.com/CliangL/CueSky/releases/tag/v0.1.9) · 飞牛安装号 1.0.30 · [升级说明](community/UPGRADE.md)
+> [CueSky 0.1.10](https://github.com/CliangL/CueSky/releases/tag/v0.1.10) · 飞牛安装号 1.0.31 · [升级说明](community/UPGRADE.md)
 
 CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。把常用网站、家里的服务和今天的待办放在一起。选一座城市，桌面上的日出、雨雪和星空就跟着当地的时间与天气变化，河湾两岸也会随季节换色。
 
@@ -117,12 +117,12 @@ flowchart TD
 
 [发行版 Compose](community/compose.release.yaml) · [源码构建](community/compose.yaml) · [配置目录挂载](community/compose.config.yaml) · [数据持久化](community/SERVER.md#桌面配置目录与账号数据库)
 
-发行版内置雪山，江南可选装。开启官方壁纸更新后，可自动下载与当前版本配套的「暮色江湾」四季版，保留当前桌面。纯源码构建使用几何样例。本页对应 CueSky 0.1.9 源码。以下命令安装已发布的稳定版（Linux `amd64` / `arm64`）。
+发行版内置雪山，江南可选装。开启官方壁纸更新后，可自动下载与当前版本配套的「暮色江湾」四季版，保留当前桌面。纯源码构建使用几何样例。本页对应 CueSky 0.1.10 源码。以下命令安装已发布的稳定版（Linux `amd64` / `arm64`）。
 
 需要 NAS 曲库或照片轮播时，执行到 `cd CueSky` 后，改用[媒体文件夹指南](#关联音乐和照片文件夹)中的启动命令。
 
 ```sh
-release=v0.1.9
+release=v0.1.10
 git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
@@ -211,6 +211,12 @@ Docker 和 Node.js 管理员也可以启用内置[只读监控](community/SERVER
 请核对[发行镜像版本](community/UPGRADE.md)，在「壁纸与天气」检查更新。下载由安装主机发起。若 NAS 连接不上下载源，可通过[壁纸中心](community/gallery/README.md)导入已取得的官方壁纸文件。
 
 ## 更新日志
+
+### v0.1.10
+
+1. 壁纸会根据设备负载自动调节画质。优先复用光照计算，负载持续偏高时再减少云层和反射采样，恢复流畅后逐步恢复细节。桌面保留原图和输出分辨率。
+2. 加快三张壁纸首次出现动态画面的速度，改善部分 Windows 核显的兼容性、大雨和车流播放的流畅度。
+3. 飞牛版会自动复查暂时不可读的音乐子目录。新增供目录所有者选用的权限继承工具，帮助读取新导入的专辑和歌词。详见[飞牛说明](fnos/README.md)。
 
 ### v0.1.9
 

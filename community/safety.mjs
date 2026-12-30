@@ -11,7 +11,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "54a46edbb654d704e7c0bb73e272f33849dcebf0ba4d460c1268b639301aecf4";
+  "dbd6b24b20ed1a13d4172413ef7f74d6d4244e170977373907bf1db3fae4cec1";
 const pins = {
   "community/gallery/samples.json":
     "e8c2a266b00c6c7dff07a9972ac6388039f9ad39ec611d097272ccb496b63d3d",
@@ -161,7 +161,7 @@ const permitted = [
   /^community\/rights\/(?:audit(?:\.test)?\.mjs|README\.md|credits\.txt)$/,
   /^dist\/(?:index\.html|_worker\.js|credits\.txt|LICENSE\.txt|NOTICE\.txt)$/,
   /^dist\/assets\/city-(?:atlas|schedule)-[\w-]{8}\.js$/,
-  /^fnos\/(?:Dockerfile|build-native\.py|test_acceptance\.py|acceptance\.py|test-native\.sh|smoke\.mjs|README\.md|manifest)$/,
+  /^fnos\/(?:Dockerfile|build-native\.py|music_acl\.py|test_acceptance\.py|acceptance\.py|test-native\.sh|smoke\.mjs|README\.md|manifest)$/,
   /^fnos\/(?:config\/(?:privilege|resource)|app\/ui\/config|wizard\/(?:install|upgrade|uninstall|config))$/,
   /^fnos\/cmd\/(?:main|install_init|install_callback|upgrade_init|upgrade_callback|uninstall_init|uninstall_callback|config_init|config_callback)$/,
   /^dist\/assets\/(?:alpine-source|assets|cityDirectory|city-lights|scene-player|road-pass|light-catalog|cloud-irradiance|cloud-state|rainfall|data|index|landscape|material|numeric-worker|regions|river-wave|river-material|river-bank|Reflector|photo-segment|photo-surfaces|waves|identity|season-assets|sky-tables|cloud-volume|season-player|segment|sky-light|surface-player|smoke|stars|storm-deck|twilight|weatherScene)-[\w-]{8}\.(?:js|css)$/,

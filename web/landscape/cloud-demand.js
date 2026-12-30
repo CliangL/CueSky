@@ -16,7 +16,7 @@ export async function prepareVolume(profile,c){
   if(c?.sun && c?.moon && !requiresVolume(c,cloudModel(profile,c)))return {};
   return {initial:await load().catch(()=>null)};
 }
-export function volumeSlot({gl,own,scope,dispose,demand,clouds}){
+export function volumeSlot({gl,own,scope,dispose,demand,clouds,bounded}){
   const tx=gl.TEXTURE_2D;
   const blank=own("Texture");
   function reset(){
@@ -28,7 +28,7 @@ export function volumeSlot({gl,own,scope,dispose,demand,clouds}){
   gl.texParameteri(tx,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
   function allocate({lib,data},hot){
     return scope((owner,program)=>{
-      const volume=lib.cloudVolume(gl,owner,program,data);
+      const volume=lib.cloudVolume(gl,owner,program,data,bounded);
       if(hot)volume.prepare();
       return volume;
     });
@@ -50,7 +50,7 @@ export function volumeSlot({gl,own,scope,dispose,demand,clouds}){
       if(active)active.bind();else reset();
       return changed;
     },
-    draw(u){active?.draw(u);},
+    draw(u){active?.draw(u,!!u.reducedAir);},
     stormCells(...args){return active?.stormCells(...args)??[];},
   };
 }

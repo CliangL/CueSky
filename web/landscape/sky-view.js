@@ -1,34 +1,18 @@
-// One skydome evaluation before aperture coverage. Attachment 0 is the
+// Skydome before aperture coverage. On bounded drivers the small probes
+// use separate draws to keep the same output layout. Attachment 0 is the
 // displayed sky for Three. Attachment 1 stays on the GPU, before exposure.
 // Like the environment target, GL row 0 is the TOP of the uncropped image.
 // Across contexts use RGBA8 display colours, flipY=false, uv=(x,y/horizon).
 // Optional attachment 2 samples the unobserved upper hemisphere for
 // facade reflections. Longitude increases to camera right; row 0 is up.
-export function createSkyView(
-  gl,
-  own,
-  program,
-  readback = true,
-  facadeLight = false,
-  riverDome = false,
-  dispose,
-) {
-  const width = 256,
-    height = 72;
-  const data = readback ? new Uint8Array(width * height * 4) : null;
-  const hemisphere =
-    readback && facadeLight
-      ? { width, height, data: new Uint8Array(data.length) }
-      : null;
-  const view = { data, width, height, horizon: 0, version: 0, duskMix: 0 };
-  const frame = own("Framebuffer"),
-    colour = own("Renderbuffer");
-  const render = program(`
-    layout(location=1) out vec4 skyBeforeExposure;
+export function skyViewSource(shareSky, hemisphere) {
+  return `
+    ${shareSky ? "uniform float directSky;" : ""}
+    ${shareSky ? "" : "layout(location=1) out vec4 skyBeforeExposure;"}
     ${
       hemisphere
         ? `
-    layout(location=2) out vec4 facadeSky;
+    ${shareSky ? "" : "layout(location=2) out vec4 facadeSky;"}
     vec3 hemisphereLight(){
       // The facade probe has its own full-sphere longitude.
       float az=(uv.x-.5)*2.*PI, alt=(1.-uv.y)*.5*PI;
@@ -51,15 +35,47 @@ export function createSkyView(
     }
     void main(){
       vec2 p=vec2(uv.x,uv.y*skyHorizon());
+      ${shareSky ? `
+      float weight=1.;
+      ${hemisphere ? "if(directSky>2.5){frag=vec4(hemisphereLight(),1.);return;}" : ""}
+      if(directSky==1.){
+        p=uv;
+        weight=photoSkyArea(p);
+        if(weight<=.001) discard;
+      }` : ""}
       vec3 sky=skydome(p);
-      skyBeforeExposure=vec4(sky,1.);
+      ${shareSky ? "if(directSky>.5){frag=vec4(weight*sky,step(1.5,directSky));return;}" : "skyBeforeExposure=vec4(sky,1.);"}
       #ifdef SCENE_LIGHTING
         frag=vec4(sceneExposure(sky),1.);
       #else
         frag=vec4(nightExposure(sky),1.);
       #endif
-      ${hemisphere ? "if(duskMix()>0.) facadeSky=vec4(hemisphereLight(),1.);" : ""}
-    }`);
+      ${hemisphere && !shareSky ? "if(duskMix()>0.) facadeSky=vec4(hemisphereLight(),1.);" : ""}
+    }`;
+}
+
+export function createSkyView(
+  gl,
+  own,
+  program,
+  readback = true,
+  facadeLight = false,
+  riverDome = false,
+  dispose,
+  shareSky = false,
+) {
+  const width = 256,
+    height = 72;
+  const data = readback ? new Uint8Array(width * height * 4) : null;
+  const hemisphere =
+    readback && facadeLight
+      ? { width, height, data: new Uint8Array(data.length) }
+      : null;
+  const view = { data, width, height, horizon: 0, version: 0, duskMix: 0 };
+  const frame = own("Framebuffer"),
+    colour = own("Renderbuffer");
+  const single = shareSky && own("Framebuffer");
+  const render = program(skyViewSource(shareSky, hemisphere));
   let last = -Infinity,
     weather,
     raw,
@@ -118,10 +134,9 @@ export function createSkyView(
     }
   }
 
-  // Only recurring stable samples can use the previous CPU observation.
-  // The river always receives the current GPU attachment. Never defer the
-  // first frame, a manual jump, a changed light or a twilight boundary. At steady
-  // dusk read the two observations in one transaction, under one fence.
+  // Only stable samples may use the previous CPU observation. During
+  // startup on a slow driver keep the poster until the first observation
+  // arrives, without stalling the UI. At dusk both views share one fence.
   let transfer, paired, fence, sampled = -Infinity, interval = 500;
   const pair = hemisphere ? new Uint8Array(data.byteLength * 2) : null;
   let pendingAt = 0, tail, drainAt = 0, nextRead = Infinity;
@@ -217,7 +232,8 @@ export function createSkyView(
       view.duskMix > 0 === dusk > 0 &&
       now >= last;
     if (stable && now - last < 500) return;
-    const defer = dispose && readCPU && stable && !budget.reduced && !budget.quiet;
+    const initial = shareSky && !targets && dispose && readCPU && !budget.reduced;
+    const defer = initial || (dispose && readCPU && stable && !budget.reduced && !budget.quiet);
     if (!defer) cancel();
     else if (now - sampled < interval || fence) readCPU = false;
     if (readCPU) sampled = now;
@@ -245,7 +261,7 @@ export function createSkyView(
             gl.COLOR_ATTACHMENT0,
             gl.COLOR_ATTACHMENT1,
             gl.COLOR_ATTACHMENT2,
-          ].slice(0, count),
+          ].slice(0, shareSky ? 1 : count),
         );
         if (
           gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
@@ -254,7 +270,21 @@ export function createSkyView(
         targets = count;
       }
       gl.viewport(0, 0, width, height);
-      render(u);
+      render(shareSky ? { ...u, directSky: 0 } : u);
+      // ANGLE can compile the entire dome again on the first draw with a
+      // different number of colour targets. Use one output for every draw
+      // on constrained drivers. Only the two tiny probes need extra draws.
+      // Keep the original frame attachments for the paired PBO read below.
+      if (single && count > 1) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, single);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, raw, 0);
+        render({ ...u, directSky: 2 });
+        if (count === 3 && readCPU) {
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, facadeBuffer);
+          render({ ...u, directSky: 3 });
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      }
       if (defer && readCPU) {
         const allocate = !transfer;
         transfer ??= own("Buffer");
@@ -298,9 +328,9 @@ export function createSkyView(
         }
       }
       if (gl.isContextLost()) return;
-      if (readCPU && data[3] !== 255) throw Error("Sky sample read failed");
+      if (readCPU && !asyncRead && data[3] !== 255) throw Error("Sky sample read failed");
       if (hemisphere) {
-        if (dusk > 0 && hemisphere.data[3] !== 255)
+        if (!asyncRead && dusk > 0 && hemisphere.data[3] !== 255)
           throw Error("Hemisphere sample read failed");
         view.facade = dusk > 0 ? hemisphere : null;
       }
@@ -316,6 +346,17 @@ export function createSkyView(
       if ((readCPU && !asyncRead) || !readback) view.version++;
       last = now;
       weather = budget.weather;
+      if (initial && asyncRead) {
+        gl.flush();
+        view.pending = () => {
+          collect();
+          if (fence) return true;
+          delete view.pending;
+          if (!view.version) last = -Infinity;
+          return false;
+        };
+        return false;
+      }
     } finally {
       if (pack || defer) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
@@ -324,5 +365,8 @@ export function createSkyView(
       gl.useProgram(shader);
     }
   }
-  return { view, update, bind, collect, submitted, ready, approaching };
+  // Reuse the large skydome program for a full-resolution aperture. Only
+  // attachment 0 is active there. Metering retains its own projection.
+  const drawSky = shareSky ? u => render({ ...u, directSky: 1 }) : null;
+  return { view, update, bind, collect, submitted, ready, approaching, drawSky };
 }

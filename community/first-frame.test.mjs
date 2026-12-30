@@ -32,6 +32,11 @@ function mount(t, revision = 'current') {
   const dispose = watchFirstFrame(root, scene, world, image, true, false, revision);
   return {
     root: root.dataset, dispose, tick: ms => t.mock.timers.tick(ms),
+    native(key) {
+      world.dataset = { prelight: 'active' };
+      world.previousElementSibling = { isConnected: true, dataset: { revision: key, prelight: 'native' } };
+      notify?.();
+    },
     finish: () => root.dispatchEvent(Object.assign(new Event('transitionend'), {
       pseudoElement: '::after', propertyName: 'opacity',
     })),
@@ -95,6 +100,17 @@ test('switching scenes revokes old poster callbacks and fallback timers', t => {
   h.lost(); h.finish(); h.tick(50000);
   assert.deepEqual(h.root, { sunrise: 'new' });
   assert(!h.watching());
+});
+
+test('only a drawn native frame of the current revision may dismiss the poster early', t => {
+  const h = mount(t, 'next');
+  h.native('current');
+  h.tick(1); h.tick(1);
+  assert.deepEqual(h.root, { sunrise: '' });
+  h.native('next');
+  h.tick(1); h.tick(1);
+  assert.deepEqual(h.root, { sunrise: 'leaving', opening: '' });
+  h.dispose();
 });
 
 test('a stale revision cannot dismiss the current poster', t => {

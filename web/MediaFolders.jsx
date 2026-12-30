@@ -79,6 +79,18 @@ export function useMediaLibrary(kind, active, card = "") {
     };
   }, [active, refresh]);
 
+  // An imported album may miss the owner's one-minute ACL check. Give the
+  // music card one extra scan per blocked period, even with Settings closed.
+  const incompleteMusic = kind === "music" && !!data?.fnos &&
+    data.folders.some(f => f.active && !f.revoked && f.skipped > 0);
+  useEffect(() => {
+    if (!active || !incompleteMusic) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden && !reading.current && !writing.current) refresh(true);
+    }, 75000);
+    return () => clearTimeout(timer);
+  }, [active, incompleteMusic, refresh]);
+
   async function change(body, propagate = false) {
     if (writing.current) return false;
     writing.current = true;
@@ -420,7 +432,8 @@ function MusicFolders({ m }) {
       <small>在飞牛「文件管理」右键音乐根目录，进入「详细信息 → 权限」。为应用 CueSky 允许读取和遍历，应用范围选当前文件夹、子文件夹和文件。返回后自动复核。</small>
       <details>
         <summary>已有授权，仍有子目录或文件不可读？</summary>
-        <small>请检查子级是否禁用继承或存在单独的拒绝规则。专用音乐目录可由管理员核对后在根目录「权限 → 高级」选择「重置子级权限」。这会改变下级原有权限，混合用途目录请勿直接重置。</small>
+        <small>新专辑可能关闭了权限继承。CueSky 会自动复查。请保留其他应用的权限和单独的拒绝规则。</small>
+        <small>经常导入这类专辑时，目录所有者可按飞牛版说明启用 music_acl.py，自动给 CueSky 补充只读权限。</small>
         <small>部分 Docker 目录使用 POSIX 权限，需由管理员或文件产生方统一允许应用账号遍历目录、读取媒体。请同时检查新文件的默认权限。</small>
         <small>可在飞牛帮助中心查阅《文件权限如何设置和生效？》。</small>
       </details>

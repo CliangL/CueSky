@@ -4,7 +4,7 @@ import march from "./cloud-march.glsl?raw";
 
 // Units 0/1 can hold either the cloud volumes or the 3D display LUTs.
 // Unit 13 is shared with the wave FFT, which finishes before this pass.
-export function cloudVolume(gl, own, program, inputs) {
+export function cloudVolume(gl, own, program, inputs, bounded = false) {
   const render = program(media + "\n" + march);
   const atlas = own("Texture"),
     field = own("Texture"),
@@ -12,7 +12,9 @@ export function cloudVolume(gl, own, program, inputs) {
   const dst = gl.FRAMEBUFFER,
     tx = gl.TEXTURE_2D;
   // Cloud rays are sampled in normalized UVs, independent of land detail.
-  const width = mobileViewport() ? 1024 : 1536, height = width;
+  const nativeSize = mobileViewport() ? 1024 : 1536;
+  const reducedSize = 768;
+  let width = bounded ? reducedSize : nativeSize, height = width;
   function bind(texture = atlas) {
     gl.activeTexture(gl.TEXTURE0 + 13);
     gl.bindTexture(tx, texture);
@@ -48,7 +50,7 @@ export function cloudVolume(gl, own, program, inputs) {
     gl.generateMipmap(tx);
     gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     bind();
-    gl.texStorage2D(tx, 1, gl.RGBA8, width, height);
+    gl.texImage2D(tx, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(tx, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(tx, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -91,7 +93,7 @@ export function cloudVolume(gl, own, program, inputs) {
         : [];
     });
   }
-  function draw(u) {
+  function draw(u, economy = false) {
     const [, low, mid, high] = u.cover;
     span = low > 0.001 ? Math.max(0.15, u.skyLens[0] + 0.067) : 0;
     if (
@@ -110,6 +112,14 @@ export function cloudVolume(gl, own, program, inputs) {
       // sampled as repeating noise cuts a bright seam at the volume origin.
       bindVolume(0);
       bindVolume(1);
+      // Keep the full 3D density, march, wind and optical model. Only
+      // the intermediate angular image follows the frame budget.
+      const size = economy ? reducedSize : nativeSize;
+      if (size !== width) {
+        bind();
+        width = height = size;
+        gl.texImage2D(tx, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      }
       bind(field);
       gl.bindFramebuffer(dst, fb);
       gl.viewport(0, 0, width, height);

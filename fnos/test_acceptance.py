@@ -11,6 +11,7 @@ from unittest.mock import patch
 import runpy
 from tempfile import TemporaryDirectory
 import json
+import music_acl
 from pathlib import Path
 from acceptance import CHECKS, check_desktop, desktop_entry, digest, fields, inventory, verify_record
 
@@ -96,6 +97,9 @@ class RuntimeTest(unittest.TestCase):
                 self.assertIn('version=' + version, manifest)
                 self.assertEqual([s for s in manifest if s.startswith('platform=')], ['platform=' + platform])
                 self.assertEqual((dest / 'server.mjs').read_bytes(), file.read_bytes())
+                helper = stage / 'app/music_acl.py'
+                self.assertEqual(digest(helper), digest(BASE / 'music_acl.py'))
+                self.assertEqual(helper.stat().st_mode & 0o777, 0o644)
             file.write_text('stale')
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
                 native['stage_runtime']('arm', root, base / 'mixed', expected)
@@ -148,6 +152,94 @@ class RuntimeTest(unittest.TestCase):
         self.assertIn('候选升级序号 ' + number, guide)
         for platform in native['RUNTIMES']:
             self.assertIn(f'CueSky-{number}-{platform}.fpk', guide)
+
+
+class MusicAclTest(unittest.TestCase):
+    def test_root_authorization_and_read_only_profile(self):
+        uid = 123
+        grant = '<allow> uid:123 permset:rxaec inherit:self,file,dir'
+        self.assertTrue(music_acl.authorized([grant], uid))
+        for entries in ([], [grant.replace('123', '1234')], [grant.replace('rx', 'r')],
+                        [grant.replace(',file', '')], [grant, '<deny> everyone permset:r']):
+            self.assertFalse(music_acl.authorized(entries, uid))
+        self.assertEqual([rule for rule, _ in music_acl.profile(uid, True)],
+                         ['a:u:123:rxaec:sd', 'a:u:123:raec:f'])
+        self.assertEqual(music_acl.profile(uid, False)[0][0], 'a:u:123:raec:s')
+
+    def test_parser_rejects_deny_and_unexpected_format(self):
+        def parsed(text):
+            body = 'Type: Trim-ACL\n\x1b[1mTrimACL Aces:\x1b[0m\n' + text
+            with patch.object(music_acl, 'command', return_value=body.encode()):
+                return music_acl.rules(10)
+        rows = music_acl.expected(123, True, 0)
+        self.assertEqual(parsed('1 ' + rows[0] + '\n2 ' + rows[1]), rows)
+        self.assertFalse(music_acl.authorized(parsed('1 <allow> uid:123 permset:rx inherit:self,file,dir\n'
+                                                   '* <deny> everyone permset:r'), 123))
+        with self.assertRaises(ValueError):
+            parsed('2 <unknown>')
+
+    def test_recursive_import_conflicts_and_undo(self):
+        # Use real directories and descriptors. Model only the fnOS kernel/CLI boundary.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            album = root / 'album'
+            denied = root / 'blocked'
+            hidden = root / '.hidden'
+            other = root / 'other'
+            for folder in (album, denied, hidden, other):
+                folder.mkdir()
+            (denied / 'private.mp3').touch()
+            (hidden / 'hidden.wav').touch()
+            (other / 'readme.txt').touch()
+            (other / 'link').symlink_to(denied)
+            os.link(denied / 'private.mp3', other / 'duplicate.mp3')
+            uid = 123
+            rows = {p: music_acl.expected(uid, True, 0) for p in (album, denied, hidden, other)}
+            rows[denied].insert(0, '<deny> everyone permset:rx')
+            rows[root] = ['<allow> uid:123 permset:rx inherit:self,file,dir']
+            data = dict(uid=uid, root=str(root), managed={})
+            writes = []
+
+            def run(undo=False):
+                paths = {p.lstat().st_ino: p for p in [root, *root.rglob('*')]}
+                def path(fd):
+                    return paths[os.fstat(fd).st_ino]
+                def command(fd, cli, action, *args):
+                    self.assertEqual(cli, music_acl.TRIM)
+                    p = path(fd)
+                    writes.append(p)
+                    if action == '-m':
+                        rows[p].insert(-1, dict(music_acl.profile(uid, p.is_dir()))[args[0]])
+                    else:
+                        self.assertRegex(action, r'^-x[23]$')
+                        rows[p].pop(int(action[-1])-1)
+                def acl(fd):
+                    return str(rows[path(fd)]) if path(fd) in rows else None
+                with patch.object(os, 'O_PATH', getattr(os, 'O_PATH', 0), create=True), \
+                     patch.object(os, 'readlink', lambda name: str(path(int(name.split('/')[-1])))), \
+                     patch.multiple(music_acl, mount=lambda fd: 1, digest=acl, save=lambda _: None,
+                                    rules=lambda fd: rows[path(fd)], command=command), \
+                     music_acl.opened(root, True) as fd:
+                    job = music_acl.Library(data, fd, undo)
+                    job.visit(fd, str(root), 0)
+                    self.assertEqual(job.counts['errors'], 0)
+                    return job.counts
+
+            self.assertEqual(run()['added'], 0)
+            (album / 'track.FLAC').touch()
+            self.assertEqual(run()['added'], 1)
+            self.assertEqual(run()['added'], 0)
+            lyric = album / 'track.lrc'
+            lyric.touch()
+            rows[lyric] = music_acl.expected(uid, False, 0)
+            self.assertEqual(run()['added'], 1)
+            self.assertEqual(writes, [album, album, lyric])
+            # An owner withdrawing a child grant must never trigger a re-grant.
+            rows[lyric] = music_acl.expected(uid, False, 0)
+            self.assertEqual(run()['added'], 0)
+            self.assertEqual(run(True)['restored'], 1)
+            self.assertEqual(rows[album], music_acl.expected(uid, True, 0))
+            self.assertEqual(writes, [album, album, lyric, album, album])
 
 
 class AcceptanceTest(unittest.TestCase):

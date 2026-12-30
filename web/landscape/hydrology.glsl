@@ -262,12 +262,18 @@ vec3 lake(vec2 p,vec3 src,float safe,vec2 pixel,float cloud){
   const bool still=true,mirror=true,calibrated=true;
 #else
 vec3 lake(vec2 p,vec3 src,float safe,vec2 pixel){
+#ifdef BOUNDED_LAKE
+  // The split pass is selected only for a panoramic lake with the
+  // calibrated optical atlas. Prune the unused generic water path.
+  const bool still=true,mirror=true,calibrated=true;
+#else
   bool still=habitat.y>.5;
   bool mirror=still && features.x>.5 && habitat.z<.5;
 #ifdef PHOTO_BASIN
   bool calibrated=mirror && calibration.z>.5;
 #else
   bool calibrated=mirror && skyLens.z>.5;
+#endif
 #endif
 #endif
 #ifdef SEASON_PHOTO

@@ -23,6 +23,39 @@ const { checkGeometry, createPhotoSurfaces } =
   await import("../web/landscape/photo-surfaces/index.js");
 test.after(() => raw.deregister());
 
+test("early program links are consumed once by matching source and context only", async () => {
+  const { linkQueue } = await import("../web/landscape/gpu.js");
+  const linked = [], released = [];
+  const gl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2,
+    isContextLost: () => false,
+    createProgram: () => ({}),
+    createShader: type => ({ type }),
+    shaderSource(shader, code) { shader.code = code; },
+    compileShader() {},
+    attachShader(ptr, shader) { ptr[shader.type] = shader.code; },
+    linkProgram(ptr) { linked.push(ptr); },
+    deleteShader() {},
+    deleteProgram(ptr) { released.push(ptr); },
+  };
+  const queue = linkQueue(gl);
+  queue.add("day", "receiver");
+  queue.add("day", "receiver");
+  queue.add("dusk", "receiver");
+  assert.equal(linked.length, 2);
+  const source = linked[0][gl.FRAGMENT_SHADER];
+  assert.match(source, /dayreceiver$/);
+  assert.equal(queue.take({}, source), undefined);
+  assert.equal(queue.take(gl, source + "changed"), undefined);
+  assert.equal(queue.take(gl, source), linked[0]);
+  assert.equal(queue.take(gl, source), undefined);
+  queue.close();
+  queue.add("late", "receiver");
+  queue.close();
+  assert.equal(linked.length, 2);
+  assert.deepEqual(released, [linked[1]]);
+});
+
 const source = "0".repeat(64),
   revision = "1".repeat(64);
 const map = {
@@ -498,6 +531,30 @@ test("the room and camera reallocate the live texture only on a backing-size cha
     assert.equal(upload(), resize);
     assert.deepEqual(events.slice(start), resize && !first ? ["dispose","upload"] : ["upload"]);
   }
+});
+
+test("bounded startup queues both dusk observations and preserves the full aperture", () => {
+  let ready=false, reads=0, flushes=0;
+  const modes=[], gl=new Proxy({
+    VIEWPORT:1, FRAMEBUFFER_COMPLETE:2, TIMEOUT_EXPIRED:3, WAIT_FAILED:4,
+    getParameter(k){return k===1 ? [0,0,1280,720] : null;},
+    checkFramebufferStatus:()=>2, isContextLost:()=>false,
+    flush(){flushes++;},
+    readPixels(...a){assert.equal(typeof a.at(-1),"number");reads++;},
+    fenceSync:()=>({}), clientWaitSync:()=>ready?5:3,
+    getBufferSubData(target,offset,data){data[3]=data[data.length/2+3]=255;},
+  },{get:(o,k)=>o[k]??(()=>{})});
+  const sample=createSkyView(gl,k=>k,()=>u=>modes.push(u.directSky),true,true,true,[],true);
+  const u={climate:[0,0,0,0],features:[0,1],skyLens:[.5,60],skyCamera:[1],camera:[1,.5],duskState:[1]};
+  assert.equal(sample.update(u,{now:0},true),false);
+  assert.equal(sample.view.pending(),true);
+  assert.deepEqual([reads,flushes,sample.view.version],[2,1,0]);
+  ready=true;
+  assert.equal(sample.view.pending(),false);
+  assert.equal(sample.view.pending,undefined);
+  assert.equal(sample.view.version,1);
+  sample.drawSky(u);
+  assert.deepEqual(modes,[0,2,3,1]);
 });
 
 test("a busy transfer never stalls stable sky rendering or survives a relight", () => {

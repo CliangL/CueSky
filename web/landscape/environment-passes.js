@@ -7,8 +7,8 @@ export function environmentPasses(gl, own, program, surface) {
   const receive = program("#define AIR_RECEIVER\n" + surface);
   const scratch = own("Texture"), frame = own("Framebuffer");
   const tx = gl.TEXTURE_2D, fb = gl.FRAMEBUFFER;
-  let width, height;
-  return (uniforms, w, h, region) => {
+  let width, height, scaled;
+  return (uniforms, w, h, region, reduced = false) => {
     // Slot 12 is the river map in the following water pass. Neither
     // environment program reads that map. Restore it even after errors.
     gl.activeTexture(gl.TEXTURE0 + 12);
@@ -19,19 +19,41 @@ export function environmentPasses(gl, own, program, surface) {
     const clipped = region === undefined ? gl.isEnabled(gl.SCISSOR_TEST) : !!region;
     const box = region === undefined ? gl.getParameter(gl.SCISSOR_BOX) : region;
     const [x, bottom, span, extent] = clipped ? box : [0, 0, w, h];
-    const rows = Math.min(256, h);
+    // Only radiance and soft shadows are band-limited. The receiver,
+    // aperture, surface normals and silhouettes keep the source grid.
+    const cols = reduced ? Math.ceil(w / 3) : w;
+    const rows = reduced ? Math.ceil(h / 3) : Math.min(256, h);
+    uniforms.reducedAir = Number(reduced);
     try {
       gl.bindTexture(tx, scratch);
-      if (w !== width || rows !== height) {
-        gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(tx, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texImage2D(tx, 0, gl.RGBA32F, w, rows, 0, gl.RGBA, gl.FLOAT, null);
+      if (cols !== width || rows !== height || reduced !== scaled) {
+        const filter = reduced ? gl.LINEAR : gl.NEAREST;
+        gl.texParameteri(tx, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(tx, gl.TEXTURE_MAG_FILTER, filter);
+        gl.texParameteri(tx, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(tx, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(tx, 0, reduced ? gl.RGBA16F : gl.RGBA32F, cols, rows, 0,
+          gl.RGBA, reduced ? gl.HALF_FLOAT : gl.FLOAT, null);
         gl.bindFramebuffer(fb, frame);
         gl.framebufferTexture2D(fb, gl.COLOR_ATTACHMENT0, tx, scratch, 0);
         if (gl.checkFramebufferStatus(fb) !== gl.FRAMEBUFFER_COMPLETE)
           throw Error("Atmosphere buffer unavailable");
-        width = w;
+        width = cols;
         height = rows;
+        scaled = reduced;
+      }
+      if (reduced) {
+        // Shade all sky directions, including a one-tap halo across any
+        // coverage discontinuity. Never interpolate with masked black.
+        gl.disable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(fb, frame);
+        gl.viewport(0, 0, cols, rows);
+        rays(uniforms);
+        gl.bindFramebuffer(fb, target);
+        gl.viewport(0, 0, w, h);
+        if (clipped) gl.enable(gl.SCISSOR_TEST);
+        receive(uniforms);
+        return;
       }
       // 15 MiB at 3840px. Even-height strips preserve 2x2 derivatives.
       gl.enable(gl.SCISSOR_TEST);
@@ -53,7 +75,8 @@ export function environmentPasses(gl, own, program, surface) {
       gl.bindFramebuffer(fb, target);
       gl.viewport(0, 0, w, h);
       if (box) gl.scissor(...box);
-      if (!clipped) gl.disable(gl.SCISSOR_TEST);
+      if (clipped) gl.enable(gl.SCISSOR_TEST);
+      else gl.disable(gl.SCISSOR_TEST);
     }
   };
 }

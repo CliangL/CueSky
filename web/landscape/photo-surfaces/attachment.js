@@ -57,6 +57,7 @@ export async function riverAttachment(map, data, bytes) {
       ].join("\n");
       return {
         ...graph,
+        riverRange: [r.y, r.rows * 8],
         riverOptics: prefix,
         channelAtlas: { pixels, width: t.width, height: t.height, spans: r.spans },
       };

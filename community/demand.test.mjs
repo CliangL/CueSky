@@ -9,7 +9,64 @@ import { requiresVolume } from "../web/landscape/cloud-demand.js";
 import { receiverInset } from "../web/landscape/photo-surfaces/coverage.js";
 import { weatherPacing, windowPaintTask } from "../web/weatherTiming.js";
 import { lakeQueue } from "../web/landscape/lake-queue.js";
-import { photoWindow, environmentBand, mobileBackdrop, mobileSceneRatio, mobileTargets, wallpaperRatio, outputSize } from "../web/landscape/plan.js";
+import { adapterProfile, boundedPrograms, passes, particleRatio, photoWindow, environmentBand, mobileBackdrop, mobileSceneRatio, mobileTargets, wallpaperRatio, outputSize } from "../web/landscape/plan.js";
+import { motionRows } from "../web/landscape/road-backdrop.js";
+
+test("only the affected desktop backends need the bounded shader before timing is available", () => {
+  const check = (renderer, os = "Windows NT 10.0") => boundedPrograms({
+    getExtension: () => renderer && {}, getParameter: () => renderer,
+  }, os);
+  assert.ok(check("ANGLE (Intel, Intel(R) Iris(R) Plus Graphics 655 Direct3D11)"));
+  assert.ok(check("ANGLE (Intel, UHD Graphics 620 D3D11)"));
+  assert.ok(check(null));
+  assert.ok(!check("ANGLE (Intel, Iris Xe Graphics Direct3D11)"));
+  assert.ok(!check("ANGLE (NVIDIA, NVIDIA GeForce D3D11)"));
+  assert.ok(check("ANGLE (Intel, Iris Plus Graphics 655 Vulkan)"));
+  assert.ok(!check(null, "Macintosh"));
+});
+
+test("economy refreshes light on edits and leaves the desktop scene native", () => {
+  const full = [3840,2160];
+  assert.deepEqual(mobileTargets(full,true,true,.59), {light:[1280,720], scene:full});
+  const schedule = passes();
+  const tick = (now, edit) => schedule({now, size:full, lightDir:[0,0,1,0],
+    weather:"clear", economy:true, paired:true, quality:.59, ...edit}).environment;
+  assert.ok(tick(0));
+  assert.ok(!tick(35));
+  assert.ok(!tick(80));
+  assert.ok(tick(200));
+  assert.ok(tick(201, {force:true}));
+  assert.ok(tick(202, {lightDir:[1,0,0,0]}));
+  assert.ok(tick(203, {lightDir:[1,0,0,0],weather:"fog"}));
+});
+
+test("heavy weather reuses light, never stale controls or lower resolution masters", () => {
+  const size = [2560, 1440];
+  const schedule = passes();
+  const tick = (now, force = false) => schedule({now, size, lightDir:[0,0,1,0],
+    weather:"storm", economy:true, constrained:true, quality:.6, force}).environment;
+  assert.ok(tick(0));
+  assert.ok(!tick(244));
+  assert.ok(tick(245));
+  assert.ok(tick(246, true));
+  assert.equal(particleRatio(...size, 2, .6, false), 2);
+  assert.equal(particleRatio(800, 600, 1, .6, true), 1);
+  assert.equal(particleRatio(...size, 1, .6, true), Math.sqrt(1152000 / (2560 * 1440)));
+  assert.deepEqual(outputSize(...size, wallpaperRatio(...size, .6, 1, false)), size);
+});
+
+test("motion rows include cropped river and traffic with upright master coordinates", () => {
+  const rows = (river, lamps, crop = [0,0,1,1]) =>
+    motionRows(1024, crop, [2048,1024], river, lamps);
+  assert.deepEqual(rows([512,128]), [374,148]);
+  assert.deepEqual(rows([512,128], {dayBounds:[10,768,40,16]}), [206,316]);
+  assert.deepEqual(rows([512,128], null, [0,.25,1,.5]), [238,292]);
+  assert.deepEqual(rows([0,64]), [950,74]);
+  assert.deepEqual(rows([960,64]), [0,74]);
+  assert.equal(rows([768,32], null, [0,0,1,.5]), null);
+  assert.equal(rows([0,1024]), null);
+  assert.equal(rows(null), null);
+});
 
 test("touch views cap wallpaper pixels only and retain vertical reflection coverage", () => {
   const size = (w,h,q=1) => outputSize(w,h,wallpaperRatio(w,h,q,3,true));
@@ -301,14 +358,78 @@ test("desktop load only scales intermediate targets and recovers after stable fr
   const full = [3840, 2160];
   const pace = weatherPacing(() => true, () => false);
   let quality = 1;
-  for (let i = 0; i < 10; i++) quality = pace.observe(1000/30, 60, 40, quality);
-  assert.equal(quality, .59);
+  for (const goal of [1, .78, .59]) {
+    for (let i = 0; i < 5; i++) quality = pace.observe(1000/30, 60, 40, quality);
+    assert.equal(quality, goal);
+    assert.equal(pace.spaced, true);
+  }
   for (const q of [quality, .78, 1]) {
     assert.deepEqual(outputSize(1920, 1080, wallpaperRatio(1920, 1080, q, 2, false)), full);
     assert.deepEqual(mobileTargets(full, true, true, q).scene, full);
   }
-  for (let i = 0; i < 1850; i++) quality = pace.observe(1000/30, 1000/30, 8, quality);
+  for (const goal of [.78, 1, 1]) {
+    for (let i = 0; i < 910; i++) quality = pace.observe(1000/30, 1000/30, 8, quality);
+    assert.equal(quality, goal);
+  }
+  assert.equal(pace.spaced, false);
+});
+
+test("a 4K desktop meeting the 30 Hz budget keeps every spatial sample", () => {
+  const pace = weatherPacing(() => true, () => false);
+  let quality = pace.reset();
+  const tick = 1000 / 30;
+  for (let i=0; i<2000; i++) {
+    quality = pace.observe(tick, i%2 ? 17 : 50, i%2 ? 31 : 2, quality);
+    assert.equal(quality, 1);
+    assert.equal(pace.spaced, false);
+  }
+  // A steady 24 Hz is too slow even if no individual gap exceeds 48 ms.
+  for (let i=0; i<50; i++) quality = pace.observe(tick, 1000/24, 1, quality);
+  assert.equal(pace.spaced, true);
+  assert.ok(quality < 1);
+  for (let i=0; i<3000; i++) quality = pace.observe(tick, i%2 ? 17 : 50, 3, quality);
   assert.equal(quality, 1);
+  assert.equal(pace.spaced, false);
+});
+
+test("sustained pressure and recovery always run, including after a viewport reset", () => {
+  const pace = weatherPacing();
+  for (const modest of [false, true]) {
+    let q = pace.reset(modest);
+    assert.equal(q, modest ? .78 : 1);
+    assert.equal(pace.spaced, modest);
+    for (let i = 0; i < 50; i++) q = pace.observe(1000/30, 80, 40, q);
+    assert.equal(q, .59);
+    for (let i = 0; i < 900; i++) q = pace.observe(1000/30, 1000/30, 3, q);
+    assert.equal(q, 1);
+    assert.equal(pace.spaced, false);
+  }
+});
+
+test("a private GPU keeps compiler safety without a sampling penalty", () => {
+  const gpu = name => adapterProfile({getExtension:()=>name && {},getParameter:()=>name},"Windows");
+  assert.equal(gpu(null), "unknown");
+  assert.equal(gpu("ANGLE (NVIDIA, RTX 4080 Direct3D11)"), "standard");
+  assert.equal(gpu("ANGLE (AMD, Radeon D3D11)"), "standard");
+  const pace = weatherPacing();
+  assert.equal(pace.reset(gpu(null)==="modest"),1);
+  let q=pace.reset(gpu("ANGLE (Intel, Iris Plus 655 Direct3D11)")==="modest");
+  assert.equal(q, .78);
+  for(let i=0;i<760;i++) q=pace.observe(1000/30, i%150===0 ? 71 : 1000/30, 3, q);
+  assert.equal(q,1);
+  assert.equal(pace.spaced,false);
+});
+
+test("temporal reuse at full resolution yields immediately to weather, light or scene changes", () => {
+  const schedule=passes();
+  const draw=(now, extra={})=>schedule({now, size:[3840,2160], spaced:true,
+    quality:1, lightDir:[0,0,1,0], weather:"clear", ...extra}).environment;
+  assert.ok(draw(0));
+  assert.ok(!draw(33));
+  assert.ok(draw(67));
+  assert.ok(draw(70, {weather:"fog"}));
+  assert.ok(draw(72, {weather:"fog",lightDir:[1,0,0,0]}));
+  assert.ok(draw(74,{force:true}));
 });
 
 test("mobile land detail follows the visible crop and backs off before effects", () => {

@@ -113,6 +113,8 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
       uCrop: uniforms.uCrop,
       tDrops: { value: null },
       tExterior: uniforms.uScene,
+      tReference: { value: null },
+      uReuseLight: { value: false },
       uWet: { value: new T.Vector2() },
       uSupport: { value: 0 },
       uLightField: { value: null },
@@ -131,6 +133,8 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
       uniform vec4 uAir;
       ${look ? gradePars : ""}
       uniform sampler2D tLight,uGuide,uPlane,tLow,uZone,uFabric;
+      uniform sampler2D tReference;
+      uniform bool uReuseLight;
       uniform vec4 uCrop;
       ${receiverCoords}
       uniform float uSupport,uGaussian[3];
@@ -217,6 +221,13 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
       void main(){
         ivec2 src=ivec2(gl_FragCoord.xy);
         vec3 c=max(vec3(0.),texelFetch(tLight,src,0).rgb);
+        // All three samples are linear and share the same pixel centre.
+        // Subtract the captured exterior, never the preceding frame.
+        // Thus the correction cannot accumulate or trail a moving car.
+        if(uReuseLight){
+          vec3 change=texelFetch(tExterior,src,0).rgb-texelFetch(tReference,src,0).rgb;
+          c=max(vec3(0.),c+change);
+        }
         vec2 frame=gl_FragCoord.xy/vec2(textureSize(tLight,0));
         vec2 loc=uCrop.xy+vec2(frame.x,1.-frame.y)*uCrop.zw;
         // The daytime guide contains unlit windows. Its local normalisation
@@ -287,7 +298,18 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
     output.uniforms.uEmit.value=field?(field.glow?2:1):0;
   }
   return {
-    render(scene, camera, weight, field, pane) {
+    precompile(scene, camera) {
+      // Compile for the linear light target, not the sRGB presentation pass.
+      renderer.setRenderTarget(target);
+      try { renderer.compile(scene, camera); }
+      finally { renderer.setRenderTarget(null); }
+      // Match FullScreenQuad's position/UV layout so Three can reuse the
+      // linked program when the first full-size frame becomes available.
+      const present = new T.Mesh(new T.PlaneGeometry(2, 2).deleteAttribute("normal"), output);
+      try { renderer.compile(present, camera); }
+      finally { present.geometry.dispose(); }
+    },
+    render(scene, camera, weight, field, pane, reference) {
       let wetPane;
       if (pane) {
         surface ??= rainSurface();
@@ -312,6 +334,13 @@ export function linearDisplay(renderer, uniforms, hasGuide, look, lamps) {
         Math.abs(data.height * crop.y - Math.round(data.height * crop.y)) <
           0.001;
       output.uniforms.uSupport.value = hasGuide && aligned ? weight : 0;
+      output.uniforms.tReference.value = reference ?? null;
+      output.uniforms.uReuseLight.value = !!reference;
+      if (reference) {
+        screen.render(renderer);
+        return { format: "RGBA16F", registeredSupport: output.uniforms.uSupport.value,
+          draws: 1 + (wetPane ? 1 : 0), ...(wetPane && {wetPane}) };
+      }
       renderer.setRenderTarget(target);
       try {
         renderer.render(scene, camera);
@@ -390,12 +419,27 @@ export function opticalTransfer(renderer, gl) {
   // The landscape owns slots 0..15. Weather, seasonal, light and vehicle
   // textures can change while the same camera and program are active.
   const slots = new Array(16);
-  let width, height, codesTarget, linearTarget, direct, directFrames = 0;
+  let width, height, codesTarget, linearTarget, direct, directFrames = 0, reference;
   renderer.resetState();
   gl.bindVertexArray(null);
   return {
     texture: target.texture,
     get directFrames() { return directFrames; },
+    get reference() { return reference; },
+    capture(enabled) {
+      if (!enabled) {
+        reference?.dispose();
+        reference = null;
+        return;
+      }
+      if (!reference) {
+        reference = new T.FramebufferTexture(width, height);
+        reference.colorSpace = T.SRGBColorSpace;
+      }
+      renderer.setRenderTarget(target);
+      try { renderer.copyFramebufferToTexture(reference); }
+      finally { renderer.setRenderTarget(null); }
+    },
     // Use only targets created for this drawing buffer, in this context.
     // Other renderers retain display-space compositing and the copy pass.
     destination(w, h, linear) {
@@ -417,7 +461,7 @@ export function opticalTransfer(renderer, gl) {
       state.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
       state.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     },
-    update() {
+    update(sameExposure = false) {
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
       const resized = w !== width || h !== height;
       if (resized) {
@@ -438,8 +482,12 @@ export function opticalTransfer(renderer, gl) {
       if (written) {
         directFrames++;
         // The external draw bypassed Three's automatic mip generation.
-        renderer.state.bindTexture(gl.TEXTURE_2D, written, gl.TEXTURE0);
-        gl.generateMipmap(gl.TEXTURE_2D);
+        // Moving detail uses level zero. Keep the rough optical pyramid
+        // paired with its lighting capture instead of rebuilding it per car.
+        if (!sameExposure) {
+          renderer.state.bindTexture(gl.TEXTURE_2D, written, gl.TEXTURE0);
+          gl.generateMipmap(gl.TEXTURE_2D);
+        }
       } else {
         renderer.setRenderTarget(target);
         try {
@@ -465,6 +513,7 @@ export function opticalTransfer(renderer, gl) {
       });
     },
     dispose() {
+      reference?.dispose();
       copy.dispose();
       shader.dispose();
       target.dispose();

@@ -74,6 +74,19 @@ export function diskVisibility(zones, w, h, sun, fov, warp) {
   return diskSample(zones, w, h, sun, fov, warp)[0];
 }
 
+export function incidentBrdf() {
+  return [
+    "#define INCIDENT_MATERIAL\n#define pow2 sq\n#define EPSILON 1.e-6\n#define RECIPROCAL_PI (1./PI)",
+    scalar(ShaderChunk.common, "F_Schlick"),
+    scalar(ShaderChunk.lights_physical_pars_fragment, "D_GGX"),
+    scalar(
+      ShaderChunk.lights_physical_pars_fragment,
+      "V_GGX_SmithCorrelated",
+    ),
+    "#undef pow2\n#undef EPSILON\n#undef RECIPROCAL_PI\n",
+  ].join("\n");
+}
+
 export function incidentMaterial(planes, kind, zones, w, h, ior, prepacked) {
   const count = w * h;
   if (
@@ -101,16 +114,7 @@ export function incidentMaterial(planes, kind, zones, w, h, ior, prepacked) {
     w,
     h,
     f0,
-    brdf: [
-      "#define INCIDENT_MATERIAL\n#define pow2 sq\n#define EPSILON 1.e-6\n#define RECIPROCAL_PI (1./PI)",
-      scalar(ShaderChunk.common, "F_Schlick"),
-      scalar(ShaderChunk.lights_physical_pars_fragment, "D_GGX"),
-      scalar(
-        ShaderChunk.lights_physical_pars_fragment,
-        "V_GGX_SmithCorrelated",
-      ),
-      "#undef pow2\n#undef EPSILON\n#undef RECIPROCAL_PI\n",
-    ].join("\n"),
+    brdf: incidentBrdf(),
     aperture: 0,
     roomBeam: 0,
     sunColour: [1, 1, 1],

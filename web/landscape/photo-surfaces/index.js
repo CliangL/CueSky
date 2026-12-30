@@ -11,6 +11,7 @@ import {
 import { surfaceRatios, frameOptics, packViewZones, fitWaterPlane } from "./segment.js";
 import { patch, projected, transmissionPlate } from "./projection.js";
 import aerialShader from "../photo-aerial.glsl?raw";
+export { incidentBrdf } from "./incident.js";
 import { incidentMaterial } from "./incident.js";
 import { readGrade, displayGrade } from "./grade.js";
 import { roomLight, patchWhite, seatRoughness } from "./interior.js";
@@ -171,7 +172,8 @@ export async function createPhotoSurfaces({
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.NoToneMapping;
   // Only the optical residual is filtered. The plate and output stay at native resolution.
-  renderer.transmissionResolutionScale = 0.5;
+  let compact = !!budget?.compact;
+  renderer.transmissionResolutionScale = compact ? .33 : .5;
   if (Math.max(w, h) > renderer.capabilities.maxTextureSize)
     throw Error("Unsupported surface dimensions");
   const sunlight=components.includes("facade") && map.manifest.capabilities.sky
@@ -256,6 +258,7 @@ export async function createPhotoSurfaces({
   const exteriorNeeded = components.some(k => ["facade","fabric","textile","coat"].includes(k));
   const interiorNeeded = components.includes("glazing") || !!sources.behind;
   const pmrem = exteriorNeeded || interiorNeeded ? new T.PMREMGenerator(renderer) : null;
+  let probeSize = compact ? 64 : 128;
   const day = new T.DirectionalLight(0xffffff, 1);
   scene.add(day);
   const distance = g.glazing.distance;
@@ -376,7 +379,7 @@ export async function createPhotoSurfaces({
     const isReceiver = sources.return && stage === interior.stage;
     const far = isReceiver ? Math.max(10, u.roomMax.value.length() + u.roomMin.value.length()) : 10;
     const tex = pmrem.fromScene(stage, 0, 0.1, far, {
-      size: 128,
+      size: probeSize,
       renderTarget: old,
     });
     if (old && old !== tex) old.dispose();
@@ -504,8 +507,8 @@ export async function createPhotoSurfaces({
     mats.push(varnish);
   }
   const mirror = Reflector && new Reflector(mirrorGeo, {
-    textureWidth: Math.ceil(w / 2),
-    textureHeight: Math.ceil(h / 2),
+    textureWidth: Math.ceil(w / (compact ? 3 : 2)),
+    textureHeight: Math.ceil(h / (compact ? 3 : 2)),
     multisample: 0,
     color: 0xbcbcbc,
   });
@@ -561,6 +564,38 @@ export async function createPhotoSurfaces({
       })
     : null;
   if (packed) packed.floor = null;
+  if (budget?.bounded && shared && pmrem && renderer.extensions.has("KHR_parallel_shader_compile")) {
+    // Submit the physical materials while landscape data is still staging.
+    // Their program keys depend on the cube-UV height, not its texels.
+    // The descriptor is never uploaded or sampled. The first bake supplies
+    // the actual illumination before any of these receivers are drawn.
+    const layout = new T.Texture({ height: 4 * probeSize }, T.CubeUVReflectionMapping);
+    const lit = [facade, glass, fabric, varnish, soft].filter(Boolean);
+    try {
+      for (const material of lit) material.envMap = layout;
+      display.precompile(scene, camera);
+      // Three's public cubemap warm-up only links the input conversion.
+      // Queue the actual convolution with the other KHR links on versions
+      // exposing the GGX pass. Keep the normal lazy path on other releases.
+      if (typeof pmrem._setSize === "function" && typeof pmrem._allocateTargets === "function" &&
+          typeof pmrem._compileMaterial === "function" && "_ggxMaterial" in pmrem) {
+        pmrem._setSize(probeSize);
+        const scratch = pmrem._allocateTargets();
+        try {
+          const ggx = pmrem._ggxMaterial;
+          if (compact && ggx?.defines?.GGX_SAMPLES) {
+            // These 64px probes drive only broad secondary reflections.
+            // Normalisation and the low-discrepancy sequence use this same count.
+            ggx.defines.GGX_SAMPLES = Math.min(96, ggx.defines.GGX_SAMPLES);
+            pmrem._compileMaterial(ggx);
+          }
+        } finally { scratch.dispose(); }
+      }
+    } finally {
+      for (const material of lit) material.envMap = null;
+      layout.dispose();
+    }
+  }
   const drawn = new Set(), receivers = new Map();
   let visible = components;
   for (const mesh of scene.children.filter((x) => x.isMesh)) {
@@ -624,6 +659,18 @@ export async function createPhotoSurfaces({
     if (source !== world || gl.isContextLost())
       throw Error("Surface input unavailable");
     const { crop, light, rise, angle, cover, mist, time } = state;
+    // Resizing only on a tier transition keeps the original plate and GL
+    // context. Discard the old probe schedule so all receivers agree.
+    if (compact !== !!state.compact) {
+      compact = !!state.compact;
+      probeSize = compact ? 64 : 128;
+      renderer.transmissionResolutionScale = compact ? .33 : .5;
+      const divisor = compact ? 3 : 2;
+      mirror?.getRenderTarget().setSize(Math.ceil(w / divisor), Math.ceil(h / divisor));
+      nextProbe = 0;
+      stamp = "";
+      last = mirrorTime = -Infinity;
+    }
     if (canvas.width !== source.width || canvas.height !== source.height)
       renderer.setSize(source.width, source.height, false);
     u.uSize.value.set(canvas.width, canvas.height);
@@ -648,7 +695,23 @@ export async function createPhotoSurfaces({
     u.uMatch.value = sky?.beam
       ? u.uDay.value * Math.min(1, light.sceneLight[1] / sky.beam)
       : 0;
-    if (upload() || cropChanged) stamp = "";
+    const sameExposure = state.cacheOptics && state.sameLight && !cropChanged &&
+      stamp && time > lastTime && transfer?.reference;
+    const resized = sameExposure ? transfer.update(true) : upload();
+    if (resized || cropChanged) stamp = "";
+    // A native linear plate can be paired with a snapshot of the same
+    // exterior. Between lighting updates only water and traffic move.
+    // Never carry the residual across camera changes, edits or seeks.
+    const cache = !!(state.cacheOptics && stamp && time > lastTime);
+    const pane = paneBounds ? state.pane : null;
+    const weight = T.MathUtils.clamp(1 - mist, 0, 1);
+    if (cache && state.sameLight && transfer?.reference) {
+      presentation = display.render(scene, camera, weight, state.cityField, pane, transfer.reference);
+      lastTime = time;
+      count++;
+      return;
+    }
+    transfer?.capture(cache);
     // During steady playback keep the full-resolution direct view. The rough
     // floor and diffuse probes can reuse their last capture between updates.
     const paced = state.adaptiveWindow && stamp && time > lastTime;
@@ -726,10 +789,11 @@ export async function createPhotoSurfaces({
     // four captures during continuous playback instead of blocking a
     // single traffic frame. Invalidation / seeking gets a complete set.
     const continuous = paced || (state.nativeWindow && stamp && time > lastTime);
-    const stagger = continuous && time - last < .75 && (!hemisphere || probes[3]) &&
+    const cycle = cache && compact ? 1.2 : .5;
+    const stagger = continuous && time - last < 1.5 * cycle && (!hemisphere || probes[3]) &&
       (!bounce || !u.uBounceActive.value || probes[2]);
     const elapsed = time - last;
-    if (pmrem && (stagger ? elapsed >= (nextProbe + 1) * .125
+    if (pmrem && (stagger ? elapsed >= (nextProbe + 1) * cycle / 4
         : elapsed >= .5 || time < last || key !== stamp)) {
       const capture = slot => !stagger || slot === nextProbe;
       if (exterior && capture(0)) probes[0] = bake(exterior, crop, probes[0]);
@@ -746,7 +810,7 @@ export async function createPhotoSurfaces({
       if (glass) glass.envMap = u.uInterior.value;
       if (!stagger || ++nextProbe === 4) {
         nextProbe = 0;
-        last = stagger ? last + .5 : time;
+        last = stagger ? last + cycle : time;
         stamp = key;
         views++;
       }
@@ -764,9 +828,9 @@ export async function createPhotoSurfaces({
     presentation = display.render(
       scene,
       camera,
-      T.MathUtils.clamp(1 - mist, 0, 1),
+      weight,
       state.cityField,
-      paneBounds ? state.pane : null,
+      pane,
     );
     if (!drawn.has("exposure") || visible.some((k) => !drawn.has(k)))
       throw Error("Missing physical surface draw");
@@ -816,7 +880,7 @@ export async function createPhotoSurfaces({
             return {airOptics,...ratios,...(riverDepth && {riverDepth})};
           },
         };
-        composed={...composed,aerial,sky:"#define PHOTO_AERIAL_SEGMENT\n"+composed.sky+"\n"+aerialShader};
+        composed={...composed,aerial,sky: aerialSource(composed.sky)};
       }
       return context.duskOnly ? { ...composed, duskProbeOnly: true } : composed;
     },
@@ -878,4 +942,8 @@ export async function createPhotoSurfaces({
       } else canvas.remove();
     },
   };
+}
+
+export function aerialSource(sky) {
+  return "#define PHOTO_AERIAL_SEGMENT\n" + sky + "\n" + aerialShader;
 }

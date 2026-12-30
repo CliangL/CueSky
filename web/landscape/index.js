@@ -7,7 +7,7 @@ import { sourceDepth, wallHeights } from "./photo-surfaces/segment.js";
 import { cloudCapabilities } from "../../sky/cloud-profile.js";
 import { checkPacket } from "../../sky/manifest.js";
 import { requiredMaps } from "../../sky/maps.js";
-import { largeSurface, mobileSceneRatio, outputSize, wallpaperRatio } from "./plan.js";
+import { adapterProfile, largeSurface, mobileSceneRatio, outputSize, wallpaperRatio } from "./plan.js";
 import {
   firstProbe,
   keepPendingMaps,
@@ -28,7 +28,8 @@ import {
 import { emptyMask } from "./navigation.js";
 import { createFoliage } from "./foliage.js";
 import { skyTimeline } from "./cloud-state.js";
-import { createGpu } from "./gpu.js";
+import { nativeOpening } from "./prelight.js";
+import { createGpu, linkQueue } from "./gpu.js";
 import { rainFlux } from "../rainPattern.js";
 import { lighting, openRainVariant } from "./lighting.js";
 import sceneLighting from "./lighting.glsl?raw";
@@ -49,6 +50,8 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
   const loader = resourceLoader(wake);
   const yieldProbe = firstProbe();
   let gpu = null,
+    bounded = false,
+    modest = false,
     trial = false,
     sampleSky = false,
     stands = null,
@@ -73,6 +76,8 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
     span = 0,
     renderTime = -1;
   let polling, retirement, lastFrame, held, releaseTimer;
+  const early = nativeOpening(canvas);
+  let queued;
   let separateOptics = false;
   function dropFrame() {
     clearTimeout(releaseTimer);
@@ -150,12 +155,15 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
     polling = undefined;
   }
   function resetSurfaces() {
+    queued?.close();
+    queued = null;
     loading?.abort();
     loading = null;
     registered?.dispose();
     registered = null;
   }
   function hide() {
+    early.clear();
     if(registered)registered.canvas.style.display="none";
     canvas.style.display = "none";
     delete canvas.dataset.clouds;
@@ -264,12 +272,13 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
       ? mobileSceneRatio(w, h, quality, state.detailed, wetLake)
       : wallpaperRatio(w, h, quality);
     // Reflections and weather may run on a budget. Keep the desktop scene at display density.
-    const adaptiveWindow = !state.mobileFrame && !!map.windowWeather && !reduced &&
-      quality < .9 && largeSurface(w, h, dpr);
+    const adaptiveWindow = !state.mobileFrame && quality < .9;
+    const spaced = state.spaced && !state.mobileFrame && !reduced;
+    const compact = adaptiveWindow && (quality < .7 || modest);
     // A 30 Hz weather tick is already scheduled. Rechecking it against
     // performance.now() after layout can reject the same frame twice.
     const pacedSurface = state.mobileFrame || state.nativeWindow || adaptiveWindow ||
-      (state.landscapeTick && quality === 1 && !quiet && !reduced) ||
+      (state.landscapeTick && !quiet && !reduced) ||
       (!reduced && state.paired && !!demand?.lights?.trails);
     const screenSize = Math.round(Math.max(w, h) * dpr);
     if (map.native || map.resources?.version === 2) {
@@ -353,6 +362,9 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
             // Check device limits before requesting any of the material maps.
             // Upload and draw still validate decoded images and actual buffers.
             const textureLimit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+            const profile = adapterProfile(gl);
+            bounded = profile !== "standard";
+            modest = profile === "modest";
             viewportLimit = Math.min(
               textureLimit,
               gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
@@ -399,7 +411,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
             }
             if(demand?.flags.roomOptics && trial && !fallbackMap && sourceGroup?.openSurfaces) {
               const controller = loading = new AbortController();
-              sourceGroup.openSurfaces(map,canvas,controller.signal,{...demand.budget, separateOptics}).then(pass=>{
+              sourceGroup.openSurfaces(map,canvas,controller.signal,{...demand.budget, separateOptics, bounded, compact: compact || modest}).then(pass=>{
                 if(controller.signal.aborted){ pass.dispose();return; }
                 registered=pass;
               }).catch((error)=>{
@@ -415,6 +427,25 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
                 demand?.flags.seasonLayers && !demand.budget.modest) {
               prime?.cancel();
               prime = seasonPreview?.prime?.(map, state.environment, state.manualPhoto);
+            }
+            if (bounded && trial && !state.mobileFrame && !reduced &&
+                map.native && !map.draft && demand?.render.flags.directionalDusk &&
+                gl.getExtension("KHR_parallel_shader_compile")) {
+              const photo = map.manifest.version === 2;
+              const splitLake = !photo && cloudProfile && area.panorama && map.resources.maps.optics;
+              const season = photo && demand.flags.seasonLayers && seasonPreview?.skyPrefix &&
+                seasonPreview.skyPrefix(map.manifest.capabilities.maxFalling === true);
+              if (splitLake || (season && !map.resources.maps.optics && !map.manifest.capabilities.basin)) {
+                const queue = queued = linkQueue(gl);
+                const spec = {
+                  prefix: sceneLighting + "\n#define BOUNDED_LIGHT\n",
+                  season, clouds: !!cloudProfile, optics: !!loading,
+                  distanceHaze: demand.render.flags.distanceHaze,
+                  skyProbe: sampleSky || demand.render.flags.riverLight,
+                };
+                void import("./material.js").then(m => m.queueEnvironment(queue, spec))
+                  .catch(() => queue.close());
+              }
             }
             loader.select(
               {
@@ -479,8 +510,12 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         hide();
         return null;
       }
+      if (loader.issue) queued?.close();
+      if (bounded && !lastFrame && !held && !state.mobileFrame && !reduced &&
+          map.native && !map.draft && (loader.pending || gpu) && !loader.issue) {
+        early.paint(image, area, state, sceneCrop(area, w, h, blur), outputSize(w, h, dpr, viewportLimit));
+      } else if (!lastFrame) early.clear();
       if(loading){
-        hide();
         waiting="surfaces";
         return null;
       }
@@ -506,6 +541,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
               throw Error("Incompatible surface group");
             graph=registered.attach(graph,map,packet.occlusion?.range,packet.rangePatch,packet.riverHeight);
           }
+          if (bounded) graph = { ...graph, bounded, sky: "#define BOUNDED_LIGHT\n" + graph.sky };
           gpu = createGpu(
             canvas,
             trial
@@ -517,7 +553,10 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
                   openRain: openRainVariant(map, area, graph),
                 }
               : graph,
+            queued,
           );
+          queued?.close();
+          queued = null;
           stands = graph.canopy ?? null;
           if (!gpu) {
             unavailable = true;
@@ -544,7 +583,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         waiting = "maps";
         return null;
       }
-      if (!gpu.prepared()) {
+      if (!gpu.prepared() || gpu.skyView?.pending?.()) {
         waiting = "gpu";
         // Reduced motion can be entirely idle, so request the next poll even
         // when no continuous precipitation animation is driving the page.
@@ -590,6 +629,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         // Waking it a second time resets dt and stops wind between frames.
         if (appearance.pending && (!appearance.loaded || reduced)) poll();
         if (!appearance.loaded) {
+          if (appearance.error) early.clear();
           issue = appearance.error;
           waiting = appearance.pending ? "season" : null;
           return null;
@@ -603,7 +643,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
       area.fov = calibration?.fov ?? (area.panorama ? 154 : 132);
       const focus = interaction(quiet, tick, reduced);
       const transitioning = climate.transitioning || focus !== +quiet;
-      const key = [w, h, dpr, blur, quality, config.weatherFx].join();
+      const key = [w, h, dpr, blur, quality, spaced, config.weatherFx].join();
       if (viewport !== key) {
         crop = sceneCrop(area, w, h, blur);
         if (area.limit) area.limit = verticalLimit(area, crop[1], crop[3]);
@@ -730,6 +770,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
           : [Math.ceil(w * ratio), Math.ceil(h * ratio)];
         const optics = trial && gpu.advanced
           ? registered ?? (!seasonPreview ? state.photoPass : null) : null;
+        const destination = optics?.destination?.(...size, gpu.directPlate);
         const ok = gpu.draw(
           size[0],
           size[1],
@@ -778,12 +819,13 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
           gpu.advanced
             ? {
                 quality,
-                adaptiveWindow,
-                destination: optics?.destination?.(...size, gpu.directPlate),
+                adaptiveWindow, spaced, compact,
+                destination,
                 blur,
                 now: tick,
                 timeMs: climate.timeMs, cityClock:climate.cityClock, localTime:climate.localTime, cityTime:climate.cityTime,
                 quiet: idle,
+                transitioning,
                 paired: paired && !transitioning && !appearance?.pending,
                 paceLake,
                 weather: live,
@@ -804,6 +846,12 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
               }
             : null,
         );
+        if (ok === null && gpu.skyView?.pending) {
+          renderTime = -1;
+          waiting = "gpu";
+          poll();
+          return null;
+        }
         if (!ok && gpu.advanced && !lost) {
           if (gpu.contextLost?.()) {fail();return null;}
           throw Error("Material render failed");
@@ -814,7 +862,11 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         }
         if (optics) {
           optics.draw(canvas, map, {
-            adaptiveWindow: adaptiveWindow && !transitioning && dt > 0 && !appearance?.changed,
+            compact,
+            cacheOptics: destination?.linear && destination.cacheOptics &&
+              !transitioning && dt > 0 && !appearance?.changed && !state.freeze && !reduced,
+            sameLight: destination?.sameLight,
+            adaptiveWindow: (adaptiveWindow || spaced) && !transitioning && dt > 0 && !appearance?.changed,
             nativeWindow: state.nativeWindow && !transitioning && dt > 0 && !appearance?.changed,
             pane:state.pane,cityField:demand?.cityField,climate:c,cityTime:climate.cityTime,
             crop, light: lightState, angle, rise, cover: c.cover,
@@ -848,6 +900,7 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
         if(features && canvas.dataset.renderFeatures!==features)
           canvas.dataset.renderFeatures=features;
         const pipeline = gpu.advanced ? "material-v2" : "basic";
+        early.arrive();
         if (canvas.dataset.pipeline !== pipeline)
           canvas.dataset.pipeline = pipeline;
         const arriving = canvas.style.display !== "block";
@@ -960,6 +1013,8 @@ export function landscape(canvas, image, wake, sharedUI, seasonPreview) {
     get uploading() {
       return waiting === "gpu";
     },
+    get bounded() { return bounded; },
+    get modest() { return modest; },
     get pending() {
       return waiting === "maps" ? loader.pending : waiting !== null;
     },

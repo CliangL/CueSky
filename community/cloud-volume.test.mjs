@@ -13,7 +13,7 @@ test("the cloud pass reacquires both noise volumes after a shared 3D display LUT
   });
   const { cloudVolume } = await import("../web/landscape/cloud-volume.js")
     .finally(() => hooks.deregister());
-  const volumes = [], planes = [], uploads = [];
+  const volumes = [], planes = [], uploads = [], sizes = [];
   let slot, frames = 0;
   const gl = {
     TEXTURE0: 0, TEXTURE_2D: 2, TEXTURE_3D: 3,
@@ -28,7 +28,7 @@ test("the cloud pass reacquires both noise volumes after a shared 3D display LUT
     },
     texImage2D(...args) { planes[slot].source = args.at(-1); },
     texParameteri() {}, generateMipmap() {}, texStorage2D() {},
-    bindFramebuffer() {}, framebufferTexture2D() {}, viewport() {},
+    bindFramebuffer() {}, framebufferTexture2D() {}, viewport(x,y,w,h) {sizes.push([w,h]);},
     checkFramebufferStatus() { return gl.FRAMEBUFFER_COMPLETE; },
   };
   const inputs = { body: {}, detail: {}, weather: {} };
@@ -52,6 +52,9 @@ test("the cloud pass reacquires both noise volumes after a shared 3D display LUT
   volume.draw({ ...sky, cover: [0, 0, 0, 0] });
   volume.draw({ ...sky, cover: [.08, .08, 0, 0] });
   assert.equal(frames, 2);
+  volume.draw(sky,true);
+  volume.draw(sky,false);
+  assert.deepEqual(sizes,[[1536,1536],[1536,1536],[768,768],[1536,1536]]);
   assert.equal(planes[0], photo);
   assert.equal(planes[1], zones);
   assert.equal(planes[13], atlas);

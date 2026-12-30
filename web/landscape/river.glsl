@@ -182,8 +182,25 @@ vec3 riverDomeSky(vec2 p,vec2 slope,float range){
   return c*c;
 }
 #endif
-vec3 riverRay(vec2 p,vec2 shift,vec3 sky,float sheet,out float confidence){
+vec3 riverRay(vec2 p,vec2 shift,vec3 sky,float sheet,out float confidence,float reach){
   vec4 bank=texelFetch(riverBank,ivec2(p.x*riverSize.x,0),0);
+#if defined(BOUNDED_WATER) && defined(PHOTO_REGISTERED_RIVER)
+  // Some columns only contain the geometry of an overpass. Use the
+  // actual wet run above it, and keep the deck between the two runs.
+  if(reach>0.){
+    float top=mod(reach-1.,riverSize.y);
+    float above=floor((reach-1.)/riverSize.y);
+    if(above>0. && bank.a>1. && abs(bank.r-top)<1.5){
+      float ray=2.*max(bank.a,top)-p.y*riverSize.y;
+      if(ray<above || (ray>bank.g && bank.a>top+1.5)){
+        vec2 first=riverCell(int(p.x*riverSize.x),int(riverSize.x)).rg;
+        top=dot(floor(first*255.+.5),vec2(1.,256.));
+      }else top=max(top,bank.a);
+    }
+    float known=bank.b*(1.-smoothstep(2.,9.,abs(bank.r-top)));
+    bank=vec4(mix(top,bank.r,known),mix(1.,bank.g,known),.92+.08*known,0.);
+  }
+#endif
   float dist=p.y*riverSize.y-bank.r;
   confidence=0.;
   if(dist<=0.||bank.b<=0.)return sky;
@@ -199,12 +216,16 @@ vec3 riverRay(vec2 p,vec2 shift,vec3 sky,float sheet,out float confidence){
   if(any(lessThanEqual(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.)))||
      textureLod(zones,q,0.).g>=.02)return sky;
   confidence=bank.b*mix(smoothstep(0.,5.,dist),1.,sheet);
+#ifdef BOUNDED_WATER
+  return mix(sky,riverScene(q),confidence);
+#else
   vec2 blur=vec2(0.,(1.+spread*1.85)/riverSize.y);
   if(sheet>0.)blur.y+=.073*sheet*bank.g*dist/riverSize.y;
   vec3 center=riverScene(q),land=center;
   if(textureLod(zones,q-blur,0.).g<.02)land+=.25*(riverScene(q-blur)-center);
   if(textureLod(zones,q+blur,0.).g<.02)land+=.25*(riverScene(q+blur)-center);
   return mix(sky,land,confidence);
+#endif
 }
 
 // Only sample fully exposed land. The environment is premultiplied by
@@ -215,6 +236,13 @@ bool riverBankSample(vec2 q){
 }
 vec3 riverContact(vec2 p,float sheet,float edge,float weight,vec3 ice,
                   inout vec3 land,inout float bankShare){
+#ifdef BOUNDED_WATER
+  // Do not inline a second freeze simulation for mixed pixels on FXC.
+  // Shade only the wet fraction. The land component remains unmodified.
+  float shade=sheet*(1.-smoothstep(.0,.105,edge))*.54;
+  bankShare*=1.-shade;
+  return ice*sqrt(1.-shade);
+#else
   if(edge>=.105 || (sheet<=0. && weight>=.999))return ice;
   vec2 stepUV=vec2(0.,max(2./riverSize.y,.0036));
   vec2 q=p-stepUV;
@@ -245,6 +273,7 @@ vec3 riverContact(vec2 p,float sheet,float edge,float weight,vec3 ice,
   float occlusion=contact*(.73-.40*shade);
   bankShare*=1.-occlusion;
   return mix(ice,bank*(.49+.30*shade),occlusion);
+#endif
 }
 
 // The plate is already lit. Absorb the longer wavelengths over the
@@ -344,7 +373,79 @@ vec3 riverLiquid(vec2 p,vec3 bed,inout vec3 reflected,float confidence,vec2 slop
   return colour*colour;
 }
 
+#if defined(BOUNDED_WATER) && defined(PHOTO_AERIAL_SEGMENT)
+// Use the incident sky already integrated for the compact water path.
+vec3 waterSegment(vec2 p,vec3 color,vec3 ray,float reflected,vec3 sky){
+  float z=textureLod(depthData,p,0.).r;
+  return sqrt(max(vec3(0.),photoWaterFog(color*color,ray,sky,weatherT(z,airOptics),sat(reflected))));
+}
+#endif
 vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 land){
+#ifdef BOUNDED_WATER
+// The wet mask and the bank are still evaluated at the native pixel.
+// Integrate a single footprint over the measured bank instead of nesting
+// facade searches, current traces and rain paths in the same FXC program.
+  riverSize=vec2(textureSize(zones,0));
+  vec2 at=p*riverSize;
+  vec4 flow=textureLod(riverData,p,0.);
+  float affinity=texelFetch(responseData,ivec2(at),0).b;
+  float range=riverRange(p), edge=textureLod(details,p,0.).a;
+  float depth;
+  LakeFront ice=riverIce(p,flow,affinity,depth);
+  vec4 vis=textureLod(irradiance,p,0.);
+  float cloud=textureLod(scene,p,0.).a;
+  float light=day(), lunar=localMoon(cloud);
+  float lit=vis.g*mix(localSun(cloud),.055*lunar,lightDir.w);
+  vec3 fill=mix(vec3(.013,.025,.046),vec3(.44,.575,.72),light)*(1.-.26*cover.x);
+  vec3 tint=mix(mix(vec3(1.,.93,.8),vec3(1.,.47,.17),dusk()),vec3(.51,.7,1.),lightDir.w);
+#ifdef SCENE_LIGHTING
+  fill=waterFill(fill,.46+.54*vis.b);
+  tint=sceneBeamColour(tint);
+#endif
+  vec3 beam=tint*vis.r*lit;
+  // Smooth handoff between two parcels on the registered flow field.
+  vec2 velocity=riverVelocity(flow);
+  float phase=fract(riverClock*.37);
+  vec2 grid=vec2(.00037,.0017);
+  vec2 a=at+velocity*((.5-phase)/.37);
+  vec2 b=at+velocity*((.5-fract(phase+.5))/.37);
+  vec2 slope=mix(textureLod(grain,a*grid,0.).gb,textureLod(grain,b*grid+.5,0.).gb,
+                 abs(2.*phase-1.))-.5;
+  float rough=sat(air.w/49.+climate.y);
+  slope+=rough*(textureLod(grain,2.1*grid*at-cloudDrift.xy,0.).gb-.5);
+  if(impact.z<1. && impact.w>0.)
+    slope+=pulseSlope((p-impact.xy)*riverSize/vec2(24.,24.*(.16+.48*range)),impact.z)*impact.w;
+  slope*=smoothstep(.0,.1,edge)*ice.openFetch*(1.-ice.coverage)*(1.-.76*safe);
+  vec3 sky=riverSky(p,light);
+#ifdef RIVER_SKY_LIGHT
+  if(duskState.y>.5 && skyHorizon()>0.)sky=riverDomeSky(p,.008*slope,range);
+#endif
+  float confidence;
+  vec4 optics=vec4(0.);
+#ifdef PHOTO_REGISTERED_RIVER
+  optics=riverProperties(ivec2(at));
+#endif
+  vec3 reflected=riverRay(p,slope*vec2(2.,7.),sky,ice.coverage,confidence,optics.a);
+  vec3 bed=src*src*(.94*fill+.42*beam);
+  float bankShare;
+  vec3 water=riverLiquid(p,bed,reflected,confidence,.008*slope,range,affinity,light,lunar,.05*slope.y,
+#ifdef PHOTO_REGISTERED_RIVER
+    optics,rough,sky,lit,
+#endif
+    bankShare);
+  if(ice.coverage>0.){
+    RiverSheet plate=riverSheet(at,pixel,range,sat((affinity-.21)/.73));
+    float frost=sat(plate.scatter+plate.ridge*.62+.44*climate.z*(1.-depth));
+    vec3 ambient=fill+.26*beam+.17*sky;
+    vec3 slab=mix(vec3(.15,.42,.68)*ambient,reflected,.18+.32*plate.clarity);
+    slab=mix(slab,vec3(.84,.95,1.)*ambient,frost)*(1.-.16*plate.recess);
+    slab+=sky*warmth()*(.58-.43*frost);
+    water=mix(water,slab,ice.coverage);
+    bankShare=mix(bankShare,.28*(1.-frost),ice.coverage);
+  }
+  float sheet=ice.coverage;
+  vec3 color=sqrt(clamp(water,0.,1.));
+#else
   riverSize=vec2(textureSize(zones,0));
   vec2 at=p*riverSize;
   float affinity=texelFetch(responseData,ivec2(at),0).b;
@@ -542,7 +643,7 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
   if(optics.a>0.)reflected=reachRay(at,optics,.41*tilt,sky,rough,fetch,confidence);
   else
 #endif
-  reflected=riverRay(p,vec2(6.2*slope.x,26.*slope.x+14.*slope.y),sky,sheet,confidence);
+  reflected=riverRay(p,vec2(6.2*slope.x,26.*slope.x+14.*slope.y),sky,sheet,confidence,0.);
   float bankShare;
   float rayCoverage=confidence;
 #ifdef PHOTO_REGISTERED_RIVER
@@ -645,10 +746,15 @@ vec3 riverSurface(vec2 p,vec3 src,float safe,vec2 pixel,float weight,inout vec3 
     water=mix(water,slab,sheet);
   }
   vec3 color=rainGlints(sqrt(clamp(water,0.,1.)),hits,light*(1.-.35*cloud),moonlight,lit,tint);
+#endif
   if(riverSettings.y>.5 && climate.w>0.)
     color=riverContact(p,sheet,edge,weight,color,land,bankShare);
 #ifdef PHOTO_AERIAL_SEGMENT
-  color=waterSegment(p,color,reflected,bankShare);
+  color=waterSegment(p,color,reflected,bankShare
+#ifdef BOUNDED_WATER
+    ,sky
+#endif
+  );
 #endif
   if(climate.x>.001){
     float roll;

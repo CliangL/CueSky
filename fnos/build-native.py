@@ -125,6 +125,10 @@ def stage_runtime(platform, release, stage, expected):
     for name in ('manifest', 'ICON.PNG', 'ICON_256.PNG'):
         (stage / name).chmod(0o644)
     app = stage / 'app'
+    # Optional, source-only owner tool. Never start it as the web service or at install.
+    helper = app / 'music_acl.py'
+    shutil.copyfile(BASE / helper.name, helper)
+    helper.chmod(0o644)
     dest = app / 'server'
     # Copy exactly the reviewed image and check again before executing or signing.
     shutil.copytree(release, dest, symlinks=True)

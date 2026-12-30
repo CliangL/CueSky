@@ -64,4 +64,21 @@ test("calibrated environment preserves native strips, the reflection crop and ri
   assert.equal(target, scene);
   assert(!clipped);
   assert.deepEqual(view, [0, 0, 3840, 2160]);
+  // The scratch buffer can be much smaller. It must cover the full sky
+  // rather than blending the cropped strip with undefined edge texels.
+  clipped = true;
+  const allocations = [], passes = [];
+  gl.RGBA16F = 16;
+  gl.texImage2D = (_, level, fmt, w, h) => allocations.push([fmt,w,h]);
+  const run = environmentPasses(gl, own, () => u => {
+    passes.push([u.reducedAir, target === scene, clipped, ...view]);
+  }, "surface");
+  run({},3840,2160,box,true);
+  assert.deepEqual(passes, [[1,false,false,0,0,1280,720],[1,true,true,0,0,3840,2160]]);
+  assert.equal(bound, river);
+  assert.equal(target, scene);
+  run({},3840,2160,box,true);
+  run({},3840,2160,box,false);
+  assert.deepEqual(allocations,[[16,1280,720],[32,3840,256]]);
+  assert.equal(passes.at(-1)[0],0);
 });

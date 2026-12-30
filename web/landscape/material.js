@@ -1,5 +1,5 @@
 import { createLakeGusts, gustBounds, lakeForcing } from "./lake-gusts.js";
-import { roadBackdrop } from "./road-backdrop.js";
+import { motionRows, roadBackdrop } from "./road-backdrop.js";
 import { prepareLights, citySlot } from "./light-demand.js";
 import { prepareVolume, volumeSlot } from "./cloud-demand.js";
 import { waveField } from "./waves.js";
@@ -33,7 +33,7 @@ import { loadMaps as loadSurfaceMaps } from "./assets.js";
 import { cloudModel } from "./cloud-model.js";
 import { cloudIrradiance } from "./cloud-irradiance.js";
 import { heights } from "./sky-light.js";
-import { createSkyView } from "./sky-view.js";
+import { createSkyView, skyViewSource } from "./sky-view.js";
 
 // Meter the low sun at the atmosphere model's ground reference. Cloud
 // boundaries are weather-dependent and must never move this receiver.
@@ -70,6 +70,45 @@ async function skySurvey(url) {
     return null;
   }
 }
+function materialSky(photo, clouds, photoBasin, portable) {
+  return (clouds ? "#define VOLUME_CLOUDS\n" : "") +
+    (photoBasin ? "#define PHOTO_BASIN\n" : "") +
+    (portable ? "#define PORTABLE_CLOUDS\n" : "") +
+    segment + "\n" + (photo ? canopy + "\n" + photoLight + "\n" : "") +
+    graph.sky;
+}
+
+function skySource(sky, useDusk, useDepth, calibrated) {
+  return [
+    calibrated ? "#define CALIBRATED_DOME" : "",
+    useDusk ? "#define DIRECTIONAL_DUSK\n" + directional : oldSky,
+    useDepth ? "#define DEPTH_ONLY_AIR" : "",
+    sky,
+  ].join("\n") + "\n";
+}
+
+const separate = "#define SEPARATE_SKY\n";
+function surfaceSource(separateSky, brdf) {
+  return (separateSky ? separate : "") +
+    (brdf ? brdf + snowLight + incidence + terrain : shading) + environment;
+}
+
+// Only the camera-independent shaders can start before the texture pack.
+// The same source selectors are used after validation. A changed feature
+// set, missing registration or different probe cannot adopt stale code.
+export async function queueEnvironment(queue, spec) {
+  const { prefix, season, clouds, optics, distanceHaze, skyProbe } = spec;
+  const photo = !!season;
+  const base = (season || "") + materialSky(photo, clouds, false, photo && clouds);
+  const facade = optics && await import("./photo-surfaces/index.js");
+  const sky = skySource(prefix + (facade ? facade.aerialSource(base) : base),
+    true, distanceHaze && photo && !facade, !!facade);
+  const land = surfaceSource(!photo, facade && facade.incidentBrdf());
+  queue.add(sky, facade ? "#define AIR_RECEIVER\n" + land : land);
+  queue.add(sky, !photo ? separate + photoSky :
+    (facade || skyProbe) ? skyViewSource(true, !!facade) : photoSky);
+}
+
 export async function loadMaps(...args) {
   const { registration, demand } = args[0];
   const riverSelected = registration?.manifest?.version === 2 &&
@@ -139,12 +178,7 @@ export async function loadMaps(...args) {
       packet.maps.optics &&
       /Windows/.test(globalThis.navigator?.userAgent ?? "")
     ),
-    sky:
-      (clouds ? "#define VOLUME_CLOUDS\n" : "") +
-      (photoBasin ? "#define PHOTO_BASIN\n" : "") +
-      (portable ? "#define PORTABLE_CLOUDS\n" : "") +
-      segment + "\n" + (photo ? canopy + "\n" + photoLight + "\n" : "") +
-      graph.sky,
+    sky: materialSky(photo, clouds, photoBasin, portable),
   };
   return packet;
 }
@@ -177,12 +211,7 @@ export const graph = {
       directionalDusk: useDusk,
       distanceHaze: useDepth,
       aerial: useDepth ? depthAir : this.aerial,
-      sky: [
-        this.aerial && this.aerial !== depthAir ? "#define CALIBRATED_DOME" : "",
-        useDusk ? "#define DIRECTIONAL_DUSK\n" + directional : oldSky,
-        useDepth ? "#define DEPTH_ONLY_AIR" : "",
-        this.sky,
-      ].join("\n") + "\n",
+      sky: skySource(this.sky, useDusk, useDepth, this.aerial && this.aerial !== depthAir),
     };
   },
   samplers: [
@@ -208,14 +237,14 @@ export const graph = {
     const floatTarget =
       (this.splitLake || this.openRain) && gl.getExtension("EXT_color_buffer_float");
     const { directionalDusk, winterSource, demand } = this;
-    const volume = clouds && volumeSlot({gl,own,scope,dispose,demand,clouds});
+    const bounded = this.bounded;
+    const volume = clouds && volumeSlot({gl,own,scope,dispose,demand,clouds,bounded});
     const incident = this.facadeLight, aerial = this.aerial;
     const visibility = program(
       incident ? "#define STRUCTURE_VISIBILITY\n" + trace + "\n" + contact : trace,
     );
-    const surface = (incident
-      ? incident.brdf + snowLight + incidence + terrain
-      : shading) + environment;
+    const separateSky = bounded && !this.photoSky && this.splitLake;
+    const surface = surfaceSource(separateSky, incident?.brdf);
     const reflect = splitAir
       ? environmentPasses(gl, own, program, surface)
       : program(surface);
@@ -224,8 +253,9 @@ export const graph = {
     // Keep the two expensive paths out of the same Metal program. Both
     // contribute disjoint coverage to the same native-sized target.
     const calibrated = !!aerial && aerial !== depthAir;
-    const addSky = this.photoSky ? program(photoSky) : null;
     const { channel, photoBasin, riverLibrary } = this;
+    const riverRange = channel && this.riverRange;
+    let previousTarget, previousCrop;
     const channelAtlas = this.channelAtlas && aerial && channel?.resources.camera.horizon > 0
       ? riverLibrary.prepareRiverAtlas(this.channelAtlas, channel.height)
       : this.channelAtlas;
@@ -237,8 +267,10 @@ export const graph = {
     const readSky = this.sampleSky && (!this.duskProbeOnly || directionalDusk);
     const sample = readSky || skyOnWater
       ? createSkyView(gl, own, program, readSky ? (this.duskProbeOnly ? "dusk" : true) : false,
-          !!incident, riverDome, readSky ? dispose : undefined)
+          !!incident, riverDome, readSky ? dispose : undefined, bounded && this.photoSky)
       : null;
+    const addSky = this.photoSky ? (sample?.drawSky ?? program(photoSky)) :
+      separateSky ? program(separate + photoSky) : null;
     const bankGeometry = this.riverGeometry;
     const riverControl = channel && riverLibrary.riverSettings(channel);
     const stream = channel
@@ -253,7 +285,9 @@ export const graph = {
         "\n"
       : "";
     const city = this.lightCatalog?.sample ? "#define CITY_WINDOWS\n" : "";
-    const composite = shading + rainfall + margin + water + stream + city + resolve;
+    const composite = (bounded && this.splitLake && floatTarget ? "#define BOUNDED_LAKE\n" : "") +
+      (bounded && channel ? "#define BOUNDED_WATER\n" : "") +
+      shading + rainfall + margin + water + stream + city + resolve;
     const lake =
       this.splitLake && floatTarget
         ? lakePasses(gl, own, program, shading, composite, resolve)
@@ -510,8 +544,13 @@ export const graph = {
       draw(w, h, aspect, values, budget) {
         const mobile = mobileViewport();
         const registered = incident || lamps;
+        // Driver-safe programs stay linked. Sampling resolution can return
+        // to native independently, without reloading the scene.
+        const economy = !mobile && !!budget.compact;
+        const spaced = budget.spaced && !budget.transitioning && !budget.quiet;
+        const adaptive = mobile || budget.adaptiveWindow || economy;
         const { scene, light } = mobileTargets(
-          full, registered || budget.adaptiveWindow, mobile || budget.adaptiveWindow, budget.quality,
+          full, registered || budget.adaptiveWindow || economy, adaptive, budget.quality,
         );
         const plate = mobile ? mobileBackdrop(full, light, w, h, values.crop) : full;
         const dims = mobile && !registered ? plate : scene;
@@ -520,7 +559,9 @@ export const graph = {
         const band = environmentBand(dims[0], values.crop, budget.skyLens[1]);
         const bandChanged = band?.[0] !== previousBand?.[0] || band?.[1] !== previousBand?.[1];
         const { relight, environment } = scheduler({
-          ...budget, size: dims, force: budget.force || bandChanged || resized,
+          ...budget, spaced, economy: economy && !budget.transitioning,
+          constrained: bounded && (values.climate[1] > 0 || values.cover[0] > .7 || budget.quality < .9),
+          size: dims, force: budget.force || bandChanged || resized,
         });
         const {stars,changed,amount,uniforms:skyFields}=lights(budget.climate,values.features[1]>0);
         // Static plates may omit the motion and camera uniforms.
@@ -536,7 +577,7 @@ export const graph = {
           photoGrid = [plate[0], plate[1], mip, Number(resample)];
         }
         const uniforms = {
-          ...values, uFogFrame, photoGrid,
+          ...values, uFogFrame, photoGrid, reducedAir: Number(economy),
           ...(incident && incident.illumination(values.sun,budget.skyLens,budget.lensWarp,values.skyCamera)),
           ...(aerial ?? depthAir).update(budget.weather, budget.climate, uFogFrame),
           ...(channel && { riverSettings: riverControl }),
@@ -635,11 +676,20 @@ export const graph = {
           }
           else gl.texImage2D(tx,0,gl.RGBA32F,full[0],data.length/(4*full[0]),0,gl.RGBA,gl.FLOAT,data);
         }
-        const refresh = environment || changed || volumeChanged || lampsChanged;
+        const refresh = first || environment || changed || volumeChanged || lampsChanged;
+        const target = budget.destination?.linear;
+        const sameView = target && previousTarget === target &&
+          previousCrop?.every((n, i) => n === values.crop[i]) && !budget.controlsChanged;
+        previousTarget = target;
+        previousCrop = values.crop;
+        if (budget.destination?.linear) {
+          budget.destination.cacheOptics = economy || spaced;
+          budget.destination.sameLight = !!sameView && !refresh;
+        }
         if (refresh) {
           volume?.draw(uniforms);
           bindGalaxy();
-          sample?.update(uniforms, budget, relight);
+          if (sample?.update(uniforms, budget, relight) === false) return null;
           const expand = dims[0] !== plate[0] || dims[1] !== plate[1];
           if (expand) cityBackdrop(...plate);
           else bindSky(...dims);
@@ -664,7 +714,7 @@ export const graph = {
               gl.activeTexture(gl.TEXTURE0+3);
               gl.bindTexture(tx,panes);
             }
-            if (splitAir) reflect(uniforms, ...plate, region);
+            if (splitAir) reflect(uniforms, ...plate, region, economy);
             else reflect(uniforms);
             if (incident) {
               gl.activeTexture(gl.TEXTURE0+3);
@@ -707,29 +757,41 @@ export const graph = {
         if (directPlate) uniforms.plateTarget = [Number(!!budget.destination?.linear),0,0,0];
         gl.bindFramebuffer(gl.FRAMEBUFFER, budget.destination?.frame ?? null);
         gl.viewport(0, 0, w, h);
-        // The channel stays registered to the master. One upload per
-        // program, no additional textures or work in an ordinary frame.
-        if (first && basin) uniforms.basin = basin;
-        if (lake) lake.draw(uniforms, w, h);
-        else if (
-          openRain &&
-          !first &&
-          hasOptics &&
-          uniforms.climate[1] > 0 &&
-          uniforms.climate[3] === 0
-        )
-          openRain.draw(uniforms, w, h);
-        else if (skyOnWater && (amount > 0 || (riverDome && !uniforms.climate[3]))) {
-          // Restore the original master for the next visibility/land pass.
-          const active = refresh || lamps?.roadBounds ? gl.TEXTURE0 + 15 : undefined;
-          const restore = sample.bind(active, masterTexture);
-          uniforms.duskState[1] = Number(!!restore);
-          try {
-            compose(uniforms);
-          } finally {
-            restore?.();
-          }
-        } else compose(uniforms);
+        // A default framebuffer is disposable. Only reuse the persistent
+        // native plate, never a new attachment, camera or lighting state.
+        const strip = directPlate && sameView && !refresh &&
+          motionRows(h, values.crop, dims, riverRange, lamps);
+        if (strip) {
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(0, strip[0], w, strip[1]);
+        }
+        try {
+          // The channel stays registered to the master. One upload per
+          // program, no additional textures or work in an ordinary frame.
+          if (first && basin) uniforms.basin = basin;
+          if (lake) lake.draw(uniforms, w, h);
+          else if (
+            openRain &&
+            !first &&
+            hasOptics &&
+            uniforms.climate[1] > 0 &&
+            uniforms.climate[3] === 0
+          )
+            openRain.draw(uniforms, w, h);
+          else if (skyOnWater && (amount > 0 || (riverDome && !uniforms.climate[3]))) {
+            // Restore the original master for the next visibility/land pass.
+            const active = refresh || lamps?.roadBounds ? gl.TEXTURE0 + 15 : undefined;
+            const restore = sample.bind(active, masterTexture);
+            uniforms.duskState[1] = Number(!!restore);
+            try {
+              compose(uniforms);
+            } finally {
+              restore?.();
+            }
+          } else compose(uniforms);
+        } finally {
+          if (strip) gl.disable(gl.SCISSOR_TEST);
+        }
         lamps?.draw(budget,[w,h],uniforms.crop);
         smoke?.render(uniforms, budget, w, h);
         if (budget.destination) gl.bindFramebuffer(gl.FRAMEBUFFER, null);

@@ -1,6 +1,10 @@
+#if defined(AIR_RECEIVER) || defined(AIR_RAYS)
+uniform float reducedAir;
+#endif
 #ifdef AIR_RECEIVER
 uniform highp sampler2D airRays;
 vec4 airRay(){
+  if(reducedAir>.5)return textureLod(airRays,uv,0.);
   ivec2 at=ivec2(gl_FragCoord.xy);
   at.y%=textureSize(airRays,0).y;
   return texelFetch(airRays,at,0);

@@ -78,7 +78,10 @@ export function lakePaintDue(now, previous, activity) {
   return age >= (recent < inputWindow ? landscape + front : landscape) - 4;
 }
 
+// Local to the browser and origin. Never send a machine's rendering budget
+// to the account or bake it into an exported desktop.
 export function weatherPacing(mobile = () => false, canBoost = mobile) {
+  let spaced = false;
   let paired = false;
   let deadline = 0;
   let slow = 0;
@@ -87,6 +90,16 @@ export function weatherPacing(mobile = () => false, canBoost = mobile) {
   let retryAfter = 3500;
 
   return {
+    // A compiler workaround is never a quality ceiling. Only a known
+    // slow adapter gets a more conservative starting point in automatic.
+    reset(modest = false) {
+      deadline = slow = stable = 0;
+      retryAfter = 3500;
+      detailed = paired = false;
+      spaced = modest;
+      return modest ? .78 : 1;
+    },
+    get spaced() { return spaced; },
     get detailed() { return detailed; },
     get paired() {
       return mobile() || paired;
@@ -134,7 +147,7 @@ export function weatherPacing(mobile = () => false, canBoost = mobile) {
       return true;
     },
     observe(interval, elapsed, cost, quality, missed = false) {
-      if (missed === null && mobile()) {
+      if (missed === null) {
         slow = stable = 0;
         return quality;
       }
@@ -145,8 +158,20 @@ export function weatherPacing(mobile = () => false, canBoost = mobile) {
       const active = mobile() && interval === landscape;
       const late = (active && missed) ||
         elapsed > interval * (active ? 1.45 : 1.78) || cost > interval * 0.78;
-      slow = Math.max(0, slow + (late ? 1 : active ? -0.1 : -0.4));
-      stable = late ? 0 : stable + elapsed;
+      if (active && !canBoost()) {
+        // A desktop window can submit faster than 30 Hz. Count the actual
+        // interval, which already includes the previous draw. A 50 ms light
+        // update followed by a 17 ms water frame still meets the budget.
+        // Cap one-off stalls and never bank credit before a sustained load.
+        const debt = missed ? 1 : Math.min(1, (elapsed / interval - 1.06) / .7);
+        slow = Math.max(0, Math.min(5, slow + debt));
+        stable = slow >= 2.5 ? 0 : stable + elapsed;
+      } else {
+        slow = Math.max(0, slow + (late ? 1 : active ? -0.1 : -0.4));
+        // Occasional compositor jitter must not lock a fast machine into a
+        // lower tier forever. A cluster of late frames still cancels recovery.
+        stable = late ? (slow >= 3 ? 0 : Math.max(0, stable - 500)) : stable + elapsed;
+      }
       if (active && quality === 1 && !detailed && stable >= retryAfter && canBoost()) {
         detailed = true;
         stable = slow = 0;
@@ -158,13 +183,20 @@ export function weatherPacing(mobile = () => false, canBoost = mobile) {
       } else if (interval === front && slow >= 6) {
         paired = true;
         slow = stable = 0;
-      } else if (slow >= (active ? 5 : 24) && quality > 0.6) {
+      } else if (slow >= (active ? 5 : paired ? 24 : 9) && quality > 0.6) {
         slow = stable = 0;
+        // First reuse slow-changing illumination at native resolution.
+        // Mobile already has its own cadence and crop budget.
+        if (!canBoost() && !spaced) {
+          spaced = true;
+          return quality;
+        }
         return quality > 0.9 ? 0.78 : 0.59;
-      } else if (stable > (active ? 30000 : 8500) && (paired || quality < 1)) {
+      } else if (stable > (active ? 30000 : 8500) && (paired || spaced || quality < 1)) {
         slow = stable = 0;
         if (quality < 1) return quality < 0.7 ? 0.78 : 1;
-        paired = false;
+        if (spaced) spaced = false;
+        else paired = false;
       }
       return quality;
     },

@@ -1,6 +1,6 @@
 # CueSky 飞牛原生版
 
-商店显示名称 `CueSky 动态壁纸/导航`，包名 `com.cliang.cuesky`，应用版本 v0.1.9，本机候选升级序号 1.0.30。使用应用专属账号，通过飞牛统一网关
+商店显示名称 `CueSky 动态壁纸/导航`，包名 `com.cliang.cuesky`，应用版本 v0.1.10，本机候选升级序号 1.0.31。使用应用专属账号，通过飞牛统一网关
 `/app/com-cliang-cuesky` 和 `target/app.sock` 访问，默认不开放独立端口。程序、Node.js
 运行环境、许可证和高山壁纸都在安装包里。首次安装无需 Docker、镜像仓库、预下载或
 单独安装 Node.js。天气、热榜和可选壁纸下载仍需要联网。
@@ -68,6 +68,34 @@ GitHub 项目主页：<https://github.com/CliangL/CueSky> · QQ 交流群：**11
 只读扫描 MP3、FLAC、M4A、AAC、OGG、Opus 和 WAV，浏览器负责解码。
 桌面音乐卡片可直接搜索、导入音频和打开播放列表。收藏和历史保存在当前浏览器。仅搜索和播放已导入的本机音频与已关联的 NAS 音乐，搜索词在浏览器内处理。
 
+### 导入的专辑关闭了权限继承
+
+普通目录只需授权并关联一次。若导入工具会生成「仅所有者可访问、排除继承」的目录，根目录授权可能无法覆盖新专辑。先检查导入工具的默认权限。共用媒体库请保留其他应用的规则，不要整库重置。
+
+可选工具 [music_acl.py](music_acl.py) 仅供音乐目录所有者在飞牛本机使用。需要 Python 3.11 或更高版本、飞牛 TrimACL 和用户定时任务。工具独立于网页运行，不会由安装向导或 Web 服务自动启动。只为愿意向 CueSky 共享全部音乐的专用根目录启用，先在飞牛对该目录直接授予应用读取和遍历权限，范围包括当前目录、子目录和文件。
+
+1. 用目录所有者的普通账号登录，在已核验的 CueSky 源码根目录执行以下命令。把示例路径换成已授权、已关联的音乐根目录。使用多个音乐库时，每个库使用独立的私有工具目录。
+
+   ```sh
+   guard="$HOME/.local/state/cuesky-music/guard"
+   install -d -m 700 "$guard"
+   install -m 600 fnos/music_acl.py "$guard/music_acl.py"
+   /usr/bin/python3 -I "$guard/music_acl.py" bind /vol1/media/Music
+   /usr/bin/python3 -I "$guard/music_acl.py" run
+   ```
+
+2. 在该账号的 `crontab -e` 末尾追加一行，保留原任务。请始终执行已核验的私有副本，避免调用其他应用可修改的脚本。
+
+   ```cron
+   * * * * * /usr/bin/nice -n 15 /usr/bin/python3 -I "$HOME/.local/state/cuesky-music/guard/music_acl.py" run >/dev/null 2>&1 # CueSky-music-readonly-v1
+   ```
+
+3. 用 `/usr/bin/python3 -I "$guard/music_acl.py" status` 查看最近一次检查的时间和计数。每分钟查一次权限，页面可见且曲库或音乐卡片正在使用时约每 5 分钟重扫，回到页面也会重扫。遇到临时拒绝时卡片会额外复查一次。
+
+工具只在绑定的存储和目录内，给匹配上述导入规则、属于当前用户的音乐目录增补 CueSky 读取和遍历，文件仅增补读取。目录规则向下继承。只处理含支持音频或 LRC 的分支，跳过隐藏项、符号链接、多重硬链接文件、其他挂载和明确拒绝的规则。其他所有者、特殊权限或超出扫描范围的项目可能仍需由导入方处理。遇到冲突不会强制覆盖。
+
+**停用**　先移除这一行定时任务，再用同一账号执行 `/usr/bin/python3 -I "$guard/music_acl.py" undo`。仅撤回仍与登记记录一致的增量。保留工具目录，直到核对 `managed` 已归零。已被移动到库外或手动改过权限的项目需另行核对。撤销飞牛根目录直接授权后，下次成功检查会停用并尝试回退。仅在网页取消关联会停止使用该库，独立的所有者任务仍然保留。
+
 ## 从发行产物生成签名包
 
 维护端需要 Node.js 24、npm、Python 3.11+、curl、已导入开发者证书的 fnpack。`fnos/` 是模板，
@@ -90,7 +118,7 @@ python3 fnos/build-native.py "$stage/release" "$stage/cache" "$stage/out"
 打包工具从当前源码重新编译相对路径前端，按镜像最终的复制清单核对全部运行文件、内置壁纸和选装地址。
 文件增删、字节不一致或链接均会中止，禁止从旧镜像取件再覆盖模块。打包时还会校验官方
 Node.js 24.24.0 的 SHA-256，每个架构只包含对应的 Linux 运行时，随附许可证。
-输出 `CueSky-1.0.30-x86.fpk` 和 `CueSky-1.0.30-arm.fpk`。更新基线中其它后端模块后，
+输出 `CueSky-1.0.31-x86.fpk` 和 `CueSky-1.0.31-arm.fpk`。更新基线中其它后端模块后，
 须先重新构建并核对发行产物，再更新基线；无需向用户分发容器。请勿将私钥放入工程。
 
 ## 验收

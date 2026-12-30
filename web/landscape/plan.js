@@ -20,6 +20,30 @@ export function largeSurface(w, h, dpr) {
   return w * h * dpr * dpr > 1920 * 1080;
 }
 
+// Only the transparent precipitation canvas. Drops refracted by the pane
+// and the landscape underneath still resolve at display density.
+export function particleRatio(w, h, ratio, quality, bounded) {
+  if (!bounded) return ratio;
+  return Math.min(ratio, Math.sqrt((quality < .7 ? 1152000 : 1600000) / Math.max(1, w * h)));
+}
+
+// FXC can lose the entire WebGL context during linking, before the first
+// timing sample. Older Intel iGPUs also saturate on the same shaders
+// under ANGLE Vulkan. Never store a device identifier.
+export function adapterProfile(gl, agent = globalThis.navigator?.userAgent ?? "") {
+  if (!/Windows/.test(agent)) return "standard";
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  const renderer = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+  if (!renderer) return "unknown";
+  return /Direct3D11|D3D11|Vulkan/i.test(renderer) &&
+    /Intel.*(?:\bU?HD Graphics|Iris(?!.*Xe))|Microsoft Basic Render/i.test(renderer)
+    ? "modest" : "standard";
+}
+
+export function boundedPrograms(gl, agent) {
+  return adapterProfile(gl, agent) !== "standard";
+}
+
 const lakePixels = [520000, 720000, 980000, 1440000];
 const scenePixels = [820000, 1250000, 1800000, 2600000];
 const density = [1.5, 1.8, 2, 3];
@@ -143,6 +167,9 @@ export function passes() {
     weather,
     quiet,
     quality,
+    economy = false,
+    constrained = false,
+    spaced = false,
     paired,
     paceLake,
     force = false,
@@ -164,7 +191,9 @@ export function passes() {
     const age = now - lastEnvironment;
     // A paced lake can reach the next water frame after a 50 ms input
     // interval. Preserve one reuse there too, never a second one.
-    const due = paired
+    const due = economy ? age >= (quiet ? 240 : constrained ? 245 : quality < .7 ? 200 : 133) : spaced && !quiet
+      ? age >= (quality < .9 ? 100 : 65)
+      : paired
       ? reused || age >= (paceLake ? 65 : 48)
       : age >= (quiet ? 240 : quality < 0.7 ? 95 : quality < 0.9 ? 48 : 31);
     const environment =

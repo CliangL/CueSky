@@ -41,8 +41,13 @@ export function photoPreview(pack, context, change, options) {
 
 function player(pack, choose, { durationMs, stands, finish } = {}) {
   const rect = layout(pack);
+  const skyPrefix = crowns =>
+    (crowns ? "#define CANOPY_MOTION\n" : "") +
+    (crowns && stands.fields ? "#define FIELD_WIND\n" : "") +
+    "#define SEASON_PHOTO\n";
   return {
     choose,
+    skyPrefix,
     particleDepthSource: particleDepthSource(pack, rect),
     attach(graph, map, occlusion, prime) {
       if (
@@ -75,13 +80,10 @@ function player(pack, choose, { durationMs, stands, finish } = {}) {
         : "";
       return {
         ...graph,
+        riverRange: optics && [optics.y, optics.rows * 8],
         riverOptics,
         canopy: crowns ? createSeasonCanopy(pack, stands, map.foliage) : null,
-        sky:
-          (crowns ? "#define CANOPY_MOTION\n" : "") +
-          (crowns && stands.fields ? "#define FIELD_WIND\n" : "") +
-          "#define SEASON_PHOTO\n" +
-          graph.sky,
+        sky: skyPrefix(crowns) + graph.sky,
         playback(api) {
           const gpu = seasonComposer(api, pack, rect, crowns, occlusion, !!finish, prime);
           let changed = false,

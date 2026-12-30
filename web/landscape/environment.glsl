@@ -85,13 +85,15 @@ void main(){
   float landArea=max(0.,surfaceArea-wetArea*features.z);
 #ifdef AIR_RECEIVER
   float cloud=airRay().a;
+#elif defined(AIR_RAYS)
+  float cloud=surfaceArea>.001 || reducedAir>.5 ? cloudShadow(p,lightDir.xyz,depthData) : 0.;
 #else
   float cloud=surfaceArea>.001 ? cloudShadow(p,lightDir.xyz,depthData) : 0.;
 #endif
 #ifdef AIR_RAYS
   vec3 linearSky=vec3(0.);
-  if(landArea>.001){
-    vec2 at=groundSample(p,zone,pixel);
+  if(landArea>.001 || reducedAir>.5){
+    vec2 at=reducedAir>.5 ? p : groundSample(p,zone,pixel);
     vec3 sky=skyGradient(at,max(0.,rayElevation(at)),length(weatherUV(at-sun.xy)),length(weatherUV(at-moon.xy)));
     linearSky=pow(max(sky,vec3(0.)),vec3(2.2));
   }
@@ -130,8 +132,10 @@ void main(){
       zone.g>.999 && p.y>camera.y+.004 && p.y<1.-camera.y+.12;
   float weight=extra ? 1. : zone.r;
   vec3 result=vec3(0.);
+#ifndef SEPARATE_SKY
   if(weight>.001)
     result=skydome(extra ? vec2(p.x,camera.y+.048-p.y) : p);
+#endif
   if(weight<=.999){
     if(zone.g>.999 || detail.b>.999)result=preserve(p,pixel);
     else{
