@@ -1,0 +1,112 @@
+name: CueSky package initialization
+on:
+  workflow_dispatch:
+    inputs:
+      initialize:
+        description: Create missing staging packages with empty images
+        required: true
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: cuesky-image-release
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    if: >-
+      github.repository == 'CliangL/CueSky' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: cuesky-staging
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # No checkout, third-party actions, source files or personal credentials.
+      - name: Check package boundaries and initialize only missing staging locations
+        env:
+          GRANT: ${{ github.token }}
+          INITIALIZE: ${{ inputs.initialize }}
+        run: |
+          exec /usr/bin/python3 -I -S - <<'PY'
+          import base64, http.client, json, os, subprocess, tempfile, time
+          token = os.environ.pop('GRANT')
+          auth = 'Bearer ' + token
+          basic = 'Basic ' + base64.b64encode(('CliangL:' + token).encode()).decode()
+          def require(ok, msg):
+              if not ok:
+                  raise SystemExit(msg)
+          def get(host, path, grant=None):
+              headers = {'User-Agent': 'CueSky-package-setup'}
+              if grant:
+                  headers['Authorization'] = grant
+              conn = http.client.HTTPSConnection(host, timeout=20)
+              conn.request('GET', path, headers=headers)
+              r = conn.getresponse()
+              data = r.read()
+              conn.close()
+              return r.status, json.loads(data) if r.status == 200 else {}
+          def main():
+              code, commit = get('api.github.com', '/repos/CliangL/CueSky/commits/main', auth)
+              require(code == 200 and commit['sha'] == os.environ['GITHUB_SHA'], 'Main changed')
+          def meta(name):
+              for route in ['/users/CliangL', '/user']:
+                  code, obj = get('api.github.com', route + '/packages/container/' + name, auth)
+                  print('metadata', name, route, code, flush=True)
+                  if code == 200:
+                      require((obj['name'],obj['owner']['login'],obj['owner']['type'],obj['package_type']) ==
+                              (name,'CliangL','User','container'), 'Package identity mismatch')
+                      print('CUESKY_PACKAGE', name, obj['id'], obj['visibility'], flush=True)
+                      return obj['visibility']
+                  require(code in (403,404), 'Cannot read package metadata')
+          def tags(name, granted):
+              repo = 'cliangl/' + name
+              code, obj = get('ghcr.io', '/token?service=ghcr.io&scope=repository:' + repo + ':pull', basic if granted else None)
+              if code in (401,403):
+                  return code
+              require(code == 200, 'Registry token error')
+              code, obj = get('ghcr.io','/v2/' + repo + '/tags/list?n=1','Bearer ' + obj['token'])
+              if code == 200:
+                  require(obj.get('name') == repo and obj.get('tags'), 'Empty package')
+              return code
+          def create(name):
+              require(name in ('cuesky-staging','cuesky-fnos-staging'), 'Invalid destination')
+              ref = 'ghcr.io/cliangl/' + name + ':bootstrap-' + os.environ['GITHUB_RUN_ID']
+              with tempfile.TemporaryDirectory() as folder:
+                  def docker(*args, data=b''):
+                      run = subprocess.run(['docker','--config',folder,*args], input=data, capture_output=True)
+                      require(not run.returncode, 'Registry operation failed: ' + args[0])
+                  docker('login','ghcr.io','--username','CliangL','--password-stdin',data=token.encode())
+                  docker('build','--network=none','--provenance=false','--sbom=false','-t',ref,'-',
+                         data=b'FROM scratch\nLABEL org.opencontainers.image.title="empty"\n')
+                  main()
+                  require(tags(name,False) in (401,403) and tags(name,True) in (401,403,404), 'Package changed')
+                  docker('push',ref)
+          try:
+              main()
+              missing = []
+              for live in ['cuesky','cuesky-fnos']:
+                  require(meta(live) == 'public' and tags(live,False) == 200, 'Official package unavailable')
+                  name = live + '-staging'
+                  require(tags(name,False) in (401,403), 'Staging must deny anonymous access')
+                  visibility = meta(name)
+                  state = tags(name,True)
+                  print('CUESKY_ACCESS',name,state,flush=True)
+                  if visibility is None and state in (401,403,404):
+                      missing.append(name)
+                  else:
+                      require(state == 200 and visibility == 'private', 'Unknown staging ownership or visibility')
+              if os.environ.get('INITIALIZE') == 'true':
+                  for name in missing:
+                      create(name)
+                  if missing:
+                      time.sleep(5)
+              for name in ['cuesky-staging','cuesky-fnos-staging']:
+                  require(tags(name,True) == 200 and tags(name,False) in (401,403), 'Staging access mismatch')
+                  require(meta(name) == 'private', 'Cannot verify private package')
+                  print('CUESKY_PRIVATE',name,flush=True)
+          except Exception as error:
+              raise SystemExit('Registry setup failed: ' + type(error).__name__)
+          PY
