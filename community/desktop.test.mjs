@@ -625,3 +625,116 @@ test("desktop size changes the real grid without modifying saved cells or phone 
   }
   assert.deepEqual(saved, source);
 });
+
+test("fresh medium desktops stack medium cards without disturbing saved grids", () => {
+  const items = Array.from({length: 9}, (_, n) => ({id: "icon"+n}));
+  const cards = [
+    { id:"headlines", kind:"资讯聚合" },
+    { id:"player", kind:"音乐" },
+    { id:"month", kind:"日历" },
+  ];
+  for (const width of [710, 850, 940, 1030, 1150]) {
+    const create = (saved) => makeLayout(width, items, cards, saved, {}, {
+      centered: true, style: { iconSize: 70 },
+    });
+    const {cols, cells} = create();
+    assert(cols >= 5 && cols < 10);
+    assert.deepEqual(cells.player, {x:cols-3, y:0, w:3, h:2});
+    assert.deepEqual(cells.month, {x:cols-3, y:2, w:3, h:2});
+    const used = new Set();
+    for (const {x,y,w,h} of Object.values(cells)) {
+      assert(x>=0 && x+w<=cols);
+      for(let i=x;i<x+w;i++) for(let j=y;j<y+h;j++) {
+        assert(!used.has(j*cols+i));
+        used.add(j*cols+i);
+      }
+    }
+    const placed = { x:0, y:6, w:3, h:2 };
+    const saved = {cols, cells:{player:placed}};
+    assert.deepEqual(create(saved).cells.player,placed);
+  }
+});
+
+import {
+  cycleTab,
+  isolateDesktop,
+  panelPath,
+  pushPanel,
+} from "../web/panelNavigation.js";
+
+test("nested routes return to the original page without duplicating an ancestor", () => {
+  const original = { type: "look" };
+  const admin = pushPanel(original, "management");
+  const permissions = pushPanel(admin, "permissions");
+  assert.deepEqual(panelPath(permissions), [original, admin, permissions]);
+  assert.equal(pushPanel(admin, "look"), original);
+  assert.equal(pushPanel(permissions, "permissions"), permissions);
+  assert.deepEqual(panelPath({ type: "category", back: "library" })
+    .map(page => page.type || page), ["library", "category"]);
+});
+
+test("modal isolation survives desktop updates and restores existing inert state", t => {
+  const original = globalThis.MutationObserver;
+  t.after(() => {
+    if (original) globalThis.MutationObserver = original;
+    else delete globalThis.MutationObserver;
+  });
+  let notify;
+  globalThis.MutationObserver = class {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() { notify = null; }
+  };
+  const element = (inert = false) => ({ inert, classList: { contains: () => false } });
+  const layer = element(), desktop = element(), disabled = element(true);
+  const parent = { children: [layer, desktop, disabled] };
+  layer.parentElement = parent;
+  const release = isolateDesktop(layer);
+  assert.equal(desktop.inert, true);
+  assert.equal(layer.inert, false);
+  const updated = element();
+  parent.children.push(updated);
+  notify();
+  assert.equal(updated.inert, true);
+  release();
+  assert.equal(notify, null);
+  assert.equal(disabled.inert, true);
+  assert.equal(desktop.inert || updated.inert, false);
+});
+
+test("Tab wraps only within the active panel and ignores hidden controls", t => {
+  const original = globalThis.getComputedStyle;
+  t.after(() => {
+    if (original) globalThis.getComputedStyle = original;
+    else delete globalThis.getComputedStyle;
+  });
+  globalThis.getComputedStyle = node => node;
+  let focused;
+  const control = (opts = {}) => ({
+    matches: () => false, closest: () => null, getClientRects: () => [1],
+    tabIndex: 0, visibility: "visible", focus() { focused = this; }, ...opts,
+  });
+  const first = control(), middle = control(), last = control();
+  const title = control({ tabIndex: -1 });
+  const currentTarget = {
+    querySelectorAll: () => [
+      title, control({ closest: () => ({ inert: true }) }),
+      first, middle, last,
+      control({ getClientRects: () => [] }),
+      control({ visibility: "hidden" }),
+      control({ matches: () => true }),
+    ],
+  };
+  for (const [target, shiftKey, expected] of [
+    [title, false, first], [title, true, last],
+    [last, false, first], [first, true, last],
+    [middle, false, last], [first, false, middle],
+    [middle, true, first], [last, true, middle],
+  ]) {
+    focused = undefined;
+    let prevented = false;
+    cycleTab({ currentTarget, target, shiftKey, preventDefault() { prevented = true; } });
+    assert.equal(prevented, !!expected);
+    assert.equal(focused, expected);
+  }
+});

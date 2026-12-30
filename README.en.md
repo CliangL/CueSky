@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
-> [CueSky 0.1.7](https://github.com/CliangL/CueSky/releases/tag/v0.1.7) · fnOS package 1.0.28 · [Upgrade guide](community/UPGRADE.md)
+> [CueSky 0.1.8](https://github.com/CliangL/CueSky/releases/tag/v0.1.8) · fnOS package 1.0.29 · [Upgrade guide](community/UPGRADE.md)
 
 CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bookmarks, home services and today's tasks in one place. Choose a city and the landscape follows its daylight, weather and night sky. Watch the riverbanks change with the seasons.
 
@@ -117,12 +117,12 @@ flowchart TD
 
 [Release Compose](community/compose.release.yaml) · [Build from source](community/compose.yaml) · [Optional configuration mount](community/compose.config.yaml) · [Persistent storage](community/SERVER.md#桌面配置目录与账号数据库)
 
-Release builds include Alpine Lake and offer Jiangnan as an optional download. With official wallpaper updates enabled, CueSky can download the seasonal Jiangwan scene automatically and keep your current wallpaper. Source builds use a geometric sample. This source tree is for CueSky 0.1.7. These commands install the published stable version on Linux `amd64` or `arm64`.
+Release builds include Alpine Lake and offer Jiangnan as an optional download. With official wallpaper updates enabled, CueSky can download the seasonal Jiangwan scene automatically and keep your current wallpaper. Source builds use a geometric sample. This source tree is for CueSky 0.1.8. These commands install the published stable version on Linux `amd64` or `arm64`.
 
 To include a NAS music library or slideshow at install time, stop after `cd CueSky` and use the command in the [media folder guide](#link-music-and-photo-folders).
 
 ```sh
-release=v0.1.7
+release=v0.1.8
 git clone --depth 1 --branch "$release" https://github.com/CliangL/CueSky.git
 cd CueSky
 docker compose -f community/compose.release.yaml up -d
@@ -210,6 +210,13 @@ For a new installation, put `CUESKY_PORT=9080` in `community/.env`, run the Comp
 Check your [release image version](community/UPGRADE.md) and look for updates in Wallpaper & Weather. The host downloads the wallpaper. If your NAS cannot reach the source, you can import an official wallpaper file through [Wallpaper Center](community/gallery/README.md).
 
 ## Changelog
+
+### v0.1.8
+
+1. Balance distant buildings and ridges in Jiangwan morning light while preserving 4K animation and reflections.
+2. Hide Settings during background preview and restore the previous page on exit.
+3. Improve adaptive navigation, icons, touch and keyboard controls. Clarify who manages updates.
+4. Strengthen release checks for distribution files and container images.
 
 ### v0.1.7
 

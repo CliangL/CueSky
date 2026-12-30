@@ -4,8 +4,20 @@
 :root {
   color-scheme: dark;
   font-family:
-    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
-    sans-serif;
+    -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --cue-action: #0064d8;
+  --cue-accent: #73bcff;
+  --cue-focus: #8acdff;
+  --cue-widget-bg: rgb(12 29 49 / .70);
+  --cue-widget-ink: #fff;
+  --cue-widget-muted: #e1e8f1;
+  --cue-widget-line: #ffffff30;
+  --cue-control-radius: 10px;
+  --cue-group-radius: 14px;
+  --cue-shell-radius: 23px;
+  --cue-ease: cubic-bezier(.2,.75,.22,1);
+  --cue-tap: 44px;
   color: white;
   background: #10263c;
   font-size: 15px;
@@ -14,6 +26,16 @@
   --surface: linear-gradient(130deg, #ffffff29, #b5ccfc11), #13273c65;
   --line: 1px solid #ffffff40;
   --rad: 26px;
+}
+.settingsScrim, .wcConfirm, .musicDeck.panel, .linkSheet {
+  color-scheme: light dark;
+  --cue-panel: light-dark(#f3f4f8, #212226);
+  --cue-group: light-dark(#fff, #303136);
+  --cue-ink: light-dark(#191b21, #f6f7fa);
+  --cue-muted: light-dark(#5d606b, #bfc2cc);
+  --cue-line: light-dark(#1d263a1a, #ffffff21);
+  --cue-accent: light-dark(#005fc6, #73bcff);
+  --cue-focus: light-dark(#0060cc, #8acdff);
 }
 body {
   margin: 0;
@@ -60,7 +82,7 @@ a:hover {
   color: #d5edff;
 }
 :focus-visible {
-  outline: 2px solid #96d9ff;
+  outline: 3px solid var(--cue-focus);
   outline-offset: 2px;
 }
 svg {
@@ -120,7 +142,7 @@ p {
   padding: 10px 15px;
   border-radius: 40px;
   font-size: 14px;
-  transition: 0.18s;
+  transition: background-color 160ms, color 160ms;
   line-height: 20px;
 }
 .pill:hover,
@@ -567,31 +589,6 @@ kbd {
   height: auto;
   aspect-ratio: 1;
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  a.shortcut:hover .icon {
-    animation: bump 0.46s ease both;
-  }
-  .shortcut:hover .folder {
-    transform: scale(1.04);
-  }
-}
-@keyframes bump {
-  0% {
-    transform: scale(1);
-  }
-  35% {
-    transform: scale(1.115) rotate(-5deg);
-  }
-  65% {
-    transform: scale(1.095) rotate(3deg);
-  }
-  100% {
-    transform: scale(1.07);
-  }
-}
-.shortcut:active .icon {
-  transform: scale(0.94);
-}
 @keyframes rotate {
   to {
     transform: rotate(360deg);
@@ -648,7 +645,9 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: linear-gradient(145deg, #314663f5, #112139fa);
+  border-radius: var(--cue-shell-radius);
+  background: #1a293df7;
+  overscroll-behavior: contain;
   box-shadow: 0 28px 70px #00102466;
 }
 .panel > * {
@@ -656,6 +655,33 @@ kbd {
 }
 .panelhead {
   margin-bottom: 7px;
+}
+.panelhead > button {
+  flex: none;
+  width: var(--cue-tap);
+  height: var(--cue-tap);
+  border-radius: 50%;
+  background: #ffffff12;
+}
+.panelhead > button svg {
+  width: 20px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel:not(.settingsWindow), .wcConfirm[open] {
+    animation: cueAppear 170ms var(--cue-ease);
+  }
+  :is(.deskTop, .deviceHeader, .panel, .editbar, .categoryDock)
+    button:not(:disabled):active {
+    scale: .97;
+  }
+}
+@keyframes cueAppear {
+  from { opacity: 0; translate: 0 5px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --cue-widget-bg: #142c44; --cue-widget-muted: #fff; }
+  .scrim:not(.settingsScrim) { backdrop-filter: none; background: #0a1527af; }
+  .scrim > .glass.panel:not(.musicDeck) { background: #152638; backdrop-filter: none; }
 }
 .menu {
   width: 100%;

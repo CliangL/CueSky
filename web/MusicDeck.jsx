@@ -42,11 +42,15 @@ function SongRow({m, song}) {
 }
 
 export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
-  const [tab, choose] = useState(modal.tab);
+  const [tab, choose] = useState(modal.tab || 'list');
   const body = useRef();
-  useEffect(() => {body.current.scrollTop = 0;}, [tab]);
+  const scroll = useRef(modal.restore?.top || 0);
+  useEffect(() => {
+    body.current.scrollTop = scroll.current;
+    scroll.current = 0;
+  }, [tab]);
   const [term, query] = useState(modal.q || '');
-  const [limit, more] = useState(50);
+  const [limit, more] = useState(modal.restore?.limit || 50);
   const [loading, wait] = useState(false);
   const current = m.current;
   const close = () => open('');
@@ -56,7 +60,7 @@ export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
     return filterSongs((tab === 'favorites' ? m.favorites : m.history).map(id => map.get(id)).filter(Boolean), term);
   }, [tab, term, m.tracks, m.history, m.favorites]);
   const tabs = [['list','播放列表'], ['favorites','收藏'], ['history','历史']];
-  return <div className="scrim" onMouseDown={e => {if (e.target === e.currentTarget) close();}}>
+  return <div className="scrim deckScrim" onMouseDown={e => {if (e.target === e.currentTarget) close();}}>
     <section role="dialog" aria-modal="true" aria-label="音乐播放器" className="panel glass musicDeck">
       <div className="row spread deckHead"><h2>音乐</h2><button aria-label="收起播放器" onClick={close}><X/></button></div>
       <div className="deckNow">
@@ -67,14 +71,19 @@ export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
         <button className="deckPlay" disabled={!current} aria-label={m.play ? '暂停' : '播放'} onClick={m.toggle}>{m.play ? <Pause/> : <Play/>}</button>
         <button disabled={!current} aria-label="下一首" onClick={() => m.skip()}><SkipForward size={19}/></button>
       </div>
-      <div className="deckTime">{showTime(m.time)}<input aria-label="播放进度" type="range" min={0} max={m.duration || 1} value={m.time} step="0.25" disabled={!m.duration} onChange={e => {m.audio.current.currentTime = Number(e.target.value);}}/>{showTime(m.duration)}</div>
+      <div className="deckTime">{showTime(m.time)}
+        <input aria-label="播放进度" type="range" min={0} max={m.duration || 1} value={m.time}
+          aria-valuetext={showTime(m.time) + " / " + showTime(m.duration)}
+          step="0.25" disabled={!m.duration} onChange={e => {m.audio.current.currentTime = Number(e.target.value);}}/>
+        {showTime(m.duration)}
+      </div>
       <MusicRange m={m}/>
-      <div className="musicTabs">{tabs.map(([id,label]) => <button key={id} aria-pressed={id === tab} onClick={() => {choose(id); query(''); more(50);}}>{label}</button>)}</div>
+      <div className="musicTabs" role="group" aria-label="曲库视图">{tabs.map(([id,label]) => <button key={id} aria-pressed={id === tab} onClick={() => {choose(id); query(''); more(50);}}>{label}</button>)}</div>
       <div className="deckBody" ref={body}>
-        <label className="deckFilter"><Search size={16}/><input type="search" aria-label="搜索我的歌曲" placeholder="搜索歌名、歌手、专辑或文件夹" value={term} onChange={e => {query(e.target.value); more(50);}}/></label>
+        <label className="deckFilter"><Search size={16}/><input type="search" aria-label="搜索我的歌曲" placeholder="歌名、歌手、专辑或文件夹" value={term} onChange={e => {query(e.target.value); more(50);}}/></label>
         {songs.slice(0,limit).map(song => <SongRow key={song.id} song={song} m={m}/>)}
         {songs.length > limit && <button className="pill" onClick={() => more(limit+50)}>显示更多</button>}
-        {!songs.length && <p className="deckEmpty">{term ? '没有匹配的歌曲' : tab === 'favorites' ? '点击歌曲旁的爱心即可收藏' : tab === 'history' ? '播放过的歌曲会显示在这里' : '还没有导入歌曲'}</p>}
+        {!songs.length && <p className="deckEmpty" role="status">{term ? '没有匹配的歌曲' : tab === 'favorites' ? '点击歌曲旁的爱心即可收藏' : tab === 'history' ? '播放过的歌曲会显示在这里' : '还没有导入歌曲'}</p>}
       </div>
       <footer className="row spread">
         <button className="pill" disabled={loading || busy} onClick={async () => {
@@ -89,7 +98,10 @@ export default function MusicDeck({m, modal, open, d, patch, notify, busy}) {
           catch (error) {notify(error.message);}
           finally {wait(false);}
         }}><Upload size={15}/>{loading ? '导入中…' : '导入音乐'}</button>
-        <button onClick={() => open('music')}>管理歌曲</button>
+        <button autoFocus={!!modal.restore} onClick={() => open({
+          type: 'music',
+          back: {type: 'player', tab, q: term, restore: {limit, top: body.current.scrollTop}},
+        })}>管理歌曲</button>
       </footer>
     </section>
   </div>;

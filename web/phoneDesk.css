@@ -34,7 +34,6 @@
 }
 .phoneDesk .search input,
 .phoneDesk .search select,
-.phoneIdle select,
 body:has(.phoneDesk) .linkFields :is(input:not([type="checkbox"]), select) {
   font-size: 16px;
 }
@@ -155,7 +154,7 @@ body:has(.phoneDesk) .deviceNav:has(> button:only-child) + .actions > :first-chi
 }
 .phoneRail > div button svg { flex: none; width: 44px; height: 19px; }
 .phoneRail button.active {
-  background: linear-gradient(#49adff, #0874ec);
+  background: var(--cue-action);
   box-shadow: inset 0 1px 1px #ffffff6b;
 }
 .phoneRail button.active::after { content: none; }
@@ -207,12 +206,8 @@ body:has(.phoneDesk) .linkSheet summary {
   max-width: calc(100vw - 20px);
 }
 .phoneDesk.editing .editbtn {
-  width: 32px;
-  height: 32px;
-}
-.phoneIdle small {
-  display: block;
-  margin-top: 4px;
+  width: var(--cue-tap);
+  height: var(--cue-tap);
 }
 @media (max-height: 540px) and (orientation: landscape) {
   .homeDesk.phoneDesk {
@@ -234,7 +229,7 @@ body:has(.phoneDesk) .linkSheet summary {
 
 .phoneDesk .bloc.editable, .phoneDesk .bloc.editable .shortcut { touch-action: none; }
 .phoneDesk.editing { padding-bottom: max(116px, env(safe-area-inset-bottom)); }
-.phoneDesk.editing .editbar button { min-width: 42px; min-height: 42px; }
+.phoneDesk.editing .editbar button { min-width: var(--cue-tap); min-height: var(--cue-tap); }
 .phoneDesk.editing .editbar { padding-block: 2px; }
 @media (max-width: 400px) {
   body:has(.phoneDesk) .deskTop .actions { gap: 2px; }
@@ -250,6 +245,9 @@ body:has(.phoneDesk) .deskTop .actions { margin-left: auto; }
   }
 }
 @media (max-width: 358px) {
+  .phoneDesk .search { gap: 6px; padding-inline: 10px; }
+  .phoneDesk .search select { max-width: 36%; padding-left: 6px; }
+  .phoneDesk .engineChevron { margin-left: -20px; }
   body:has(.deskTop .deviceNav > button:nth-child(3)) .phoneDesk,
   body:has(.deskTop .deviceNav > button:nth-child(2)):has(.deskTop .actions > button:nth-child(5)) .phoneDesk {
     margin-top: calc(max(12px, env(safe-area-inset-top)) + 114px);
@@ -274,7 +272,6 @@ html:has(.phoneDesk), body:has(.phoneDesk) {
 #root:has(> .phoneDesk) > .atmos > * { position: absolute; }
 
 .followWallpaper { min-height: 44px; }
-.followWallpaper[aria-pressed="true"] { background-color: #0876e5; }
 body:has(.phoneDesk) .panel :is(.wcBar, .wcTools) { flex-wrap: wrap; }
 body:has(.phoneDesk) .panel :is(.wcTools button,.wcFilter) {
   min-height: 44px;
@@ -284,7 +281,6 @@ body:has(.phoneDesk) .panel :is(.wallCards,.wallFilters,.wallGallery,.wcCenter) 
   min-width: 0;
   max-width: 100%;
 }
-body:has(.phoneDesk) .panel .wallCards { grid-template-columns: repeat(2,minmax(0,1fr)); }
 body:has(.phoneDesk) .panel :is(.wcCaption,.wallCards button span) {
   font-size: 12px;
 }
@@ -313,7 +309,7 @@ body:has(.phoneDesk) .panel :is(.wcCaption,.wallCards button span) {
 .phoneMusic {
   container-type: size;
   width: min(100%, 400px);
-  height: 186px;
+  height: 218px;
   margin: 18px auto 0;
 }
 .phoneMusic .cardSongSearch input { font-size: 16px; }

@@ -10,7 +10,7 @@ import { createCueServer } from "./server.mjs";
 import { withStarter, demoApi, localId } from "../preview/full/runtime.js";
 import { makeLayout } from "../web/layout.js";
 import { exportDesktop, parseDesktop, restoreDesktop } from "../web/desktopBackup.js";
-import { iconGlassProps } from "../web/iconGlass.js";
+import { iconGlassProps, starterMark } from "../web/iconGlass.js";
 
 const blank = { name: "Photos", group: "Tools", pin: true };
 const index = (items) => ({ version: 1, items });
@@ -39,6 +39,23 @@ test("only the approved public homepage can become a link", () => {
   assert.throws(() =>
     parseStarter(index([{ ...blank, webp: "not an image" }])),
   );
+});
+
+test("offline symbols are scoped to their exact bundled destinations and images", async () => {
+  const stock = JSON.parse((await loadStarter()).items);
+  assert.deepEqual(stock.map(starterMark).sort(), [
+    "aliyun", "bilibili", "chatgpt", "cloudflare", "feishu",
+    "github", "tencent", "youtube", "zhihu",
+  ]);
+  for (const item of stock) {
+    for (const change of [
+      { originalIcon: true }, { iconSource: "upload" }, { serviceIcon: "album" },
+      { lan: "https://example.invalid/" }, { url: item.url + "other" },
+      { url: "https://example.invalid/" }, { icon: "/api/files/test.webp" },
+      { icon: "/starter-icons/" + "0".repeat(64) + ".webp" },
+      { icon: "" },
+    ]) assert.equal(starterMark({ ...item, ...change }), undefined);
+  }
 });
 
 test("only pristine samples are replaced, edited layouts and deleted entries survive", async (t) => {

@@ -1,3 +1,5 @@
+import { PanelLayer, SettingsPage } from "./PanelLayer.jsx";
+import { panelPath, pushPanel } from "./panelNavigation.js";
 import { wallpaperSettings } from "./layout.js";
 import { useConfirmation, BookmarkImport, GroupAppearance, FeedSettings, WeatherCredit } from "./DesktopControls.jsx";
 import MusicDeck, { importMusic, MusicRange } from "./MusicDeck";
@@ -10,8 +12,6 @@ import DesktopBackup from "./DesktopBackup.jsx";
 import SettingsWindow, {
   GeneralSettings,
   SystemUpdate,
-  IdleSetting,
-  homeVersion,
   isSetting,
 } from "./SettingsWindow";
 import { Badge, catalog } from "./WidgetKit";
@@ -21,25 +21,15 @@ import { phoneScene, wallpaper } from "./wallpaper";
 import WallpaperCenter from "./WallpaperCenter";
 import { landscapePosition } from "./skyProjection.js";
 import { galacticCentre, galacticTimes } from "./landscape/galactic.js";
-import { LanSettings } from "./LanSwitch";
 import React, { useState, useEffect, useRef } from "react";
 import {
   X,
   ChevronLeft,
-  FolderOpen,
-  Settings2,
   ChevronRight,
   Trash2,
   Upload,
   CloudSun,
   Check,
-  Sunset,
-  KeyRound,
-  HardDrive,
-  Bookmark,
-  Rss,
-  LogOut,
-  Layers,
   Play,
   Pause,
   SkipBack,
@@ -92,6 +82,14 @@ function Toggle({ name, value, change }) {
   );
 }
 export default function Panels(props) {
+  return (
+    <PanelLayer modal={props.modal} open={props.open} busy={props.busy}>
+      <PanelContent {...props} />
+    </PanelLayer>
+  );
+}
+
+function PanelContent(props) {
   const { modal, open, mobile, edit, busy } = props;
   const type = modal.type || modal,
     item = modal.item;
@@ -121,16 +119,16 @@ export default function Panels(props) {
   };
 
   const key = type + (item?.id || "");
-  // Each child carries its parent, not just the sidebar category.
-  let root = modal;
-  while (root.back) root = root.back;
-  const section = root.type || root;
+  const path = panelPath(modal);
+  const section = path[0].type || path[0];
   const card = type === "link" && <PanelPage key={key} {...props} />;
-  if (!mobile && !edit && isSetting(section)) {
-    const page = card ? section : type;
+  if (!edit && isSetting(section)) {
+    const pages = card ? path.slice(0, -1) : path;
+    const page = pages.at(-1).type || pages.at(-1);
     return (
       <>
         <SettingsWindow
+          compact={mobile}
           type={page}
           title={names[page]}
           previewControls={page === "icons" && props.sizing && <IconSizing {...props.sizing} />}
@@ -141,21 +139,15 @@ export default function Panels(props) {
           busy={busy}
           config={props.d.config || {}}
         >
-          {/* Keep the filtered list, open groups and scroll position while editing. */}
-          {section === "library" && (
-            <div
-              className="settingsPage"
-              hidden={page !== "library"}
-              key="library"
+          {pages.map((screen, index) => (
+            <SettingsPage
+              key={screen.type || screen}
+              hidden={index !== pages.length - 1}
+              blocked={!!card}
             >
-              <PanelPage {...props} modal="library" desktopSettings />
-            </div>
-          )}
-          {page !== "library" && (
-            <div className="settingsPage" key={key}>
-              <PanelPage {...props} desktopSettings />
-            </div>
-          )}
+              <PanelPage {...props} modal={screen} desktopSettings />
+            </SettingsPage>
+          ))}
         </SettingsWindow>
         {card}
       </>
@@ -168,19 +160,22 @@ export default function Panels(props) {
         type === "look" || type === "icons" ? "scrim appearanceScrim" : "scrim"
       }
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (!busy && e.target === e.currentTarget) close();
       }}
     >
       <section
         role="dialog"
+        aria-modal="true"
         aria-label={names[type]}
         className={"panel glass " + (type === "add" ? "pickerPanel" : "")}
       >
         <div className="row spread panelhead">
           {modal.back && <button type="button" aria-label="返回上一级" onClick={close}><ChevronLeft /></button>}
-          <h2>{names[type]}</h2>
+          <h2 tabIndex={-1}>{names[type]}</h2>
           <button
             title="关闭"
+            aria-label="关闭"
+            disabled={busy}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => open("")}
           >
@@ -234,10 +229,10 @@ function PanelPage({
     open({
       type: "link",
       ...part,
-      back: "library",
+      back: modal,
     });
   const changeCategory = (category) =>
-    open({ type: "category", category, back: "library" });
+    open({ type: "category", category, back: modal });
   const renameButton = (group) => (
     <button
       className="renameCategory"
@@ -258,14 +253,7 @@ function PanelPage({
       wait(false);
     }
   };
-  const push = type => open({ type, back: modal });
-  const menu = (key, title, Icon) => (
-    <button className="row menu" onClick={() => open(key)}>
-      <Icon size={19} />
-      {title}
-      <ChevronRight size={16} />
-    </button>
-  );
+  const push = type => open(pushPanel(modal, type));
   const submit = (fn, name = "保存") => (
     <button
       className={
@@ -358,10 +346,10 @@ function PanelPage({
     }
   };
   const saveLinks = async (changes) => {
-    const returnToList = modal.back === "library";
+    const returnToList = (modal.back?.type || modal.back) === "library";
     const ok = await patch(changes, type !== "library" && !returnToList);
     if (ok && returnToList)
-      open((current) => (current === modal ? "library" : current));
+      open((current) => (current === modal ? modal.back : current));
     return ok;
   };
   const deleteLink = (row) => {
@@ -447,50 +435,11 @@ function PanelPage({
   return (
     <>
       {confirmation}
-      {type === "settings" && desktopSettings && (
+      {type === "settings" && (
         <GeneralSettings
-          {...{ d, wallpapers, open, settings, patch, busy, push }}
+          open={mobile ? push : open}
+          {...{ d, wallpapers, settings, patch, busy, push, mobile }}
         />
-      )}
-      {type === "settings" && !desktopSettings && (
-        <>
-          {menu("library", "导航与分组", Bookmark)}
-          {menu(
-            { type: "icons", icons: iconGlass(c.iconGlass) },
-            "图标外观",
-            Settings2,
-          )}
-          {menu("look", "壁纸与天气", CloudSun)}
-          {menu("background", "背景预览", Sunset)}
-          {!mobile && menu("add", "添加小组件", Layers)}
-          {!previewOnly && menu("media", "媒体文件夹", FolderOpen)}
-          {!previewOnly && menu({type:"password",back:"settings"}, "访问与密码", KeyRound)}
-          {!previewOnly && <AccessSettings general mobile {...{busy, push}} />}
-          <IdleSetting
-            config={c}
-            settings={settings}
-            busy={busy}
-            mobile={mobile}
-          />
-          <label className="row spread line quoteToggle">
-            显示每日一言
-            <input
-              type="checkbox"
-              role="switch"
-              checked={c.showDailyQuote !== false}
-              disabled={busy}
-              onChange={(e) =>
-                settings({ showDailyQuote: e.target.checked }, false)
-              }
-            />
-          </label>
-          <h3>访问方式 · 仅本浏览器</h3>
-          <LanSettings />
-
-          {!previewOnly && menu("systemUpdate", "系统更新", Settings2)}
-          {menu("privacy", "关于与隐私", KeyRound)}
-          <small>CueSky　{homeVersion}</small>
-        </>
       )}
       {type === "icons" && (
         <IconAppearance
@@ -500,7 +449,7 @@ function PanelPage({
             open({ ...modal, icons: { ...modal.icons, ...part } })
           }
           items={d.items}
-          wallpaperSrc={wallpaper(c, mobile, 960).src}
+          wallpaperSrc={wallpaper(mobile ? phoneScene(c, wallpapers) : c, mobile, 960).src}
           cancel={close}
           save={submit(async () => {
             const changed = JSON.stringify(iconGlass(c.iconGlass)) !== JSON.stringify(modal.icons);
@@ -522,7 +471,6 @@ function PanelPage({
             job,
             submit,
             mobile,
-            desktopSettings,
           }}
         />
       )}
@@ -1215,7 +1163,6 @@ function IconAppearance({ value, change, items, wallpaperSrc, cancel, save, sizi
 
 function Appearance({
   manage,
-  desktopSettings,
   c,
   wallpapers,
   libraryChanged,

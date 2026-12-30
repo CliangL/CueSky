@@ -71,7 +71,6 @@
 }
 .widgetList button:hover {
   background: #fff2;
-  transform: translateY(-2px);
   border-color: #fff4;
   color: white;
 }
@@ -96,17 +95,17 @@
   flex: none;
 }
 .widget.glass {
-  --quiet: #e1ebffd1;
-  --thin: 1px solid #f5faff26;
+  --quiet: var(--cue-widget-muted, #e5ebf6);
+  --thin: 1px solid var(--cue-widget-line, #ffffff29);
   --px: clamp(11px, 6cqw, 25px);
   --py: clamp(8px, 7.6cqh, 23px);
-  background: rgb(8 12 18 / 0.5);
-  color: #fafbff;
-  border: 1px solid #eaf6ff48;
-  box-shadow:
-    inset 0 1px 1px #fff2,
-    inset 0 -1px 1px #0001,
-    0 7px 24px #07192f20;
+  color-scheme: dark;
+  background: var(--cue-widget-bg, rgb(15 27 46 / 76%));
+  color: var(--cue-widget-ink, #fafbff);
+  border: var(--thin);
+  box-shadow: 0 4px 16px #0813281a;
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
   padding: var(--py) var(--px);
   overflow: hidden;
   display: flex;
@@ -117,6 +116,16 @@
   font-variant-numeric: tabular-nums;
   scrollbar-color: #ffffff38 transparent;
   scrollbar-width: thin;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .widget.glass:not(.photoAlbum, .albumEmpty) {
+    --quiet: #fff;
+    --thin: 1px solid #ffffff65;
+    background: #162437;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
 }
 .widget * {
   scrollbar-width: thin;
@@ -129,11 +138,20 @@
     opacity 0.18s,
     transform 0.18s;
 }
-.widget button:not(:disabled):active {
-  transform: scale(0.95);
+@media (prefers-reduced-motion: no-preference) {
+  .widget button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+  .widgetList button:hover {
+    transform: translateY(-2px);
+  }
+  .bookmarkGrid :is(a, button):hover .appIcon {
+    transform: scale(1.055);
+  }
 }
-.widget :where(button, a):focus-visible {
-  outline-offset: -1px;
+.widget :where(button, a, select, input, textarea):focus-visible {
+  outline: 2px solid #bfe7ff;
+  outline-offset: -2px;
 }
 .widget :where(small, p),
 .wHead > button,
@@ -183,7 +201,7 @@
   height: auto;
 }
 .widget.news {
-  padding-block: 0;
+  padding-block: min(3cqh, 12px) 0;
 }
 .newsTabs.row {
   gap: 0;
@@ -192,22 +210,20 @@
   justify-content: space-between;
 }
 .newsTabs button {
+  min-width: 0;
+  min-height: min(30px, 16cqh);
   font-size: clamp(11px, 4.15cqw, 15px);
   letter-spacing: -0.02em;
   gap: 0.33em;
   padding: clamp(8px, 3.6cqh, 17px) 0;
 }
+.newsTabs button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .newsTabs button svg {
   width: 1.18em;
   height: 1.18em;
-}
-.newsTabs button.active:after {
-  height: 2.5px;
-  left: 4%;
-  right: 4%;
-  bottom: -1px;
-  background: #ffa283;
-  box-shadow: 0 -1px 12px #ff93666b;
 }
 .newsTabs button.active svg {
   color: #ffab88;
@@ -245,6 +261,10 @@
 .headlines a + a {
   border-top: 1px solid #eef5ff13;
 }
+.headlines a[data-read="true"] {
+  color: var(--quiet);
+  font-weight: 400;
+}
 .headlines a:hover {
   color: #acdcff;
 }
@@ -252,7 +272,7 @@
   width: 1.65em;
   flex: none;
   font-size: 0.94em;
-  color: #ccdbf6a6;
+  color: var(--quiet);
   font-weight: 600;
 }
 .headlines a:nth-child(1) b {
@@ -274,7 +294,7 @@
 .headlines small {
   display: block;
   font-size: 0.82em;
-  color: #dceaffaa;
+  color: var(--quiet);
   margin-top: 2px;
 }
 .headlines a > small {
@@ -307,10 +327,12 @@
   border-top: var(--thin);
   flex: none;
   gap: 4px;
-  padding-block: clamp(7px, 3cqh, 15px);
-  color: #dcebffdb;
+  padding-block: clamp(2px, 1.4cqh, 8px);
+  color: var(--quiet);
 }
 .news .bottom button {
+  min-height: 28px;
+  min-width: 28px;
   gap: 5px;
   font-size: clamp(11px, 3.85cqw, 14px);
 }
@@ -377,7 +399,7 @@
   width: 1.4em;
 }
 [data-size="s"] .news .bottom {
-  padding-block: clamp(5px, 4cqh, 9px);
+  padding-block: 0;
 }
 [data-size="m"] .headlines a:first-child {
   font-weight: 600;
@@ -385,7 +407,7 @@
 }
 [data-size="m"] .headlines a:first-child b {
   color: white;
-  background: linear-gradient(135deg, #ffad8a, #f76753);
+  background: #bd3c2c;
   text-align: center;
   border-radius: 6px;
   font-weight: 600;
@@ -424,6 +446,19 @@
 .headlines[data-metadata="true"] a {
   min-height: 3em;
 }
+@media (any-pointer: coarse) {
+  .headlines a {
+    min-height: 44px;
+  }
+  @container (height >= 236px) {
+    .newsTabs button,
+    .news .bottom button,
+    .news select {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+}
 .headlines,
 .taskList,
 .bookmarkGrid {
@@ -461,9 +496,13 @@
 }
 .monthHead {
   justify-content: space-between;
-  gap: 5px;
+  gap: 4px;
   padding-inline: 2%;
   flex: none;
+}
+.monthHead button {
+  min-height: min(28px, 16cqh);
+  border-radius: var(--cue-control-radius, 10px);
 }
 .monthHead b {
   color: #ffae99;
@@ -475,14 +514,23 @@
   font-size: clamp(11px, 4cqw, 14px);
 }
 .monthHead .lunar {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-left: auto;
   margin-right: 3%;
   font-size: clamp(11px, 3.85cqw, 13px);
 }
 .monthHead > div button {
-  width: clamp(20px, 8.5cqw, 32px);
-  height: clamp(17px, 13cqh, 32px);
+  width: clamp(24px, 10cqw, 32px);
+  height: clamp(24px, 13cqh, 32px);
   border-radius: 50%;
+}
+@media (any-pointer: coarse) {
+  @container (width >= 196px) and (height >= 212px) {
+    .monthHead button { min-height: 44px; }
+    .monthHead > div button { width: 44px; }
+  }
 }
 .monthHead > div button:hover {
   background: #fff2;
@@ -508,13 +556,13 @@
 }
 .dates small {
   font-size: 0.86em;
-  color: #dfebffb8;
+  color: var(--quiet);
 }
 .dates :is(:nth-child(7n), :nth-child(7n - 1)) {
   color: #f8caba;
 }
 .dates .notMonth {
-  color: #ced9f968;
+  color: #bbcadb;
 }
 .dates .chosenDate {
   color: white;
@@ -524,11 +572,10 @@
   content: "";
   position: absolute;
   z-index: -1;
-  background: linear-gradient(155deg, #ff9478, #ed5b54);
+  background: #c42f42;
   width: min(12cqw, calc(74cqh / (var(--weeks) + 1)), 32px);
   aspect-ratio: 1;
   border-radius: 50%;
-  box-shadow: 0 2px 7px #ef6b5344;
 }
 @container (width < 226px) {
   .monthHead .lunar {
@@ -561,6 +608,8 @@
 .dates button.today {
   color: #ffae99;
   font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .calendarDay {
   justify-content: start;
@@ -647,8 +696,10 @@
 }
 
 .widget.music {
-  padding-block: clamp(6px, 5.5cqh, 22px);
-  gap: min(2.6cqh, 10px);
+  --music-hit: clamp(28px, 16cqh, 36px);
+  --seek-hit: clamp(18px, 11cqh, 30px);
+  padding-block: clamp(6px, 4.1cqh, 16px);
+  gap: min(1.5cqh, 6px);
 }
 .musicTop,
 .transport,
@@ -658,8 +709,44 @@
   justify-content: space-between;
   flex: none;
 }
+.musicTop {
+  gap: 4px;
+}
 .musicTop button {
-  height: clamp(17px, 10.7cqh, 26px);
+  border-radius: var(--cue-control-radius, 10px);
+  min-width: var(--music-hit);
+  height: var(--music-hit);
+  flex: none;
+}
+.musicTop button:hover {
+  background-color: #ffffff1c;
+}
+.cardSongSearch {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  min-width: var(--music-hit);
+  flex: 0 1 min(53cqw, 212px);
+  background: #ffffff17;
+  border-radius: 12px;
+}
+.cardSongSearch input {
+  flex: 1;
+  height: var(--music-hit);
+  padding: 0 0 0 10px;
+  border: none;
+  background: none;
+  font-size: clamp(12px, 4cqw, 14px);
+}
+.cardSongSearch:has(input:focus-visible) {
+  outline: 2px solid #bfe7ff;
+}
+.cardSongSearch input:focus-visible {
+  outline: none;
+}
+[data-size="s"] .cardSongSearch {
+  flex: none;
+  background: none;
 }
 .track {
   font-size: clamp(12px, 4.35cqw, 16px);
@@ -703,6 +790,7 @@
 }
 .music .song {
   overflow: hidden;
+  border-radius: var(--cue-control-radius, 10px);
   flex: 1;
   min-height: 0;
   justify-content: start;
@@ -764,7 +852,7 @@
   font-size: clamp(14px, 5.55cqw, 23px);
 }
 .songInfo p {
-  color: #fff4f0cd;
+  color: var(--quiet);
   margin-top: min(1.6cqh, 7px);
   line-height: 1.4;
   animation: lyricIn 0.28s ease-out;
@@ -777,12 +865,12 @@
 }
 .timeline {
   font-size: clamp(10px, 3.55cqw, 13px);
-  color: #fff8f1cc;
+  color: var(--quiet);
   gap: 9px;
 }
 .timeline input[type="range"] {
   flex: 1;
-  height: 14px;
+  height: var(--seek-hit);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -815,6 +903,9 @@
   border-radius: 50%;
 }
 .timeline input:disabled::-webkit-slider-thumb {
+  opacity: 0;
+}
+.timeline input:disabled::-moz-range-thumb {
   opacity: 0;
 }
 .transport {
@@ -882,6 +973,13 @@
   }
   .musicTop button svg {
     height: 15px;
+  }
+  .track > svg,
+  .musicTop .bars {
+    display: none;
+  }
+  .cardSongSearch input {
+    padding-inline-start: 5px;
   }
 }
 
@@ -979,6 +1077,45 @@
   }
   [data-size="l"] .songInfo p {
     margin-top: 2px;
+  }
+}
+
+/* The control itself owns the hit area. No overlays extend over a neighbour. */
+@media (any-pointer: coarse), (max-width: 767px) {
+  .widget.music {
+    --music-hit: var(--cue-tap, 44px);
+    --seek-hit: clamp(20px, 100cqh - 148px, 44px);
+    padding-block: min(3cqh, 12px);
+    gap: min(1cqh, 4px);
+  }
+  .cardSongSearch input {
+    font-size: 16px;
+  }
+  .widget.music .transport button {
+    width: min(44px, (100% - 8px) / 5);
+  }
+  @container (height < 175px) {
+    .widget.music {
+      padding-block: 3px;
+      gap: 0;
+    }
+    .widget.music .songInfo p {
+      line-height: 1.2;
+      margin-top: 0;
+    }
+  }
+  @container (width < 280px) {
+    .musicTop .bars {
+      display: none;
+    }
+  }
+  @container (width < 166px) {
+    .musicTop {
+      gap: 0;
+    }
+    .widget.music {
+      padding-inline: min(5cqw, max(0px, (100cqw - 134px) / 2));
+    }
   }
 }
 
@@ -1752,9 +1889,6 @@
   gap: 4px;
   --sz: clamp(23px, min(14cqw, 17.5cqh), 55px);
 }
-.bookmarkGrid :is(a, button):hover .appIcon {
-  transform: scale(1.055);
-}
 .bookmarkGrid .linkTitle {
   display: block;
   white-space: nowrap;
@@ -2007,42 +2141,217 @@
   font-size: 13px;
   gap: 6px;
 }
-.news .headlines a[data-read="true"] {opacity: .62;}
 
-/* Card search and the expanded music player share the desktop's audio element. */
-.musicTop { gap: 6px; }
-.cardSongSearch { display:flex; align-items:center; min-width:0; margin-left:auto; border-radius:16px; background:#ffffff17; padding:1px 6px; }
-.cardSongSearch input { min-width:0; width:min(35cqw,160px); border:0; background:none; padding:0 4px; font-size:clamp(11px,4cqw,14px); }
-.cardSongSearch input:focus {outline:0}
-.cardSongSearch:focus-within {box-shadow:0 0 0 2px #aadaff}
-[data-size="s"] .cardSongSearch {padding:0;background:none}
-.musicDeck.panel { width:min(520px,94vw); height:min(640px,88dvh); gap:14px; background:linear-gradient(145deg,#30374afc,#151d2bfa); color:#f6f7fb; --muted:#bdc7da; }
-.musicDeck .deckHead h2 {font-size:18px}
-.musicDeck footer {font-size:13px}
-.deckNow,.deckTime,.deckRow,.deckTrack,.deckFilter {display:flex;align-items:center;gap:12px;min-width:0}
-.deckNow img {width:56px;aspect-ratio:1;border-radius:12px;object-fit:cover}
-.deckNow span,.deckRow span,.deckTrack {flex:1;min-width:0;text-align:left}
-.deckRow span,.deckNow span {display:grid;gap:3px}
-.deckRow span > *, .deckNow span > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.deckTrack {justify-content:start;padding:10px 0;color:inherit}
-.deckRow strong {font-size:14px;font-weight:550}
-.deckRow small,.deckNow small,.deckEmpty {color:var(--muted);font-size:12px;line-height:1.55}
-.deckTrack>small {flex:none;white-space:nowrap}
-.deckHeart {width:28px;height:32px}
-.deckHeart[aria-pressed="true"] {color:#ff8096}
-.deckPlay {width:40px;height:40px;border-radius:50%;background:#eff4ff;color:#15233a}
-.musicDeck .deckPlay:hover {background:#cce7ff;color:#15233a}
-.deckTime {font-variant-numeric:tabular-nums;font-size:11px;color:var(--muted)}
-.deckTime input {flex:1;accent-color:#ffc1ce}
-.musicDeck .deckBody {flex:1;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
-.musicDeck .musicTabs {font-size:14px}
-.deckRow {min-height:52px;border-bottom:1px solid #99adc92b}
-.deckEmpty {text-align:center;padding:28px 0}
-.deckFilter {gap:6px;border-radius:12px;padding:0 10px;background:#ffffff10}
-.deckFilter input {flex:1;border:0;background:transparent}
-@media(max-width:480px){
-  .musicDeck.panel {padding:16px;gap:11px}
-  .deckNow,.deckTrack,.deckRow {gap:7px}
-  .deckNow img {width:40px}
-  .musicDeck .musicTabs {font-size:12px}
+/* Expanded player. A solid sheet keeps the song list readable as the scene moves. */
+.musicDeck.panel {
+  color-scheme: light dark;
+  --deck-hit: 34px;
+  width: min(520px, 100%);
+  height: min(640px, 88dvh);
+  min-width: 0;
+  gap: 12px;
+  padding: 16px 22px;
+  background: var(--cue-panel);
+  color: var(--cue-ink);
+  border-color: var(--cue-line);
+  box-shadow: 0 15px 60px #06112542;
+  backdrop-filter: none;
+  overscroll-behavior: contain;
+}
+.deckScrim {
+  grid-template-columns: minmax(0, 1fr);
+}
+.musicDeck .deckHead h2 {
+  font-size: 19px;
+  font-weight: 650;
+}
+.musicDeck :is(button, select, .deckTime input, .deckFilter input) {
+  min-height: var(--deck-hit);
+}
+.musicDeck :is(.deckHead button, .deckHeart, .deckNow button) {
+  flex: none;
+  width: var(--deck-hit);
+  border-radius: 50%;
+}
+.musicDeck button:hover {
+  color: inherit;
+  background-color: light-dark(#0a254612, #ffffff1a);
+}
+.musicDeck button:focus-visible,
+.musicDeck select:focus-visible,
+.musicDeck input:focus-visible {
+  outline: 2px solid var(--cue-focus);
+  outline-offset: -2px;
+}
+.musicDeck .deckHead button svg {
+  width: 19px;
+  height: 19px;
+}
+.deckNow, .deckTime, .deckRow, .deckTrack, .deckFilter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.deckNow img {
+  width: 56px;
+  aspect-ratio: 1;
+  border-radius: var(--cue-control-radius, 10px);
+  object-fit: cover;
+}
+.deckNow span, .deckRow span, .deckTrack {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.deckRow span, .deckNow span {
+  display: grid;
+  gap: 3px;
+}
+.deckRow span > *, .deckNow span > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.deckTrack {
+  justify-content: start;
+  padding: 10px 0;
+  border-radius: var(--cue-control-radius, 10px);
+}
+.deckRow strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.deckRow small, .deckNow small, .deckEmpty {
+  color: var(--cue-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.deckTrack > small {
+  flex: none;
+  white-space: nowrap;
+}
+.deckHeart[aria-pressed="true"] {
+  color: light-dark(#bb2345, #ff99ab);
+}
+.musicDeck .deckNow .deckPlay {
+  width: 44px;
+  height: 44px;
+  color: var(--cue-group);
+  background: var(--cue-ink);
+}
+.deckTime {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--cue-muted);
+}
+.deckTime input {
+  accent-color: var(--cue-accent);
+}
+.musicDeck .deckBody {
+  flex: 1;
+  min-height: 116px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.musicDeck .musicTabs {
+  font-size: 14px;
+}
+.deckRow {
+  min-height: 52px;
+  border-bottom: 1px solid var(--cue-line);
+}
+.deckEmpty {
+  text-align: center;
+  padding: 28px 0;
+}
+.deckFilter, .musicDeck select, .musicDeck option {
+  background: var(--cue-group);
+  color: var(--cue-ink);
+  border-radius: var(--cue-control-radius, 10px);
+  border: 1px solid var(--cue-line);
+}
+.deckFilter {
+  gap: 0;
+  padding-inline: 10px;
+  color: var(--cue-muted);
+}
+.deckFilter input {
+  flex: 1;
+  padding-inline: 7px 0;
+  border: 0;
+  color: var(--cue-ink);
+  background: transparent;
+}
+.deckFilter input::placeholder {
+  color: var(--cue-muted);
+}
+.musicDeck footer {
+  font-size: 14px;
+  color: var(--cue-accent);
+}
+.musicDeck button.pill {
+  background: var(--cue-action);
+  border: none;
+  box-shadow: none;
+  color: #fff;
+}
+@media (any-pointer: coarse), (max-width: 767px) {
+  .musicDeck.panel {
+    --deck-hit: var(--cue-tap, 44px);
+    gap: 8px;
+  }
+  .deckFilter input, .musicDeck select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 480px) {
+  .musicDeck.panel { padding: 12px 14px; }
+  .deckNow, .deckTrack, .deckRow { gap: 5px; }
+  .deckNow img { width: 40px; }
+  .musicDeck .musicTabs { font-size: 13px; }
+}
+@media (max-width: 480px), (min-width: 640px) and (max-height: 500px) {
+  .deckNow {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    justify-items: center;
+  }
+  .deckNow img {
+    grid-column: 1;
+    justify-self: start;
+    width: 48px;
+  }
+  .deckNow span {
+    grid-column: 1 / -1;
+    width: 100%;
+    padding-left: 58px;
+  }
+  .deckNow img, .deckNow span { grid-row: 1; }
+}
+/* Keep transport, library and actions accessible together in landscape. */
+@media (min-width: 640px) and (max-height: 500px) {
+  .musicDeck.panel {
+    display: grid;
+    width: min(760px, 100%);
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    grid-template-rows: auto auto minmax(44px, 1fr) auto auto;
+    grid-template-areas:
+      "head head"
+      "now tabs"
+      "now songs"
+      "seek songs"
+      "range actions";
+    gap: 4px 20px;
+    padding: 8px 16px;
+  }
+  .musicDeck .deckHead { grid-area: head; }
+  .musicDeck .deckNow { grid-area: now; gap: 4px; }
+  .musicDeck .deckTime { grid-area: seek; }
+  .musicDeck select { grid-area: range; }
+  .musicDeck .musicTabs { grid-area: tabs; }
+  .musicDeck .deckBody { grid-area: songs; min-height: 0; }
+  .musicDeck footer { grid-area: actions; }
 }

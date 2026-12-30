@@ -1,4 +1,12 @@
 /* Keep the live wallpaper visible behind a single row of each control type. */
+.panelLayer {
+  display: contents;
+}
+/* A display:contents wrapper has no box to fade. Retain the mounted
+   form and let the native dialog restore focus when it closes. */
+body:has(> .scenePreview[open]) #root > .panelLayer {
+  display: none;
+}
 body:has(> .scenePreview[open]) {
   overflow: hidden;
 }

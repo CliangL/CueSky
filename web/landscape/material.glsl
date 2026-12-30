@@ -837,6 +837,28 @@ vec3 materialAt(vec2 p,vec4 zone,vec4 detail,float cloud,vec2 pixel){
     vec3 source=segmentLight(p,skyLinear,urban,space.g*geom.b,true,receiverRain)+forwardSource/(1.+peak);
     // The receiver already includes the twilight meter. Beer-Lambert
     // is the only remaining dry attenuation along this finite segment.
+#ifdef DIRECTIONAL_DUSK
+    // In a window looking away from a low sun the plate already carries
+    // warm horizon fill. Recover the shadow side before the air segment.
+    // Use physical yaw and depth, never screen position or calendar time.
+    float lowSun=smoothstep(-3.,2.,sun.z)*(1.-smoothstep(9.,24.,sun.z));
+    float grazing=lowSun*smoothstep(.10,.72,-cos(skyCamera.y))*habitat.z
+                 *(1.-max(climate.x,max(climate.y,cover.x)));
+    if(grazing>0.){
+      float farWall=structure*smoothstep(.54,.76,path);
+      float ridge=terrainShare*smoothstep(.64,.86,path);
+      // Preserve glints and fine facade contrast. Suppress the broad
+      // baked fill more strongly on pale, hazy rear facades.
+      float lift=smoothstep(.045,.39,lum(result));
+      result*=1.-grazing*farWall*(.27+.30*lift)*vec3(1.,.93,.77);
+      // The skylight chromaticity is shared across adjacent slopes,
+      // while each slope keeps its own relief and aerial perspective.
+      float y=lum(result);
+      vec3 skyTint=clamp(skyLinear/max(.0001,lum(skyLinear)),vec3(.78),vec3(1.24));
+      vec3 slope=y*mix(vec3(.90,1.,1.13),skyTint,.32);
+      result=mix(result,slope,grazing*ridge*.61);
+    }
+#endif
     result=result*T+(1.-T)*source;
 #else
     vec3 source=skyLinear*column+forwardSource/(1.+peak);

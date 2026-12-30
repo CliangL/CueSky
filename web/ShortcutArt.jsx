@@ -1,6 +1,83 @@
 import React, { useId } from "react";
 import { useNow } from "./WidgetKit";
 import { IconArt, Ramp } from "./IconArt";
+import { ServiceMark, services, suggestedService } from "./ServiceIcons";
+import {
+  Aperture,
+  Activity,
+  ScanSearch,
+  Music2,
+  AudioLines,
+  Globe2,
+  BookOpen,
+  Cloud,
+  SquareCheckBig,
+  NotebookPen,
+  Star,
+  Palette as PaletteOutline,
+  Plane,
+  Bookmark,
+  Mail,
+  Images,
+  Rss,
+  Lightbulb,
+  ListChecks,
+  Podcast,
+} from "lucide-react";
+// Only used when a shortcut has no usable artwork of its own.
+const symbols = [
+  [/photo|相册|照片/i, Aperture, "#f08737", "aperture"],
+  [/监控|探针/, Activity, "#2389ce", "monitor"],
+  [/查询|搜索/, ScanSearch, "#3f72d9", "search"],
+  [/无损/, AudioLines, "#7460dc", "sound"],
+  [/music|歌|音乐/i, Music2, "#e74e85", "music"],
+  [/阅读|读书/, BookOpen, "#16978b", "book"],
+  [/日历|日程/, null, "#ee5145", "calendar"],
+  [/云盘|网盘/, Cloud, "#2886ed", "drive"],
+  [/计划/, SquareCheckBig, "#3b64cf", "plan"],
+  [/笔记|备忘/, NotebookPen, "#e5a020", "notes"],
+  [/收藏/, Star, "#e2703b", "star"],
+  [/设计|绘图/, PaletteOutline, "#8654da", "design"],
+  [/旅行|机票/, Plane, "#199dbe", "travel"],
+  [/书签/, Bookmark, "#e65363", "bookmark"],
+  [/邮箱|邮件/i, Mail, "#387be4", "mail"],
+  [/图库|图片/, Images, "#29a679", "gallery"],
+  [/博客|订阅/, Rss, "#f27a2a", "feed"],
+  [/灵感/, Lightbulb, "#e7a019", "idea"],
+  [/待办|清单/, ListChecks, "#1b9d9e", "tasks"],
+  [/播客/, Podcast, "#954bdf", "podcast"],
+];
+// A stable monogram when the site has neither artwork nor a known symbol.
+const monograms = [
+  ["#638dff", "#3846c2"],
+  ["#39c5bf", "#047686"],
+  ["#8770ef", "#5738b8"],
+  ["#27afff", "#0153c9"],
+  ["#f68673", "#cc375a"],
+];
+export function ShortcutFallback({ item, glass }) {
+  const { name, serviceIcon } = item;
+  const service =
+    services.find(([key]) => key === serviceIcon) || suggestedService(item);
+  if (service) return <ServiceMark entry={service} glass={glass} />;
+  const matches = ([pattern]) => pattern.test(name || "");
+  const [, Mark, ink = "#3a5789", art] = symbols.find(matches) || [];
+  if (art && (!glass || !Mark))
+    return <ShortcutArt art={art} ink={ink} />;
+  if (Mark)
+    return <Mark className="symbol" color={ink} strokeWidth={2} aria-hidden="true" />;
+  if (!name) return <Globe2 className="symbol" color={ink} aria-hidden="true" />;
+  const [top, bottom] = monograms[name.codePointAt(0) % monograms.length];
+  return (
+    <b
+      className={glass ? undefined : "monogram"}
+      style={{ "--sky": top, "--base": bottom }}
+      aria-hidden="true"
+    >
+      {Array.from(name)[0].toUpperCase()}
+    </b>
+  );
+}
 
 const paper = ["#fff", "#edf1f9"];
 
@@ -8,6 +85,7 @@ function CalendarFace() {
   const today = useNow();
   return (
     <g
+      className="calendarFace"
       textAnchor="middle"
       fontFamily="-apple-system, BlinkMacSystemFont, system-ui, sans-serif"
     >

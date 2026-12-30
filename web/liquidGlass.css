@@ -212,14 +212,14 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
 .homeDesk .finder .search {
   position: relative;
   --frost: 15px;
-  --tint: rgb(22 42 65 / 0.14);
+  --tint: rgb(15 34 57 / .35);
   --rim: inset 0 -1px 3px #d2ecff42;
   transition:
     background-color 160ms,
     box-shadow 160ms;
 }
 .homeDesk .finder .search:focus-within {
-  --tint: rgb(22 42 65 / 0.1);
+  --tint: rgb(13 32 56 / .48);
   --rim: inset 0 -1px 5px #c5e7ff88, inset 0 2px 10px #f4fcff38;
 }
 .homeDesk .finder .search:has(input:focus-visible) {
@@ -235,7 +235,6 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
   .homeDesk .search,
   .categoryDock .tabs.glass,
   .deskTop .actions .pill,
-  .homeDesk .bloc .widget.glass:not(:where(.photoAlbum)),
   .homeDesk .results,
   .cityPopup.weatherCities,
   .lanCard,
@@ -264,8 +263,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
   .deviceNav.glass,
   .homeDesk .search,
   .categoryDock .tabs.glass,
-  .deskTop .actions .pill,
-  .homeDesk .bloc .widget.glass
+  .deskTop .actions .pill
 )::before {
   content: "";
   pointer-events: none;
@@ -289,28 +287,11 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
   mask-composite: exclude;
 }
 .categoryDock .tabs.glass {
-  --tint: #0a213c57;
+  --tint: #0a213c80;
   --frost: 16px;
-}
-/* Confine contrast to the card and its lettering, never the wallpaper. */
-.homeDesk .bloc .widget.glass:not(.photoAlbum) {
-  --tint: rgb(12 24 39 / 0.14);
-  --quiet: #ffffffcb;
-  --thin: 1px solid #ffffff29;
-  --frost: 18px;
-  -webkit-backdrop-filter: blur(var(--frost)) saturate(118%) brightness(0.9);
-  backdrop-filter: blur(var(--frost)) saturate(118%) brightness(0.9);
-  text-shadow: 0 1px 3px #10233870;
 }
 .homeDesk .bloc .widget.glass.photoAlbum {
   box-shadow: none;
-}
-@supports not (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .homeDesk .bloc .widget.glass:not(.photoAlbum) {
-    --tint: rgb(8 12 18 / 0.68);
-  }
 }
 .homeDesk .results,
 .cityPopup.weatherCities,
@@ -383,7 +364,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
   font-size: clamp(13px, 3.6vw, 16px);
   gap: 0.26em;
 }
-@media (max-width: 700px), (pointer: coarse) {
+@media (max-width: 767px), (any-pointer: coarse) {
   :is(.deskTop, .deviceHeader) .actions .pill,
   .deviceNav button {
     height: 44px;
@@ -415,7 +396,7 @@ body[data-desk-idle] .deskTop :is(nav, .actions) {
     .homeDesk .search,
     .categoryDock .tabs.glass,
     .deskTop .actions .pill,
-    .homeDesk .bloc .widget.glass:not(.photoAlbum),
+    .phoneDesk .phoneRail,
     .homeDesk .results,
     .cityPopup.weatherCities,
     .lanCard,

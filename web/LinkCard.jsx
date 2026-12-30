@@ -25,12 +25,9 @@ export default function LinkCard({
   const [ask, confirmation] = useConfirmation();
   const title = remove ? "编辑网址" : "添加网址";
   useLayoutEffect(() => {
-    const opener = document.activeElement;
     const focus = remove && value.url ? name.current : url.current;
     focus.focus({ preventScroll: true });
     focus.select();
-    // Allow React to remove inert from the underlying settings first.
-    return () => queueMicrotask(() => opener?.focus({ preventScroll: true }));
   }, []);
 
   function keys(e) {
@@ -39,18 +36,6 @@ export default function LinkCard({
       e.preventDefault();
       e.stopPropagation();
       if (!busy) close();
-    } else if (e.key === "Tab") {
-      const controls = Array.from(
-        e.currentTarget.querySelectorAll(
-          "input:enabled, button:enabled, select:enabled, summary",
-        ),
-      ).filter((el) => el.getClientRects().length);
-      const first = controls[0],
-        last = controls.at(-1);
-      if (e.target === (e.shiftKey ? first : last)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      }
     }
   }
 

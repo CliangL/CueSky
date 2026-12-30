@@ -249,8 +249,15 @@ export function makeLayout(
   }
   for (const id of Object.keys(existing))
     if (locks[id]) place(id, existing[id]);
-  const missing = [],
-    reserve = cols >= 8;
+  const missing = [];
+  // On a medium canvas reserve a single column of cards beside the bookmarks.
+  // The tall feed can occupy the next free space after shortcuts. Saved or
+  // custom-sized layouts always keep the original placement rules.
+  const stacked =
+    !saved.cells && cols >= 5 && cols < 10 &&
+    cardKinds.player === "音乐" && cardKinds.month === "日历" &&
+    ["player", "month"].every((id) => spans[id].w === 3 && spans[id].h === 2);
+  const reserve = cols >= 8 && !stacked;
   // On a fresh desktop the three medium cards share the first row,
   // with the taller feed alongside them. Never repack a saved layout.
   const starterRow =
@@ -280,12 +287,12 @@ export function makeLayout(
       place(id, { ...box, x: cols - box.w });
     } else if (
       !saved.cells &&
-      cols >= 10 &&
+      (cols >= 10 || stacked) &&
       (id === "player" || id === "month")
     ) {
       place(id, {
         ...box,
-        x: cols - box.w - (cards.includes("headlines") ? 3 : 0),
+        x: cols - box.w - (reserve && cards.includes("headlines") ? 3 : 0),
         y: id === "month" && cards.includes("player") ? 2 : 0,
       });
     } else missing.push([id, box]);

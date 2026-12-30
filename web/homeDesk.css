@@ -201,9 +201,6 @@
 .homeDesk .calendar .today {
   color: #fff;
 }
-.homeDesk .dates .chosenDate::before {
-  background: #e95150;
-}
 .homeDesk .taskCard .noTasks {
   font-size: 12px;
   color: #fffffff0;
@@ -226,7 +223,7 @@
 .homeDesk .newsTabs {
   margin-inline: calc(var(--px) * -0.45);
   padding: 3px;
-  margin-top: min(4cqh, 11px);
+  margin-top: 0;
   border: 0;
   border-radius: 15px;
   background: #07173338;
@@ -294,23 +291,24 @@
     display: none;
   }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  /* Keep the tilt independent of the hover lift and press feedback. */
-  @keyframes shortcutTilt {
-    0%, 100% { rotate: 0deg; }
-    35% { rotate: -5deg; }
-    65% { rotate: 3deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .homeDesk .tile .shortcut > :is(.appIcon, .folder) {
+    transition: transform 155ms var(--cue-ease);
   }
-  .homeDesk .tile .appIcon {
-    transition: transform 160ms ease-out;
+  @media (hover: hover) {
+    .homeDesk:not(.editing) .tile .shortcut:hover > :is(.appIcon, .folder) {
+      transform: translateY(-2px) scale(1.035);
+    }
   }
-  .homeDesk .tile :is(a, button).shortcut:hover .appIcon {
-    animation: shortcutTilt 460ms ease;
-    transform: translateY(-2px) scale(1.045);
+  .homeDesk:not(.editing) .tile .shortcut:active > :is(.appIcon, .folder) {
+    transform: scale(.95);
   }
-  .homeDesk .tile :is(a, button).shortcut:active .appIcon {
-    transform: scale(0.96);
-  }
+}
+.homeDesk .shortcut:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px #00295cb0;
+  border-radius: var(--cue-control-radius);
 }
 
 /* The zero-width first track anchors the card to the grid. Both the
@@ -363,7 +361,7 @@
   stroke-width: 1.9;
 }
 .categoryDock .tabs.glass > div button.active {
-  background: linear-gradient(#48acff, #0872ef);
+  background: var(--cue-action);
   box-shadow:
     inset 0 1px 1px #ffffff57,
     0 3px 8px #0b34833d;
@@ -456,6 +454,28 @@
   .layoutDraft .categoryDock .categoryActions button:nth-child(2) {
     grid-area: 1 / 2;
     visibility: visible;
+  }
+}
+@media (any-pointer: coarse) {
+  .homeDesk:not(.phoneDesk) .categoryDock {
+    --icon-col: var(--cue-tap);
+  }
+  .categoryDock .tabs.glass .categoryActions button,
+  .categoryDock .categoryHandle {
+    min-height: var(--cue-tap);
+  }
+  .deskTop .actions .pill,
+  .deviceNav.glass button { min-width: var(--cue-tap); min-height: var(--cue-tap); }
+  .homeDesk .search kbd { display: none; }
+  .dailyQuote button { width: var(--cue-tap); height: var(--cue-tap); }
+  .homeDesk .search :is(input, select) { font-size: 16px; min-height: var(--cue-tap); }
+  @container (max-width: 970px) {
+    .homeDesk:not(.phoneDesk) .categoryDock[data-open] {
+      --expanded: min(164px, 85cqw);
+      justify-self: start;
+      margin-left: calc(-1 * (var(--icon-col) + 14px + var(--gutter)));
+    }
+    .categoryDock .tabs.glass .categoryActions { grid-template-rows: repeat(2, var(--cue-tap)); }
   }
 }
 @media (max-height: 740px) {

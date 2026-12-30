@@ -55,10 +55,10 @@ export function suggestedService({ name, url }) {
 export function ServiceMark({ entry, glass }) {
   const [, , Symbol, ink] = entry;
   return glass ? (
-    <Symbol className="symbol" color={ink} />
+    <Symbol className="symbol" color={ink} strokeWidth={2} aria-hidden="true" />
   ) : (
     <span className="serviceArt" style={{ "--accent": ink }} aria-hidden="true">
-      <Symbol size="60%" strokeWidth={1.9} />
+      <Symbol size="60%" strokeWidth={2} />
     </span>
   );
 }

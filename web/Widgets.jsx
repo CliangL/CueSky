@@ -3,7 +3,7 @@ import { previewOnly } from "../preview/full/runtime.js";
 import { appPath } from "./appPath.js";
 import { useMediaLibrary } from "./MediaFolders.jsx";
 import { nextSong } from "./musicLibrary.js";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   Flame,
   Newspaper,
@@ -123,8 +123,8 @@ export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
         })
       : "";
   return (
-    <div className="glass widget news">
-      <div className="newsTabs row spread">
+    <div className="glass widget news" role="group" aria-label={w.title || w.kind}>
+      <div className="newsTabs row spread" role="group" aria-label="资讯来源">
         {["微博热榜", "新闻头条", "RSS 订阅"].map((t, i) => {
           if(lock!==null&&lock!==i)return null;
           const Icon = [Flame, Newspaper, Rss][i];
@@ -133,8 +133,8 @@ export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
               className={tab === i ? "active" : ""}
               onClick={() => change(i)}
               key={t}
-              aria-label={t}
-              title={t}
+              aria-label={fixed?.title || t}
+              title={fixed?.title || t}
               aria-pressed={tab === i}
             >
               <Icon size={18} />
@@ -158,7 +158,8 @@ export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
           ))}
         </select>
       )}
-      <div key={tab + selected} className="headlines" data-metadata={tab > 0 && size === "l"}>
+      <div key={tab + selected} className="headlines" data-metadata={tab > 0 && size === "l"}
+        aria-busy={!state.rows}>
         {!state.rows ? (
           <div className="shimmer" aria-label="正在更新">
             {Array.from({ length: 8 }, (_, i) => (
@@ -166,7 +167,7 @@ export function Headlines({ w, feeds = emptyFeeds, open, size = "l", data }) {
             ))}
           </div>
         ) : !state.rows.length ? (
-          <p className="feedEmpty">
+          <p className="feedEmpty" role="status">
             <span aria-hidden="true">
               {tab === 2 ? <Rss /> : <Newspaper />}
             </span>
@@ -272,6 +273,14 @@ function lunarDate(date, short = false) {
 const weekdays = Array.from("一二三四五六日");
 export const Calendar = React.memo(function Calendar({ size = "m" }) {
   const [selected, set] = useState(null);
+  const activeDay = useRef(null);
+  const moveFocus = useRef(false);
+  // Only the selected day is in the tab order. Moving across a month
+  // can replace the focused cell, so restore focus after React lays it out.
+  useLayoutEffect(() => {
+    if (moveFocus.current) activeDay.current?.focus({ preventScroll: true });
+    moveFocus.current = false;
+  }, [selected]);
   const today = useNow(),
     date = selected || today;
   const y = date.getFullYear(),
@@ -285,8 +294,16 @@ export const Calendar = React.memo(function Calendar({ size = "m" }) {
     : Math.ceil((new Date(y, m + 1, 0).getDate() + offset) / 7);
   const shift = (by) =>
     set(week ? new Date(y, m, start + by * 7) : new Date(y, m + by, 1));
+  function navigate(e, day) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    moveFocus.current = true;
+    set(new Date(day.getFullYear(), day.getMonth(), day.getDate() + delta));
+  }
   return (
-    <div className="glass widget calendar">
+    <div className="glass widget calendar" role="group" aria-label="日历">
       <div className="monthHead">
         <button
           aria-label="回到今天"
@@ -325,7 +342,8 @@ export const Calendar = React.memo(function Calendar({ size = "m" }) {
           </span>
         </button>
       )}
-      <div className="dates" style={{ "--weeks": weeks }}>
+      <div className="dates" style={{ "--weeks": weeks }} role="group"
+        aria-label={y + " 年 " + (m + 1) + " 月，使用方向键选择日期"}>
         {weekdays.map((i) => (
           <small key={i}>{i}</small>
         ))}
@@ -338,6 +356,9 @@ export const Calendar = React.memo(function Calendar({ size = "m" }) {
           return (
             <button
               key={j}
+              ref={current ? activeDay : null}
+              tabIndex={current ? 0 : -1}
+              onKeyDown={(e) => navigate(e, day)}
               title={label}
               aria-label={label}
               aria-pressed={current}
@@ -543,9 +564,10 @@ export function Player({ m, open, size = "m" }) {
   const progress =
     m.duration > 0 ? Math.min(100, (m.time / m.duration) * 100) : 0;
   return (
-    <div className={"widget glass music " + (m.play ? "playing" : "")}>
+    <div className={"widget glass music " + (m.play ? "playing" : "")}
+      role="group" aria-label="音乐">
       <div className="musicTop">
-        <button className="track" onClick={show}>
+        <button className="track" aria-haspopup="dialog" onClick={show}>
           <Music2 size={16} />
           音乐
           <span className="bars" aria-hidden="true">
@@ -555,16 +577,17 @@ export function Player({ m, open, size = "m" }) {
             <i />
           </span>
         </button>
-        <form className="cardSongSearch" onSubmit={e => {e.preventDefault(); search();}}>
+        <form className="cardSongSearch" role="search" aria-label="音乐"
+          onSubmit={e => {e.preventDefault(); search();}}>
           {size !== "s" && <input type="search" aria-label="音乐卡片搜索" maxLength={80}
-            placeholder="搜索歌曲" value={term} onChange={e => query(e.target.value)}/>}
-          <button aria-label="搜索歌曲" title="搜索歌曲"><Search size={15}/></button>
+            enterKeyHint="search" placeholder="搜索" value={term} onChange={e => query(e.target.value)}/>}
+          <button type="submit" aria-label="搜索歌曲" aria-haspopup="dialog" title="搜索歌曲"><Search size={16}/></button>
         </form>
-        <button aria-label="播放列表" title="播放列表" onClick={show}>
+        <button aria-label="播放列表" aria-haspopup="dialog" title="播放列表" onClick={show}>
           <ListMusic size={18} />
         </button>
       </div>
-      <button className="song" onClick={t ? show : search} title={t?.title || "搜索音乐"}>
+      <button className="song" aria-haspopup="dialog" onClick={t ? show : search} title={t?.title || "搜索音乐"}>
         <div className="sleeve">
           <div className="vinyl">
             <i />
@@ -592,6 +615,7 @@ export function Player({ m, open, size = "m" }) {
         <span>{showTime(m.time)}</span>
         <input
           aria-label="播放进度"
+          aria-valuetext={showTime(m.time) + " / " + showTime(m.duration)}
           type="range"
           min="0"
           max={m.duration || 1}
@@ -626,7 +650,7 @@ export function Player({ m, open, size = "m" }) {
         <button aria-label="下一首" onClick={() => (t ? m.skip(1) : show())}>
           <SkipForward />
         </button>
-        <button aria-label="打开播放器" onClick={show}>
+        <button aria-label="打开播放器" aria-haspopup="dialog" onClick={show}>
           <ArrowUpRight />
         </button>
       </div>

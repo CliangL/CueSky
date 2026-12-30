@@ -11,7 +11,7 @@ import { publicKey, sha } from "./gallery/store.mjs";
 // SHA256 of the sorted paths under web (except sample), sky, preview, cities,
 // separated by LF. Update only after reviewing a changed public module list.
 const clientList =
-  "2e09a68e5489f3561580ede02d593973cd494d7bfd0549df9f975c4b37f712d6";
+  "bc01eb1e1f3967218bb5fde930c8d27c78bde38f208eadc43e439bb41d616146";
 const pins = {
   "community/gallery/samples.json":
     "e8c2a266b00c6c7dff07a9972ac6388039f9ad39ec611d097272ccb496b63d3d",

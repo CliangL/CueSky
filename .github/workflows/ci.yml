@@ -33,19 +33,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch the signed Alpine build input
-        env:
-          ALPINE_URL: ${{ secrets.CUESKY_ALPINE_R2_URL }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Extract the signed Alpine build input
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = CliangL/CueSky
+          # Read only the signed wallpaper from the pinned public multiarch
+          # image. Never start that image or use its application files.
+          source_image=ghcr.io/cliangl/cuesky@sha256:24cb600b2f76d7fbf9a2e973e69be463ffe43d8932ca2f20f129193bacaa1605
           dest=bundled
           mkdir "$dest"
           pack="$dest/alpine.cuesky"
-          # One-file read grant from the operator, no repository write token.
-          [[ "$ALPINE_URL" == https://release-assets.githubusercontent.com/github-production-release-asset/* ]]
-          curl -q --silent --fail --proto '=https' --max-time 240 --max-filesize 55998905 --output "$pack" "$ALPINE_URL"
-          unset ALPINE_URL
+          input=$(docker create --pull=always --network none --read-only "$source_image")
+          trap 'docker rm -v "$input" >/dev/null' EXIT
+          docker cp "$input:/app/$pack" "$pack"
+          test -f "$pack" && test ! -L "$pack" || exit 1
           test "$(wc -c < "$pack")" -eq 55998905
           echo 'f2b34ea08e42178cca06273cb4596fe2823ba150310fade248b218bf1777275a  bundled/alpine.cuesky' | sha256sum -c -
       - name: Verify the unchanged gallery address

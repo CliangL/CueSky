@@ -3,33 +3,27 @@ import { Server, ShieldCheck } from "lucide-react";
 import { previewOnly } from "../preview/full/runtime.js";
 import { AccessSettings, ProjectContacts } from "./Account";
 import { LanSettings } from "./LanSwitch";
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ArrowUpRight,
   RefreshCw,
   Bookmark,
-  ChevronLeft,
   CloudSun,
   Cog,
   HardDrive,
   KeyRound,
   Layers,
-  LogOut,
   MapPin,
-  Maximize2,
-  Minus,
   FolderOpen,
   Rss,
-  Search,
   Settings2,
   Sunset,
-  X,
 } from "lucide-react";
 import { searchProviders } from "./desktopBackup.js";
 import { engines } from "./lib";
 import { idleOptions, idleSeconds } from "./desktopIdle";
-import { iconGlass } from "./iconGlass";
-import { wallpaper } from "./wallpaper";
+import { SettingsLayout, useWindowDrag } from "./PanelLayer.jsx";
+import { phoneScene, wallpaper } from "./wallpaper";
 
 import { version } from "../package.json";
 export const homeVersion = "v" + version;
@@ -129,313 +123,42 @@ export function useUpdates() {
   return { changed, wallpapers, program, refresh, library: state.library, checked: state, available: count > 0 };
 }
 
-// The panel starts centered in its scrim. Keep the offset local to one
-// settings session, without re-rendering the desktop on every pointer move.
-function useWindowDrag(paused) {
-  const panel = useRef(null);
-  const offset = useRef({ x: 0, y: 0 });
-  const drag = useRef(null);
-
-  function position({ x, y }) {
-    const el = panel.current;
-    const frame = el.parentElement;
-    const limit = (v, space) => {
-      const edge = Math.max(0, space / 2 - 6);
-      return Math.max(-edge, Math.min(edge, v));
-    };
-    x = limit(x, frame.clientWidth - el.offsetWidth);
-    y = limit(y, frame.clientHeight - el.offsetHeight);
-    offset.current = { x, y };
-    el.style.translate = x || y ? `${x}px ${y}px` : "";
-  }
-
-  useLayoutEffect(() => {
-    const el = panel.current;
-    if (paused) {
-      el.style.translate = "";
-      return;
-    }
-    const fit = () => position(offset.current);
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(el.parentElement);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      drag.current = null;
-    };
-  }, [paused]);
-
-  function stop(e) {
-    if (drag.current?.id === e.pointerId) drag.current = null;
-  }
-  const handle = {
-    onPointerDown(e) {
-      if (paused || drag.current || !e.isPrimary || e.button !== 0 ||
-          e.target.closest("button, a, input, select, textarea, [role=button]")) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = {
-        id: e.pointerId,
-        x: e.clientX - offset.current.x,
-        y: e.clientY - offset.current.y,
-      };
-    },
-    onPointerMove(e) {
-      const start = drag.current;
-      if (start?.id === e.pointerId)
-        position({ x: e.clientX - start.x, y: e.clientY - start.y });
-    },
-    onPointerUp: stop,
-    onPointerCancel: stop,
-    onLostPointerCapture: stop,
-  };
-  return { panel, handle };
-}
-
-export default function SettingsWindow({
-  previewControls,
-  type,
-  title,
-  section,
-  parent,
-  config,
-  open,
-  busy,
-  blocked,
-  children,
-}) {
-  const updates = React.useContext(UpdateContext);
-  const [query, filter] = useState("");
-  const [expanded, expand] = useState(false);
+export default function SettingsWindow(props) {
+  const [zoomed, expand] = useState(false);
   const [peek, showDesktop] = useState(false);
+  const expanded = zoomed && !props.compact;
   const { panel, handle } = useWindowDrag(expanded || peek);
-  const heading = useRef(null),
-    search = useRef(null),
-    restore = useRef(null);
-  const nested = !!parent && !blocked;
-  const needle = query.trim().toLowerCase();
-  const results = sections.map((group) =>
-    group.filter(([id]) => !previewOnly || !["devices","password","systemUpdate","media"].includes(id))
-      .filter(([id, label, , , terms]) =>
-      (label + " " + terms).toLowerCase().includes(needle),
-    ),
-  );
-  const name = type === "settings" ? "通用" : title;
-  function visit(id) {
-    if (!id || busy) return;
-    if (id !== "background") filter("");
-    if (id === type && !nested) return;
-    open(
-      id === "icons" ? { type: id, icons: iconGlass(config.iconGlass) } : id,
-    );
-  }
-  useLayoutEffect(() => {
-    const opener = document.activeElement;
-    return () => opener?.focus({ preventScroll: true });
-  }, []);
-  useLayoutEffect(() => {
-    if (peek) restore.current.focus();
-    else if (!document.activeElement.closest(".settingsPage"))
-      heading.current.focus({ preventScroll: true });
-  }, [type, peek]);
-
-  function keys(event) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      event.preventDefault();
-      if (peek) showDesktop(false);
-      else if (query) filter("");
-      else if (!busy) open(nested ? parent : "");
-    } else if (
-      (event.metaKey || event.ctrlKey) &&
-      ["k", "f"].includes(event.key.toLowerCase())
-    ) {
-      event.preventDefault();
-      search.current?.select();
-    } else if (event.key === "Tab") {
-      const controls = Array.from(
-        event.currentTarget.querySelectorAll(
-          "button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], summary",
-        ),
-      ).filter((el) => el.tabIndex >= 0 && el.getClientRects().length);
-      const first = controls[0],
-        last = controls.at(-1);
-      if (
-        event.shiftKey
-          ? event.target === first || event.target === heading.current
-          : event.target === last
-      ) {
-        event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
-      }
-    }
-  }
-
-  const appearance = type === "look" || type === "icons" || peek;
+  const updates = React.useContext(UpdateContext);
+  const visible = previewOnly ? sections.map(group =>
+    group.filter(([id]) => !["devices", "password", "systemUpdate", "media"].includes(id)),
+  ) : sections;
   return (
-    <div
-      className={"scrim settingsScrim" + (appearance ? " appearanceScrim" : "")}
-      inert={blocked}
-      aria-hidden={blocked || undefined}
-      onKeyDown={keys}
-      onMouseDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        e.preventDefault();
-        if (peek) showDesktop(false);
-        else if (!busy) open(nested ? parent : "");
-      }}
-    >
-      {peek && (
-        <div className={previewControls ? "desktopSizeTray" : "settingsReturn"}>
-        {previewControls}
-        <button
-          className="restoreSettings"
-          ref={restore}
-          onClick={() => showDesktop(false)}
-        >
-          <Settings2 size={16} /> 返回设置 · {name}
-        </button>
-        </div>
-      )}
-      <section
-        ref={panel}
-        className="panel settingsWindow"
-        role="dialog"
-        aria-label={title}
-        aria-modal="true"
-        hidden={peek}
-        data-zoom={expanded}
-        data-page={type}
-      >
-        <aside className="settingsSide" aria-label="设置分类">
-          <div className="windowLights" {...handle}>
-            <button
-              title="关闭"
-              aria-label="关闭"
-              disabled={busy}
-              onClick={() => open("")}
-            >
-              <X />
-            </button>
-            <button
-              title="暂时查看桌面"
-              aria-label="暂时查看桌面"
-              onClick={() => showDesktop(true)}
-            >
-              <Minus />
-            </button>
-            <button
-              title={expanded ? "恢复窗口大小" : "放大窗口"}
-              onClick={() => expand(!expanded)}
-            >
-              <Maximize2 />
-            </button>
+    <SettingsLayout
+      screen={props}
+      {...{ panel, expanded, expand, peek, showDesktop }}
+      {...handle}
+      sections={visible}
+      badge={id => id === "systemUpdate" && updates.program && <b className="wcUpdateCount">1</b>}
+      identity={
+        <>
+          <img src={appPath("/mark.svg?v=cuesky")} alt="" />
+          <div>
+            <b>CueSky</b>
+            <small>{homeVersion}</small>
+            {updates.changed && <button type="button" className="pill" onClick={() => location.reload()}>
+              新版已就绪，保存后点此刷新
+            </button>}
+            {updates.program && <small role="status">可更新至 v{updates.program}</small>}
           </div>
-          <div className="settingsSearch">
-            <Search size={15} />
-            <input
-              aria-label="搜索设置"
-              ref={search}
-              placeholder="搜索"
-              value={query}
-              onChange={(e) => filter(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && needle && !e.nativeEvent.isComposing)
-                  visit(results.flat()[0]?.[0]);
-              }}
-            />
-            {query && (
-              <button
-                aria-label="清空搜索"
-                onClick={() => {
-                  filter("");
-                  search.current.focus();
-                }}
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-          <div className="settingsList">
-            {!needle && (
-              <div className="settingsIdentity">
-                <img src={appPath("/mark.svg?v=cuesky")} alt="" />
-                <div>
-                  <b>CueSky</b>
-                  <small>{homeVersion}</small>
-                  {updates.changed && <button type="button" className="pill" onClick={() => location.reload()}>
-                    新版已就绪，保存后点此刷新
-                  </button>}
-                  {updates.program && <small role="status">可更新至 v{updates.program}</small>}
-                </div>
-              </div>
-            )}
-            {results.map(
-              (group, index) =>
-                group.length > 0 && (
-                  <div className="settingSection" key={index}>
-                    {group.map(([id, label, Icon, color]) => (
-                      <button
-                        key={id}
-                        disabled={busy}
-                        onClick={(event) => {
-                          if (id === "background") event.currentTarget.focus({ preventScroll: true });
-                          visit(id);
-                        }}
-                        aria-current={id === section ? "page" : undefined}
-                      >
-                        <span
-                          className="settingGlyph"
-                          style={{ backgroundColor: color }}
-                        >
-                          <Icon size={16} />
-                        </span>
-                        {label}
-                        {id === "systemUpdate" && updates.program && <b className="wcUpdateCount">1</b>}
-                        {id === "background" && (
-                          <ArrowUpRight size={14} aria-hidden="true" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                ),
-            )}
-            {!results.some((g) => g.length) && (
-              <p role="status">没有匹配的设置</p>
-            )}
-          </div>
-        </aside>
-        <div className="settingsDetail">
-          <div className="settingsBar" {...handle}>
-            {type !== "settings" && (
-              <button
-                title={nested ? "返回上一级" : "返回通用"}
-                disabled={busy}
-                onClick={() => nested ? open(parent) : visit("settings")}
-              >
-                <ChevronLeft size={21} />
-              </button>
-            )}
-            <h2 tabIndex={-1} ref={heading}>
-              {name}
-            </h2>
-            {previewControls && (
-              <button type="button" className="previewGrid" onClick={() => showDesktop(true)}>
-                预览桌面布局
-              </button>
-            )}
-          </div>
-          {children}
-        </div>
-      </section>
-    </div>
+        </>
+      }
+    />
   );
 }
 
 export function IdleSetting({ config, settings, busy, mobile }) {
   return (
-    <label className={mobile ? "row spread line phoneIdle" : "prefRow"}>
+    <label className="prefRow">
       <span>
         闲置时隐藏桌面
         <small>
@@ -530,15 +253,18 @@ export function GeneralSettings({
   settings,
   patch,
   busy,
+  mobile,
 }) {
   const c = d.config || {};
-  const title = !c.wall
+  const current = mobile ? phoneScene(c, wallpapers) : c;
+  const path = (mobile && current.mobileWall) || current.wall;
+  const title = !path
     ? c.title || "内置壁纸"
-    : wallpapers?.find((item) => item.wall === c.wall)?.title || "自定义壁纸";
+    : wallpapers?.find((item) => item.wall === path)?.title || "自定义壁纸";
   return (
     <>
       <div className="settingsGroup currentWall">
-        <img src={wallpaper(c, false, 960).src} alt="当前壁纸" />
+        <img src={wallpaper(current, mobile, 960).src} alt="当前壁纸" />
         <div>
           <strong>{title}</strong>
           <small>
@@ -568,7 +294,7 @@ export function GeneralSettings({
           </select>
         </label>
         <SearchProviders d={d} patch={patch} busy={busy} />
-        <IdleSetting config={c} settings={settings} busy={busy} />
+        <IdleSetting config={c} settings={settings} busy={busy} mobile={mobile} />
         <label className="prefRow">
           显示每日一言
           <input
@@ -606,6 +332,8 @@ async function updateRequest(body, signal) {
   if (res.status === 404) return {legacy:true};
   const data = await res.json();
   if (!res.ok) throw Error(data.error || "暂时无法更新");
+  if (!data.enabled && !data.managed && res.headers.get("X-CueSky-Preview") === "1")
+    return { ...data, preview: true };
   return data;
 }
 
@@ -636,6 +364,7 @@ export function SystemUpdate() {
         }
         if (!next.busy) job.current = null;
         setConfirm(choice => !next.busy && choice?.version === next.latest ? choice : null);
+        setError("");
         setData(next);
       } catch {
         if (!c.signal.aborted && (!job.current || Date.now()-job.current.start > 180000))
@@ -664,7 +393,9 @@ export function SystemUpdate() {
     : data?.login ? "请先设置访问密码并以管理员身份登录。"
     : !data ? "正在读取版本…"
     : data.managed ? host?.status ?? "由外部平台更新"
-    : !data.enabled ? "更新中心已关闭"
+    : data.legacy ? "当前服务不支持在这里检查更新"
+    : data.preview ? "本机预览 · 不检查或安装更新"
+    : !data.enabled ? "此安装未启用程序更新检查"
     : data.failed ? "未能连接更新中心，稍后可以重试。"
     : data.latest ? "可更新至 v"+data.latest
     : data.checkedAt ? "已是最新版本" : "尚未检查";
@@ -692,7 +423,8 @@ export function SystemUpdate() {
       {data.latest && <a href={"https://github.com/CliangL/CueSky/releases/tag/v"+data.latest}
         target="_blank" rel="noopener noreferrer">查看更新内容 ↗</a>}
       {data.enabled && !data.configurable && <small>自动检查已由安装配置关闭。</small>}
-      {!data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
+      {!data.enabled && !data.preview && <small>请检查部署时的更新源配置，或从<a href="https://github.com/CliangL/CueSky/releases/latest" target="_blank" rel="noopener noreferrer">正式发行页</a>手动升级。</small>}
+      {data.enabled && !data.connected && !data.busy && <small>宿主机更新服务未连接。<a href="https://github.com/CliangL/CueSky/blob/main/community/UPGRADE.md" target="_blank" rel="noopener noreferrer">查看升级指南 ↗</a></small>}
       {!data.busy && data.result && <small role="status">{updateResults[data.result.state]}
         {data.result.backup && "　已备份 "+date(data.result.at)}</small>}
       {confirm ? <div className="settingsGroup updateConfirm">

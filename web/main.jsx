@@ -186,6 +186,7 @@ function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
       }}
     >
       <form
+        role="search"
         className="glass search"
         onSubmit={(e) => {
           e.preventDefault();
@@ -225,7 +226,7 @@ function Finder({ ref, items, link, engine, onEngine, providers=[] }) {
           ))}
         </select>
         <ChevronDown className="engineChevron" aria-hidden="true" size={14} />
-        <kbd>{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
+        <kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
       </form>
       {matches.length > 0 && (
         <div className="glass results">
@@ -250,8 +251,10 @@ function deskScroller() {
     ? document.body : document.scrollingElement;
 }
 
+// Keep a short landscape phone on the compact grid. An attached keyboard
+// or a change of pointing device must never change the active layout.
 const phoneViewport = matchMedia(
-  "(max-width: 767px), (pointer: coarse) and (hover: none), (horizontal-viewport-segments: 2), (vertical-viewport-segments: 2)",
+  "(max-width: 767px), (max-width: 960px) and (max-height: 500px)",
 );
 import { syncDesktop } from "../preview/full/runtime.js";
 // Keep the preview separate from saved desktop settings and live weather.
@@ -992,7 +995,12 @@ function Desktop({ initial, locked }) {
               className="pill"
               title="设置"
               aria-label="设置"
-              onClick={() => open("settings")}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                // Safari doesn't focus a button on pointer activation.
+                event.currentTarget.focus({ preventScroll: true });
+                open("settings");
+              }}
             >
               <Settings size={20} strokeWidth={1.8} aria-hidden="true" />
             </button>
