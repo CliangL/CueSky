@@ -381,6 +381,14 @@ export async function checkHistory(root) {
   }
   const ids = git(["rev-list", "--all", "HEAD"]).trimEnd().split("\n");
   const scanned = new Set();
+  // Two removed, owner-only provisioning jobs. Never allow their path in
+  // a checkout, a different revision or with different bytes.
+  const retired = new Map([
+    ["1eb27250f9b610ab4347104bb7751062dfc0c44a",
+      "130e25dec90457f9de74cb1b3e1f01449cbdf8fcb265e0254b148293b991afde"],
+    ["c8582ed15b76d36bb3e7b2716e94e9646e94e66a",
+      "f7807a5c912e4f7243e05deb4983ec4530986837d6c045f8faf5e2b1a5f39cbd"],
+  ]);
   const head = git(["rev-parse", "HEAD"]).trim();
   const files = (id) => git(["ls-tree", "-rz", id]).split("\0").filter(Boolean);
   check(!git(["diff-index", "--no-ext-diff", "--no-textconv", "--name-only", head, "--"]).trim(),
@@ -410,6 +418,12 @@ export async function checkHistory(root) {
       const entry = /^100(?:644|755) blob ([a-f0-9]{40})\t([a-zA-Z0-9._/-]+)$/.exec(row);
       check(entry && !entry[2].includes(".."), "历史文件类型或路径未经审核");
       const bytes = git(["cat-file", "blob", entry[1]], true);
+      if (entry[2] === ".github/workflows/package-setup.yml") {
+        check(row.startsWith("100644 ") && retired.get(id) === sha(bytes),
+          "历史配置任务与已审核内容不一致");
+        scanText(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        continue; // Check every occurrence, even when identical across commits.
+      }
       await scanFile(entry[2], null, {
         isFile: () => true, nlink: 1, size: bytes.length,
       }, [], bytes);
