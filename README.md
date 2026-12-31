@@ -10,6 +10,15 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 
 [![播放 CueSky 四季宣传片，从江南春雨到雪山星空。久居城市，推开即是四季。](docs/screenshots/film.webp)](https://cliangl.github.io/CueSky/)
 
+## 动画演示
+
+点击卡片，在官网观看完整动画。探针和家庭网络使用模拟数据。
+
+| [![雪山雷雨与湖冰、江南飘雪与浓雾、江湾暮色中的灯光](docs/screenshots/demo-weather.webp)](https://cuesky.cliang.fun/#demo-weather)<br>**[动态天气壁纸](https://cuesky.cliang.fun/#demo-weather)** | [![编辑桌面，保存书签并加入日历](docs/screenshots/demo-bookmarks.webp)](https://cuesky.cliang.fun/#demo-bookmarks)<br>**[书签与导航](https://cuesky.cliang.fun/#demo-bookmarks)** | [![小组件在三种尺寸间切换](docs/screenshots/demo-widgets.webp)](https://cuesky.cliang.fun/#demo-widgets)<br>**[桌面小组件](https://cuesky.cliang.fun/#demo-widgets)** |
+| :---: | :---: | :---: |
+| [![江南四季与夜晚的银河](docs/screenshots/demo-seasons.webp)](https://cuesky.cliang.fun/#demo-seasons)<br>**[四季与星空](https://cuesky.cliang.fun/#demo-seasons)** | [![在电脑和手机之间同步收藏](docs/screenshots/demo-sync.webp)](https://cuesky.cliang.fun/#demo-sync)<br>**[多端同步](https://cuesky.cliang.fun/#demo-sync)** | [![查看支持的设备和运行状态](docs/screenshots/demo-hosting.webp)](https://cuesky.cliang.fun/#demo-hosting)<br>**[轻松自托管](https://cuesky.cliang.fun/#demo-hosting)** |
+| [![查看节点负载与上下行流量](docs/screenshots/demo-probe.webp)](https://cuesky.cliang.fun/#demo-probe)<br>**[VPS 探针](https://cuesky.cliang.fun/#demo-probe)** | [![跟随数据流查看家庭设备间的连接](docs/screenshots/demo-network.webp)](https://cuesky.cliang.fun/#demo-network)<br>**[家庭网络拓扑](https://cuesky.cliang.fun/#demo-network)** | [![天气和时间驱动 WebGL 2 实时渲染](docs/screenshots/demo-systems.webp)](https://cuesky.cliang.fun/#demo-systems)<br>**[技术开发](https://cuesky.cliang.fun/#demo-systems)** |
+
 ## 功能一览
 
 | 从这里开始 | 可以做什么 |

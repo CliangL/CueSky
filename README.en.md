@@ -10,6 +10,15 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bo
 
 [![Watch CueSky in 4K, from spring rain in Jiangnan to the Milky Way over Alpine Lake](docs/screenshots/film.webp)](https://cliangl.github.io/CueSky/?lang=en)
 
+## See CueSky in action
+
+Select a preview to play the full demo. Monitoring and network demos use simulated data.
+
+| [![Storms and lake ice, snow and fog, then city lights at dusk](docs/screenshots/demo-weather.webp)](https://cuesky.cliang.fun/#demo-weather)<br>**[Live weather](https://cuesky.cliang.fun/#demo-weather)** | [![Add a shortcut and calendar to your desktop](docs/screenshots/demo-bookmarks.webp)](https://cuesky.cliang.fun/#demo-bookmarks)<br>**[Bookmarks](https://cuesky.cliang.fun/#demo-bookmarks)** | [![Preview the widgets at three sizes](docs/screenshots/demo-widgets.webp)](https://cuesky.cliang.fun/#demo-widgets)<br>**[Widgets](https://cuesky.cliang.fun/#demo-widgets)** |
+| :---: | :---: | :---: |
+| [![Four seasons and the Milky Way over Jiangnan](docs/screenshots/demo-seasons.webp)](https://cuesky.cliang.fun/#demo-seasons)<br>**[Seasons & stars](https://cuesky.cliang.fun/#demo-seasons)** | [![Sync bookmarks between Windows, macOS and mobile](docs/screenshots/demo-sync.webp)](https://cuesky.cliang.fun/#demo-sync)<br>**[Device sync](https://cuesky.cliang.fun/#demo-sync)** | [![Explore supported devices and system status](docs/screenshots/demo-hosting.webp)](https://cuesky.cliang.fun/#demo-hosting)<br>**[Self-hosting](https://cuesky.cliang.fun/#demo-hosting)** |
+| [![Track server load and network traffic](docs/screenshots/demo-probe.webp)](https://cuesky.cliang.fun/#demo-probe)<br>**[VPS dashboard](https://cuesky.cliang.fun/#demo-probe)** | [![Follow traffic between connected devices](docs/screenshots/demo-network.webp)](https://cuesky.cliang.fun/#demo-network)<br>**[Home network](https://cuesky.cliang.fun/#demo-network)** | [![See how weather and time drive WebGL 2](docs/screenshots/demo-systems.webp)](https://cuesky.cliang.fun/#demo-systems)<br>**[How it works](https://cuesky.cliang.fun/#demo-systems)** |
+
 ## At a glance
 
 | Explore | What you can do |

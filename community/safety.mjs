@@ -15,6 +15,24 @@ const clientList =
 const pins = {
   "community/gallery/samples.json":
     "e8c2a266b00c6c7dff07a9972ac6388039f9ad39ec611d097272ccb496b63d3d",
+  "docs/screenshots/demo-bookmarks.webp":
+    "1b0c539ec1257b4f5c8f26fabbfca839b41a1ad09d1b6e0cfd51a483b3e3e574",
+  "docs/screenshots/demo-hosting.webp":
+    "adb758bbdc86969b743cc80086963bf18cdf55de22fe03daa3aedd89243f0372",
+  "docs/screenshots/demo-network.webp":
+    "6e788d8ab65ad93c20da31816f302383b4f6132d2f44391b6f7e40917c313d4f",
+  "docs/screenshots/demo-probe.webp":
+    "25834409d82c3111b02ed444c576e573079ac3c1fa686762925ef36bdebccbd9",
+  "docs/screenshots/demo-seasons.webp":
+    "de7d195ae8fade378dc67098f997a4430ce12665d25720c4a5165a41ef2503d1",
+  "docs/screenshots/demo-sync.webp":
+    "0420d3b9a76744edf23a35605f4b91b7d592b07491553f6e1090523c05265042",
+  "docs/screenshots/demo-systems.webp":
+    "3e09fe9c1423ba7ab169768403154030070f5fe19394c0e42b5392c104e41af7",
+  "docs/screenshots/demo-weather.webp":
+    "552d1686e36f1c68ea26dec55d63ed97d1167dda8632606d9cdfb54776a7c127",
+  "docs/screenshots/demo-widgets.webp":
+    "f0b1c10bd7ea5abde2a4de100872c4113226232fdcf810ecfc3a305b99021486",
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
   "docs/qq.png":
@@ -320,7 +338,7 @@ async function scanFile(name, absolute, info, frontend, archived) {
       text
         .replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()")
         .replace(/\]\(https:\/\/cliangl\.github\.io\/CueSky\/(?:\?lang=en)?\)/g, "]()")
-        .replace(/\]\(https:\/\/cuesky[.]cliang[.]fun\/(?:wallpapers[.]html|viewer[.]html#preview-(?:alpine|jiangnan|jiangwan))?\)/g, "]()")
+        .replace(/\]\(https:\/\/cuesky[.]cliang[.]fun\/(?:#demo-(?:weather|bookmarks|widgets|seasons|sync|hosting|probe|network|systems)|wallpapers[.]html|viewer[.]html#preview-(?:alpine|jiangnan|jiangwan))?\)/g, "]()")
         .replace(/\]\(https:\/\/qm[.]qq[.]com\/q\/VMA8IoHxOU\)/g, "]()")
         .replace(/\]\(https:\/\/t\.me\/\+oIwRaWavrcQ3ZTM9\)/g, "]()"),
     );
