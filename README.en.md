@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · Four seasons in your browser
 
-[简体中文](README.md) · **English**　｜　**[Try the desktop](https://cuesky.pages.dev/)** · [Explore Jiangnan](https://cuesky.pages.dev/#preview-jiangnan) · [Alpine Lake](https://cuesky.pages.dev/#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
+[简体中文](README.md) · **English**　｜　**[CueSky website](https://cuesky.cliang.fun/)** · [Wallpapers](https://cuesky.cliang.fun/wallpapers.html) · [River at dusk](https://cuesky.cliang.fun/viewer.html#preview-jiangwan) · [Explore Jiangnan](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) · [Alpine Lake](https://cuesky.cliang.fun/viewer.html#preview-alpine) · [Install with Docker](#install-with-docker) · [Download stable](https://github.com/CliangL/CueSky/releases/latest) · [Changelog](#changelog) · [Telegram](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 > [CueSky 0.1.10](https://github.com/CliangL/CueSky/releases/tag/v0.1.10) · fnOS package 1.0.31 · [Upgrade guide](community/UPGRADE.md)
 
@@ -27,29 +27,29 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bo
 
 ## Live wallpapers
 
-[![Open the interactive Jiangnan preview. The controls show a cloudy summer sunset in Chengdu at 20:08, with sliders for time and wind speed](docs/screenshots/preview.webp)](https://cuesky.pages.dev/#preview-jiangnan)
+[![Open the interactive Jiangnan preview. The controls show a cloudy summer sunset in Chengdu at 20:08, with sliders for time and wind speed](docs/screenshots/preview.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan)
 
 **Click the image** or open Settings → Background preview (背景预览) on the desktop. Expand the bottom panel and try these three scenes.
 
 1. **Catch the sunset.** Select Sunset (日落) and drag the timeline toward Dusk (暮色). Watch the ridges, clouds and reflections change color together. Press ▶ to play a full day.
 2. **Compare rainfall.** Select Light rain (小雨), set the wind to 10 km/h and switch to Heavy rain (大雨). Look for ripples on the river and drops merging on the glass.
-3. **Find the Milky Way.** Open [Alpine Lake](https://cuesky.pages.dev/#preview-alpine), choose Summer (夏季), Clear (晴天) and Late night (深夜), then drag the timeline to watch the stars move. Press `Esc` to return to local weather.
+3. **Find the Milky Way.** Open [Alpine Lake](https://cuesky.cliang.fun/viewer.html#preview-alpine), choose Summer (夏季), Clear (晴天) and Late night (深夜), then drag the timeline to watch the stars move. On the website, press `Esc` to return to the gallery.
 
 ## One river bend, four seasons
 
 | Spring · 07:59 Clear | Summer · 04:59 Clear |
 | :---: | :---: |
-| [![Blossoms by the village and new growth in the fields](docs/screenshots/jiangnan-spring.webp)](https://cuesky.pages.dev/#preview-jiangnan) | [![A pink summer sky reflected in the river at dawn](docs/screenshots/jiangnan-dawn.webp)](https://cuesky.pages.dev/#preview-jiangnan) |
+| [![Blossoms by the village and new growth in the fields](docs/screenshots/jiangnan-spring.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [![A pink summer sky reflected in the river at dawn](docs/screenshots/jiangnan-dawn.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) |
 | **Autumn · 07:59 Cloudy** | **Winter · 07:59 Clear** |
-| [![Gold and orange trees around the harvested fields](docs/screenshots/jiangnan-autumn.webp)](https://cuesky.pages.dev/#preview-jiangnan) | [![The Sun above the snowy hills and village rooftops](docs/screenshots/jiangnan-winter.webp)](https://cuesky.pages.dev/#preview-jiangnan) |
+| [![Gold and orange trees around the harvested fields](docs/screenshots/jiangnan-autumn.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [![The Sun above the snowy hills and village rooftops](docs/screenshots/jiangnan-winter.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) |
 
 **The seasons change automatically.** Follow the trees on the right bank and the fields on the left. CueSky estimates seasonal progress from the date and latitude, then uses recent temperatures to adjust when blossoms and autumn colors appear. At Alpine Lake, runs of cold or warm days also influence how the lake freezes and thaws.
 
 ## From rainfall to the Milky Way
 
-| [Jiangnan · 10:23 Heavy rain](https://cuesky.pages.dev/#preview-jiangnan) | [Alpine Lake · 22:45 Clear night](https://cuesky.pages.dev/#preview-alpine) |
+| [Jiangnan · 10:23 Heavy rain](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [Alpine Lake · 22:45 Clear night](https://cuesky.cliang.fun/viewer.html#preview-alpine) |
 | :---: | :---: |
-| [![Low clouds veil the hills as drops run down the glass and rain rings spread across the river](docs/screenshots/jiangnan-rain.webp)](https://cuesky.pages.dev/#preview-jiangnan) | [![The Milky Way above a snowy peak, with the forest and sky reflected in the lake](docs/screenshots/alpine-night.webp)](https://cuesky.pages.dev/#preview-alpine) |
+| [![Low clouds veil the hills as drops run down the glass and rain rings spread across the river](docs/screenshots/jiangnan-rain.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [![The Milky Way above a snowy peak, with the forest and sky reflected in the lake](docs/screenshots/alpine-night.webp)](https://cuesky.cliang.fun/viewer.html#preview-alpine) |
 
 - **Local weather.** Click the weather beside the clock to choose a city or allow location access. CueSky fetches the local forecast automatically. Wind moves clouds and treetops. Rain intensity changes the drops on the glass and the ripples on the water.
 - **Sunrise and sunset.** The browser calculates the Sun’s direction and elevation from the city’s coordinates, date and time. Dawn and dusk shift with location and season, changing the colors of the hills, clouds and reflections together.
@@ -57,7 +57,7 @@ CueSky is a **self-hosted browser start page** for your computer or NAS. Keep bo
 
 ## Your browser desktop
 
-[![Open the CueSky desktop with search, grouped bookmarks, music, a calendar and news over the Jiangnan countryside](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
+[![Visit the CueSky website to see the desktop with search, grouped bookmarks, music, a calendar and news over the Jiangnan countryside](docs/screenshots/desktop.webp)](https://cuesky.cliang.fun/)
 
 ### Search and bookmarks
 
@@ -287,11 +287,13 @@ The first stable release introduced weather-aware wallpapers, bookmarks, RSS fee
 
 **What would you like to see outside your window next?**
 
-[CueSky on GitHub](https://github.com/CliangL/CueSky) · QQ group: **1141538275**. Copy the group number in Settings under System Update or About & Privacy.
+[CueSky on GitHub](https://github.com/CliangL/CueSky) · [QQ group · 1141538275](https://qm.qq.com/q/VMA8IoHxOU).
 
 [Join us on Telegram](https://t.me/+oIwRaWavrcQ3ZTM9) to show us your desktop, swap setup tips, or suggest a new landscape. If something feels awkward to use or you’re missing a feature, I’d love to hear about it.
 
 [<img src="docs/telegram.jpg" width="160" alt="Scan to join the CueSky Telegram group">](https://t.me/+oIwRaWavrcQ3ZTM9)
+
+[<img src="docs/qq.png" width="180" alt="Scan to join the CueSky QQ group">](https://qm.qq.com/q/VMA8IoHxOU)
 
 ## License and feedback
 

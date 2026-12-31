@@ -1,6 +1,6 @@
 # <img src="web/public/mark.svg" width="34" alt=""> CueSky · 把四季放进浏览器
 
-**简体中文** · [English](README.en.md)　｜　**[体验桌面](https://cuesky.pages.dev/)** · [拖动时间看江南](https://cuesky.pages.dev/#preview-jiangnan) · [雪山湖泊](https://cuesky.pages.dev/#preview-alpine) · [Docker 安装](#docker-安装) · [下载正式版](https://github.com/CliangL/CueSky/releases/latest) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
+**简体中文** · [English](README.en.md)　｜　**[CueSky 官网](https://cuesky.cliang.fun/)** · [壁纸库](https://cuesky.cliang.fun/wallpapers.html) · [暮色江湾](https://cuesky.cliang.fun/viewer.html#preview-jiangwan) · [拖动时间看江南](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) · [雪山湖泊](https://cuesky.cliang.fun/viewer.html#preview-alpine) · [Docker 安装](#docker-安装) · [下载正式版](https://github.com/CliangL/CueSky/releases/latest) · [更新日志](#更新日志) · [Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)
 
 > [CueSky 0.1.10](https://github.com/CliangL/CueSky/releases/tag/v0.1.10) · 飞牛安装号 1.0.31 · [升级说明](community/UPGRADE.md)
 
@@ -27,29 +27,29 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 
 ## 动态壁纸
 
-[![点击进入江南田园互动预览。成都夏季 20:08，多云日落，面板可调时间、天气、季节和风速](docs/screenshots/preview.webp)](https://cuesky.pages.dev/#preview-jiangnan)
+[![点击进入江南田园互动预览。成都夏季 20:08，多云日落，面板可调时间、天气、季节和风速](docs/screenshots/preview.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan)
 
 **点图进入预览**，或在桌面打开「设置 → 背景预览」。展开底部面板，试试这三组对比。
 
 1. **看日落**　点「日落」，再慢慢拖到「暮色」，看山脊、云底和水面怎样一起变色。按 ▶ 可以播放一整天。
 2. **比较雨势**　选「小雨」，把风速调到 10 km/h，再换成「大雨」。留意河面的雨圈和玻璃上汇成水流的雨滴。
-3. **找银河**　打开[雪山湖泊](https://cuesky.pages.dev/#preview-alpine)，选「夏季、晴天、深夜」，拖动时间看星空转动。按 `Esc` 退出模拟，恢复城市天气。
+3. **找银河**　打开[雪山湖泊](https://cuesky.cliang.fun/viewer.html#preview-alpine)，选「夏季、晴天、深夜」，拖动时间看星空转动。在官网按 `Esc` 返回壁纸库。
 
 ## 同一个河湾，四个季节
 
 | 春 · 07:59 晴 | 夏 · 04:59 晴 |
 | :---: | :---: |
-| [![春花点缀村口，田地返青](docs/screenshots/jiangnan-spring.webp)](https://cuesky.pages.dev/#preview-jiangnan) | [![夏日晨曦，粉色天空映入河道](docs/screenshots/jiangnan-dawn.webp)](https://cuesky.pages.dev/#preview-jiangnan) |
+| [![春花点缀村口，田地返青](docs/screenshots/jiangnan-spring.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [![夏日晨曦，粉色天空映入河道](docs/screenshots/jiangnan-dawn.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) |
 | **秋 · 07:59 多云** | **冬 · 07:59 晴** |
-| [![橙黄的树木围绕收割后的田地](docs/screenshots/jiangnan-autumn.webp)](https://cuesky.pages.dev/#preview-jiangnan) | [![积雪覆盖山林和屋檐，太阳刚越过山脊](docs/screenshots/jiangnan-winter.webp)](https://cuesky.pages.dev/#preview-jiangnan) |
+| [![橙黄的树木围绕收割后的田地](docs/screenshots/jiangnan-autumn.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [![积雪覆盖山林和屋檐，太阳刚越过山脊](docs/screenshots/jiangnan-winter.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) |
 
 **四季自动更替。** 看右岸村口的树，再看左岸的田。CueSky 按日期和城市纬度推算季节进程，再用近期气温调整花期和秋色。到了冬天，连续多日的冷暖还会影响雪山湖泊的冻结和消融。
 
 ## 看一场雨，等银河升起
 
-| [江南田园 · 10:23 大雨](https://cuesky.pages.dev/#preview-jiangnan) | [雪山湖泊 · 22:45 晴夜](https://cuesky.pages.dev/#preview-alpine) |
+| [江南田园 · 10:23 大雨](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [雪山湖泊 · 22:45 晴夜](https://cuesky.cliang.fun/viewer.html#preview-alpine) |
 | :---: | :---: |
-| [![低云遮住山脊，雨滴沿玻璃落下，河面泛起雨圈](docs/screenshots/jiangnan-rain.webp)](https://cuesky.pages.dev/#preview-jiangnan) | [![银河横过雪山，湖面倒映山林和夜空](docs/screenshots/alpine-night.webp)](https://cuesky.pages.dev/#preview-alpine) |
+| [![低云遮住山脊，雨滴沿玻璃落下，河面泛起雨圈](docs/screenshots/jiangnan-rain.webp)](https://cuesky.cliang.fun/viewer.html#preview-jiangnan) | [![银河横过雪山，湖面倒映山林和夜空](docs/screenshots/alpine-night.webp)](https://cuesky.cliang.fun/viewer.html#preview-alpine) |
 
 - **天气跟随城市**　点时钟旁的天气选择城市，或允许浏览器定位。CueSky 自动获取当地天气。风吹动云层和树梢，雨势改变玻璃上的水滴和水面的波纹。
 - **晨昏跟随太阳**　浏览器根据经纬度、日期和时刻计算太阳的方位和高度。日出与日落随地点和季节变化，山坡、云层和倒影一起变色。
@@ -57,7 +57,7 @@ CueSky 是一款可以自托管在电脑或 NAS 上的**浏览器起始页**。�
 
 ## 你的浏览器桌面
 
-[![打开 CueSky 桌面，体验江南山水前的搜索框、分组收藏、音乐、日历和资讯卡片](docs/screenshots/desktop.webp)](https://cuesky.pages.dev/)
+[![查看 CueSky 官网的江南桌面，包含搜索框、分组收藏、音乐、日历和资讯卡片](docs/screenshots/desktop.webp)](https://cuesky.cliang.fun/)
 
 ### 搜索与收藏
 
@@ -288,11 +288,13 @@ Docker 和 Node.js 管理员也可以启用内置[只读监控](community/SERVER
 
 **下一张壁纸，你想在窗外看到什么风景？**
 
-[GitHub 项目主页](https://github.com/CliangL/CueSky) · QQ 交流群：**1141538275**（可在「设置 → 系统更新」或「关于与隐私」复制群号）。
+[GitHub 项目主页](https://github.com/CliangL/CueSky) · [QQ 交流群 · 1141538275](https://qm.qq.com/q/VMA8IoHxOU)。
 
 欢迎大家[加入 CueSky 的 Telegram 交流群](https://t.me/+oIwRaWavrcQ3ZTM9)，晒晒自己的桌面，聊聊部署经验。哪里用着不顺手、希望增加什么功能，都可以来群里告诉我。
 
 [<img src="docs/telegram.jpg" width="160" alt="扫码加入 CueSky Telegram 交流群">](https://t.me/+oIwRaWavrcQ3ZTM9)
+
+[<img src="docs/qq.png" width="180" alt="扫码加入 CueSky QQ 交流群">](https://qm.qq.com/q/VMA8IoHxOU)
 
 ## 许可与反馈
 

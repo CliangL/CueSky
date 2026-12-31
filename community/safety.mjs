@@ -17,6 +17,8 @@ const pins = {
     "e8c2a266b00c6c7dff07a9972ac6388039f9ad39ec611d097272ccb496b63d3d",
   "docs/screenshots/film.webp":
     "3d917f7af628fb4bd1df1080a20e4764119fcb670ec7012ba3d593a3aec94205",
+  "docs/qq.png":
+    "3f80988b2b6151b4d01e98e79509d3a724d227952f440014affd29c41d5aaa09",
   "docs/telegram.jpg":
     "3e5c8baba63c74ea6c389c13284bb9c93eb14bebad3fb01b5d5fab1c4aafc744",
   "docs/screenshots/preview.webp":
@@ -313,11 +315,13 @@ async function scanFile(name, absolute, info, frontend, archived) {
     const normalized = publicKey(text).export({ type: "spki", format: "pem" });
     check(normalized === text, "发行公钥必须是唯一、规范的 Ed25519 公钥");
   } else if (name === "README.md" || name === "README.en.md") {
-    // Only exact, reviewed Markdown destinations on the two project pages.
+    // Only exact, reviewed Markdown destinations on the project pages.
     scanText(
       text
         .replace(/\]\(https:\/\/cuesky\.pages\.dev\/(?:#preview-(?:jiangnan|alpine))?\)/g, "]()")
         .replace(/\]\(https:\/\/cliangl\.github\.io\/CueSky\/(?:\?lang=en)?\)/g, "]()")
+        .replace(/\]\(https:\/\/cuesky[.]cliang[.]fun\/(?:wallpapers[.]html|viewer[.]html#preview-(?:alpine|jiangnan|jiangwan))?\)/g, "]()")
+        .replace(/\]\(https:\/\/qm[.]qq[.]com\/q\/VMA8IoHxOU\)/g, "]()")
         .replace(/\]\(https:\/\/t\.me\/\+oIwRaWavrcQ3ZTM9\)/g, "]()"),
     );
   } else if (name === "fnos/build-native.py") {
